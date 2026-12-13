@@ -135,7 +135,7 @@ class MainActivity : FragmentActivity() {
         scope.launch {
             busy = true
             notice = "Cargando ${if (role == EngineRole.ORCHESTRATOR) "orquestador" else "narrador"}…"
-            val result = engine.loadModel(role, fileName)
+            val result = withContext(Dispatchers.Default) { engine.loadModel(role, fileName) }
             result.onSuccess {
                 if (role == EngineRole.ORCHESTRATOR) orchestratorLoaded = true else narratorLoaded = true
                 notice = "Modelo cargado correctamente en memoria."
@@ -182,7 +182,7 @@ class MainActivity : FragmentActivity() {
                             "\nMantén los datos anteriores que sigan vigentes, corrige solo contradicciones explícitas y elimina duplicados. " +
                             "Cada elemento debe ser breve y concreto. Limita cada lista a 20 elementos.\n" +
                             "PREMISA: ${story.premise}\nMEMORIA PREVIA:\n${memoryBeforeTurn.toPromptText()}\nHISTORIAL RECIENTE:\n${recent}"
-                        val rawMemory = engine.generate(memoryPrompt, EngineRole.ORCHESTRATOR)
+                        val rawMemory = withContext(Dispatchers.Default) { engine.generate(memoryPrompt, EngineRole.ORCHESTRATOR) }
                         val updatedMemory = StoryMemory.fromJson(rawMemory)
                         if (updatedMemory != null) {
                             // If a model omits a category, retain the previously confirmed records.
@@ -213,7 +213,7 @@ class MainActivity : FragmentActivity() {
                     "TÍTULO: ${story.title}\nPREMISA: ${story.premise}\n" +
                     "MEMORIA CANÓNICA Y CONTINUIDAD: ${continuity}\n\n" +
                     "CONVERSACIÓN RECIENTE:\n${recent}\n\nRESPUESTA DEL NARRADOR:"
-                val answer = engine.generate(narratorPrompt, EngineRole.NARRATOR).trim()
+                val answer = withContext(Dispatchers.Default) { engine.generate(narratorPrompt, EngineRole.NARRATOR) }.trim()
                 check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
                 persist(updated + ChatMessage(role = "assistant", text = answer))
                 notice = "Respuesta guardada en la historia."
