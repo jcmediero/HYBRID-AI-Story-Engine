@@ -1,6 +1,7 @@
 package com.hybridai.storyengine.data
 
 import android.content.ContentResolver
+import android.content.res.AssetManager
 import android.net.Uri
 import java.io.File
 import java.security.MessageDigest
@@ -16,10 +17,45 @@ class ModelRepository(private val resolver: ContentResolver, filesDir: File) {
         ?.map { file -> ModelInfo(file.name, file.length(), sha256(file)) }
         ?: emptyList()
 
+    /**
+     * Installs the GGUF files embedded in the APK into private app storage.
+     * Files are copied atomically and never require a document picker or network access.
+     */
+    fun installBundledModels(assets: AssetManager): List<ModelInfo> {
+        val bundled = assets.list("models").orEmpty()
+            .filter { it.endsWith(".gguf", ignoreCase = true) }
+        require(bundled.isNotEmpty()) { "Esta instalación no contiene modelos GGUF integrados." }
+
+        bundled.forEach { name ->
+            require(name.matches(Regex("[A-Za-z0-9._-]+\\.gguf", RegexOption.IGNORE_CASE))) {
+                "Nombre de modelo integrado no válido."
+            }
+            val assetPath = "models/$name"
+            val expectedSize = assets.openFd(assetPath).use { it.length }
+            val destination = File(modelsDir, name).canonicalFile
+            require(destination.parentFile == modelsDir) { "Ruta de modelo no válida." }
+            if (destination.isFile && destination.length() == expectedSize) return@forEach
+
+            val temporary = File(modelsDir, "$name.partial")
+            temporary.delete()
+            assets.open(assetPath, AssetManager.ACCESS_STREAMING).buffered().use { input ->
+                temporary.outputStream().buffered().use { output -> input.copyTo(output, 1024 * 1024) }
+            }
+            require(temporary.length() == expectedSize) { "La copia de $name quedó incompleta." }
+            val magic = temporary.inputStream().use { input -> ByteArray(4).also { input.read(it) } }
+            require(magic.contentEquals(byteArrayOf(0x47, 0x47, 0x55, 0x46))) {
+                "El modelo integrado $name no tiene una cabecera GGUF válida."
+            }
+            if (destination.exists()) destination.delete()
+            check(temporary.renameTo(destination)) { "No se pudo finalizar la instalación de $name." }
+        }
+        return list()
+    }
+
     fun importModel(uri: Uri): ModelInfo {
         val displayName = resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-            ?: "model-${java.util.UUID.randomUUID()}.gguf"
+            ?: "model-\u0024{java.util.UUID.randomUUID()}.gguf"
         val safeName = displayName.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_")
         require(safeName.endsWith(".gguf", ignoreCase = true)) { "Selecciona un archivo GGUF." }
         val destination = File(modelsDir, safeName).canonicalFile
