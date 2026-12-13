@@ -15,10 +15,10 @@ interface LocalModelEngine {
 enum class EngineRole { ORCHESTRATOR, NARRATOR }
 
 data class ModelConfig(
-    val contextSize: Int = 4096,
-    val threadCount: Int = Runtime.getRuntime().availableProcessors().coerceIn(2, 8),
+    val contextSize: Int = 2048,
+    val threadCount: Int = Runtime.getRuntime().availableProcessors().coerceIn(2, 4),
     val gpuLayers: Int = 0,
-    val maxTokens: Int = 512
+    val maxTokens: Int = 192
 )
 
 /**
