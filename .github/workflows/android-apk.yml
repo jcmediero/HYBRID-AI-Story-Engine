@@ -38,7 +38,7 @@ jobs:
           gradle-version: '8.9'
 
       - name: Fetch pinned llama.cpp source
-        run: ./tools/bootstrap_llama_cpp.sh
+        run: bash ./tools/bootstrap_llama_cpp.sh
 
       - name: Verify native source revision
         working-directory: android-app/app/src/main/cpp/llama.cpp
