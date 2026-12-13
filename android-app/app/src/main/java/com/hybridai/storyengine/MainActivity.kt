@@ -94,7 +94,7 @@ class MainActivity : ComponentActivity() {
         if (uri != null) {
             scope.launch {
                 busy = true
-                runCatching { withContext(Dispatchers.IO) { repository.import(uri) } }
+                runCatching { withContext(Dispatchers.IO) { repository.importModel(uri) } }
                     .onSuccess { model ->
                         models = withContext(Dispatchers.IO) { repository.list() }
                         if (orchestratorModel.isBlank()) orchestratorModel = model.fileName
