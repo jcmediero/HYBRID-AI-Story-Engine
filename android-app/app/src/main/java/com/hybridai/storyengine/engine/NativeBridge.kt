@@ -9,7 +9,7 @@ class NativeBridge {
         gpuLayers: Int
     ): Long
 
-    external fun nativeGenerate(handle: Long, prompt: String, maxTokens: Int): String
+    external fun nativeGenerate(handle: Long, prompt: String, maxTokens: Int, temperature: Float): String
     external fun nativeUnloadModel(handle: Long)
     external fun nativeLastError(): String
 
