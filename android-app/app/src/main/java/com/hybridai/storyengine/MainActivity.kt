@@ -105,8 +105,8 @@ class MainActivity : FragmentActivity() {
                 runCatching { withContext(Dispatchers.IO) { repository.importModel(uri) } }
                     .onSuccess { model ->
                         models = withContext(Dispatchers.IO) { repository.list() }
-                        if (orchestratorModel.isBlank()) orchestratorModel = model.fileName
                         if (narratorModel.isBlank()) narratorModel = model.fileName
+                        else if (orchestratorModel.isBlank()) orchestratorModel = model.fileName
                         notice = "Modelo importado al almacenamiento privado: ${model.fileName}"
                     }
                     .onFailure { error -> notice = error.message ?: "No se pudo importar el modelo." }
@@ -249,7 +249,7 @@ class MainActivity : FragmentActivity() {
 
         Spacer(Modifier.height(8.dp))
         Text("Motores locales", style = MaterialTheme.typography.titleLarge)
-        Text("El Orquestador prepara notas de continuidad y el Narrador escribe la escena. Si la memoria del teléfono se queda justa, puedes descargar uno de los modelos.", style = MaterialTheme.typography.bodySmall)
+        Text("Carga primero el Narrador. Para usar ambos a la vez, reserva un GGUF pequeño para el Orquestador y otro para el Narrador; si falta memoria, descarga uno de ellos.", style = MaterialTheme.typography.bodySmall)
         Text("Orquestador", style = MaterialTheme.typography.titleSmall)
         ModelChoice(models.map { it.fileName }, orchestratorModel, { orchestratorModel = it })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
