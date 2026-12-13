@@ -9,6 +9,9 @@
 - Memory remains available when the Orchestrator is unloaded; the Narrator can continue using the last saved record.
 - Kept the Orchestrator and Narrator as separate llama.cpp model slots.
 - Bounded memory and prompt sizes to reduce context-window pressure on mobile devices.
+- Applied each GGUF's embedded chat template so instruction-tuned models receive prompts in their expected format.
+- Added role-specific sampling: a low temperature for reliable Orchestrator memory JSON and a higher temperature for more varied Narrator prose.
+- Validated the GGUF file signature during import to catch incorrect files before native loading.
 - No network permission or remote inference was added.
 
 ## Important testing note
