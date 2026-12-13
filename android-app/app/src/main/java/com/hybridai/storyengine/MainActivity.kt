@@ -1,7 +1,7 @@
 package com.hybridai.storyengine
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,7 +26,7 @@ import com.hybridai.storyengine.data.VaultStore
 import com.hybridai.storyengine.engine.EngineRole
 import com.hybridai.storyengine.engine.NativeLlamaEngine
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private var unlocked by mutableStateOf(false)
     private lateinit var vault: VaultStore
 
