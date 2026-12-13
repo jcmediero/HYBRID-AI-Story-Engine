@@ -9,7 +9,7 @@ import java.io.File
 
 interface LocalModelEngine {
     val isReady: Boolean
-    suspend fun generate(prompt: String, role: EngineRole, onProgress: ((String) -> Unit)? = null): String
+    suspend fun generate(prompt: String, role: EngineRole, onProgress: ((String, String) -> Unit)? = null): String
 }
 
 enum class EngineRole { ORCHESTRATOR, NARRATOR }
@@ -65,7 +65,7 @@ class NativeLlamaEngine(
             val temperature = if (role == EngineRole.ORCHESTRATOR) 0.2f else 0.85f
             val callback = onProgress?.let { progress ->
                 object : NativeGenerationCallback {
-                    override fun onText(text: String) = progress(text)
+                    override fun onProgress(stage: String, text: String) = progress(stage, text)
                 }
             }
             val result = bridge.nativeGenerate(handle, prompt, config.maxTokens.coerceIn(1, 4096), temperature, callback)
