@@ -5,6 +5,8 @@ import android.content.res.AssetManager
 import android.net.Uri
 import java.io.File
 import java.security.MessageDigest
+import java.net.HttpURLConnection
+import java.net.URL
 
 data class ModelInfo(val fileName: String, val sizeBytes: Long, val sha256: String)
 
@@ -50,6 +52,57 @@ class ModelRepository(private val resolver: ContentResolver, filesDir: File) {
             check(temporary.renameTo(destination)) { "No se pudo finalizar la instalación de $name." }
         }
         return list()
+    }
+
+
+    /** Download a GGUF to private storage; publish it only after validation. */
+    fun downloadModel(fileName: String, downloadUrl: String, onProgress: (Float) -> Unit): ModelInfo {
+        require(fileName.matches(Regex("[A-Za-z0-9._-]+\\.gguf", RegexOption.IGNORE_CASE))) { "Nombre de modelo no válido." }
+        val destination = File(modelsDir, fileName).canonicalFile
+        require(destination.parentFile == modelsDir) { "Ruta de modelo no válida." }
+        val temporary = File(modelsDir, "$fileName.partial")
+        temporary.delete()
+        val connection = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 30000
+            readTimeout = 60000
+            instanceFollowRedirects = true
+            requestMethod = "GET"
+            setRequestProperty("User-Agent", "HYBRID-AI-Story-Engine/1.5")
+        }
+        try {
+            connection.connect()
+            check(connection.responseCode in 200..299) { "El servidor respondió HTTP ${connection.responseCode}. Inténtalo de nuevo." }
+            val total = connection.contentLengthLong
+            if (total > 0) require(modelsDir.usableSpace > total + 256L * 1024L * 1024L) {
+                "No hay espacio suficiente para descargar este modelo."
+            }
+            connection.inputStream.buffered().use { input ->
+                temporary.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(1024 * 1024)
+                    var copied = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                        copied += count
+                        if (total > 0) onProgress((copied.toDouble() / total).toFloat().coerceIn(0f, 1f))
+                    }
+                }
+            }
+            if (total > 0) require(temporary.length() == total) { "La descarga quedó incompleta. Vuelve a intentarlo." }
+            require(temporary.length() > 100L * 1024L * 1024L) { "El archivo descargado es demasiado pequeño." }
+            val magic = temporary.inputStream().use { input -> ByteArray(4).also { input.read(it) } }
+            require(magic.contentEquals(byteArrayOf(0x47, 0x47, 0x55, 0x46))) { "El servidor no ha entregado un GGUF válido." }
+            if (destination.exists()) destination.delete()
+            check(temporary.renameTo(destination)) { "No se pudo instalar el modelo." }
+            onProgress(1f)
+            return ModelInfo(destination.name, destination.length(), sha256(destination))
+        } catch (error: Exception) {
+            temporary.delete()
+            throw error
+        } finally {
+            connection.disconnect()
+        }
     }
 
     fun importModel(uri: Uri): ModelInfo {
