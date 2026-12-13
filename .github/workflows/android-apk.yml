@@ -9,6 +9,10 @@ on:
       - 'tools/bootstrap_llama_cpp.ps1'
       - '.github/workflows/android-apk.yml'
 
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
