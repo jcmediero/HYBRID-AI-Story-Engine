@@ -36,7 +36,7 @@ class VaultStore(context: Context) {
         return runCatching {
             val json = decrypt(encoded)
             val array = JSONArray(json)
-            (0 until array.length()).map { index ->
+            val migrated = (0 until array.length()).map { index ->
                 val item = array.getJSONObject(index)
                 Story(
                     title = item.getString("title"),
@@ -44,6 +44,10 @@ class VaultStore(context: Context) {
                     id = item.optString("id").ifBlank { UUID.randomUUID().toString() }
                 )
             }
+            if ((0 until array.length()).any { array.getJSONObject(it).optString("id").isBlank() }) {
+                writeStories(migrated)
+            }
+            migrated
         }.getOrElse { emptyList() }
     }
 
