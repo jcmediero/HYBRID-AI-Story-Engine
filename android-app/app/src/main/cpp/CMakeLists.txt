@@ -18,10 +18,16 @@ if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/llama.cpp/CMakeLists.txt")
         "from the project root. HYBRID AI will not build a fake inference stub.")
 endif()
 
+# Gradle's assembleDebug selects CMAKE_BUILD_TYPE=Debug, which normally
+# compiles native inference with -O0. For multi-billion-parameter GGUF
+# inference this can make prompt evaluation appear frozen for minutes.
+# Keep debug symbols, but optimize every llama.cpp/ggml target as well.
+add_compile_options($<$<CONFIG:Debug>:-O2>)
+
 add_subdirectory(llama.cpp EXCLUDE_FROM_ALL)
 
 add_library(hybrid_inference SHARED native-lib.cpp)
 target_compile_features(hybrid_inference PRIVATE cxx_std_17)
-target_compile_options(hybrid_inference PRIVATE -Wall -Wextra)
+target_compile_options(hybrid_inference PRIVATE -Wall -Wextra -O2)
 target_compile_definitions(hybrid_inference PRIVATE HYBRID_WITH_LLAMA_CPP=1)
 target_link_libraries(hybrid_inference PRIVATE llama)
