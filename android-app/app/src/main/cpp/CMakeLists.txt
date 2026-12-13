@@ -4,6 +4,9 @@ project(hybrid_inference LANGUAGES C CXX)
 # llama.cpp is fetched explicitly by tools/bootstrap_llama_cpp.* at a pinned
 # commit. The build itself never downloads source or dependencies.
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+# Enable Arm KleidiAI kernels for the Android arm64-v8a CPU backend.
+# KleidiAI performs runtime feature selection and keeps portable fallbacks.
+set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
 set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
