@@ -157,3 +157,33 @@ La IA puede proponer, desarrollar, analizar y revisar, pero el escritor conserva
 - El estado dinámico y los cambios duraderos quedan registrados por separado.
 - El usuario puede revisar y controlar el grado de evolución del personaje.
 - Los personajes guardados pueden reutilizarse offline y cada historia mantiene su propia evolución.
+
+
+## 12. Configuración de contenido narrativo adulto
+
+Decisión de producto aprobada: cada historia tendrá controles de contenido independientes, configurables al crearla y modificables durante la partida. Estos controles afectan a las instrucciones narrativas y a la selección del modelo, pero no garantizan por sí solos que un modelo sea capaz de producir todos los niveles de detalle solicitados.
+
+### 12.1 Controles por historia
+
+- **Escenas sexuales:** desactivadas; romance/sensualidad sin descripción gráfica; o activadas para ficción sexual explícita entre personajes adultos y con consentimiento.
+- **Violencia narrativa:** suave; intensa; o gráfica/ explícita, dentro del contexto de ficción.
+- **Selección del Narrador:** automática según los ajustes de la historia y los modelos instalados, o manual por parte del usuario.
+- **Modelo adulto opcional:** se ofrece como paquete separado y descargable, nunca incluido obligatoriamente en la APK base. La app muestra compatibilidad, tamaño, requisitos y limitaciones conocidas antes de instalarlo.
+- Los ajustes se guardan en la configuración de cada historia y no cambian otras historias.
+
+### 12.2 Comportamiento del motor
+
+- Si el usuario activa contenido adulto y el Narrador actual no es compatible o no ofrece resultados adecuados, el sistema puede recomendar un modelo alternativo, pero no descargarlo ni cambiarlo sin autorización.
+- Si el modelo alternativo no está instalado, se informa claramente y se permite continuar con el modelo disponible o cancelar.
+- El Orquestador, la memoria y la continuidad permanecen independientes del Narrador seleccionado.
+- Los cambios de modelo se realizan entre turnos, evitando sustituir el modelo durante una generación.
+- Los controles de contenido nunca permiten representar como adultos a personajes menores; el contenido sexual se limita a personajes adultos y situaciones consensuadas.
+- La selección del modelo y los ajustes de contenido no deben enviar historias a servicios externos. Cualquier proveedor online requerirá una acción explícita y un aviso del contexto que se compartirá.
+
+### 12.3 Criterios de aceptación
+
+- Cada historia conserva sus propios ajustes de contenido.
+- El usuario puede cambiar los controles en cualquier momento.
+- El modelo adulto es opcional, independiente y no aumenta el tamaño inicial de la APK.
+- El sistema no descarga modelos, consume créditos ni cambia de proveedor sin consentimiento.
+- Si no existe un modelo compatible instalado, la aplicación explica la limitación sin bloquear el resto de la historia.
