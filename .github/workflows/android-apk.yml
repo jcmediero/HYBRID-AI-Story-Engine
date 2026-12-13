@@ -19,7 +19,7 @@ permissions:
 jobs:
   build-debug-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - name: Checkout HYBRID AI
         uses: actions/checkout@v4
@@ -48,6 +48,15 @@ jobs:
         working-directory: android-app/app/src/main/cpp/llama.cpp
         run: test "$(git rev-parse HEAD)" = "1579b02545274244eb159d204218d8dfab37baf0"
 
+      - name: Download bundled offline GGUF models
+        run: |
+          mkdir -p android-app/app/src/main/assets/models
+          curl --retry 5 --retry-all-errors --location --fail --output android-app/app/src/main/assets/models/Qwen3-4B-Q5_K_M.gguf https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q5_K_M.gguf
+          curl --retry 5 --retry-all-errors --location --fail --output android-app/app/src/main/assets/models/Qwen3-1.7B-Q5_K_M.gguf https://huggingface.co/tensorblock/Qwen_Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q5_K_M.gguf
+          test "$(od -An -tx1 -N4 android-app/app/src/main/assets/models/Qwen3-4B-Q5_K_M.gguf | tr -d " \n")" = "47475546"
+          test "$(od -An -tx1 -N4 android-app/app/src/main/assets/models/Qwen3-1.7B-Q5_K_M.gguf | tr -d " \n")" = "47475546"
+          du -h android-app/app/src/main/assets/models/*
+
       - name: Build installable debug APK
         working-directory: android-app
         run: gradle --no-daemon :app:assembleDebug
@@ -59,3 +68,4 @@ jobs:
           path: android-app/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+          compression-level: 0
