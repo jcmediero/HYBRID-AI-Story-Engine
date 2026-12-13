@@ -98,7 +98,7 @@ class MainActivity : FragmentActivity() {
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("Importa tus modelos GGUF para comenzar. Las conversaciones se guardan cifradas en este dispositivo.") }
 
-    val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             scope.launch {
                 busy = true
@@ -242,7 +242,7 @@ class MainActivity : FragmentActivity() {
         Spacer(Modifier.height(10.dp))
         Text("Biblioteca GGUF", style = MaterialTheme.typography.titleLarge)
         Text("Los modelos se guardan en el almacenamiento privado de la aplicación.", style = MaterialTheme.typography.bodySmall)
-        Button(enabled = !busy, onClick = { modelPicker.launch(arrayOf("application/octet-stream", "application/x-gguf", "*/*")) }, modifier = Modifier.fillMaxWidth()) {
+        Button(enabled = !busy, onClick = { modelPicker.launch("*/*") }, modifier = Modifier.fillMaxWidth()) {
             Text("Importar modelo GGUF")
         }
         if (models.isEmpty()) Text("Todavía no hay modelos importados.", style = MaterialTheme.typography.bodySmall)
