@@ -87,9 +87,9 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
-    JNIEnv * env, jobject, jlong handle, jstring prompt, jint max_tokens, jfloat temperature) {
+    JNIEnv * env, jobject, jlong handle, jstring prompt, jint max_tokens, jfloat temperature, jobject callback) {
 #ifndef HYBRID_WITH_LLAMA_CPP
-    (void)handle; (void)prompt; (void)max_tokens; (void)temperature;
+    (void)handle; (void)prompt; (void)max_tokens; (void)temperature; (void)callback;
     return to_java(env, "HYBRID_NATIVE_ERROR: llama.cpp no está integrado; no se puede generar texto.");
 #else
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -162,6 +162,14 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         batch.n_tokens = static_cast<int32_t>(tokens.size());
         int decode_status = llama_decode(s.context, batch);
         if (decode_status != 0) { llama_batch_free(batch); throw std::runtime_error("Error al procesar el prompt en llama_decode."); }
+        jmethodID on_text = nullptr;
+        if (callback) {
+            jclass callback_class = env->GetObjectClass(callback);
+            if (!callback_class) throw std::runtime_error("No se pudo acceder al callback de generación.");
+            on_text = env->GetMethodID(callback_class, "onText", "(Ljava/lang/String;)V");
+            env->DeleteLocalRef(callback_class);
+            if (!on_text) throw std::runtime_error("El callback de generación no expone onText(String).");
+        }
         std::string output;
         std::vector<char> piece(8192);
         for (int i = 0; i < limit; ++i) {
@@ -170,6 +178,16 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             const int n_piece = llama_token_to_piece(s.vocab, token, piece.data(), static_cast<int32_t>(piece.size()), 0, true);
             if (n_piece < 0) throw std::runtime_error("No se pudo convertir un token a texto.");
             output.append(piece.data(), static_cast<size_t>(n_piece));
+            if (callback && on_text) {
+                jstring snapshot = to_java(env, output);
+                if (!snapshot) throw std::runtime_error("No se pudo crear el fragmento de texto.");
+                env->CallVoidMethod(callback, on_text, snapshot);
+                env->DeleteLocalRef(snapshot);
+                if (env->ExceptionCheck()) {
+                    env->ExceptionClear();
+                    throw std::runtime_error("La interfaz rechazó una actualización de texto.");
+                }
+            }
             batch.token[0] = token; batch.pos[0] = static_cast<llama_pos>(tokens.size() + i);
             batch.n_seq_id[0] = 1; batch.seq_id[0][0] = 0; batch.logits[0] = true; batch.n_tokens = 1;
             decode_status = llama_decode(s.context, batch);
