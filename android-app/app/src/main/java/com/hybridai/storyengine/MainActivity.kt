@@ -3,8 +3,6 @@ package com.hybridai.storyengine
 import android.os.Bundle
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -98,21 +96,20 @@ class MainActivity : FragmentActivity() {
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("Importa tus modelos GGUF para comenzar. Las conversaciones se guardan cifradas en este dispositivo.") }
 
-    val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                busy = true
-                runCatching { withContext(Dispatchers.IO) { repository.importModel(uri) } }
-                    .onSuccess { model ->
-                        models = withContext(Dispatchers.IO) { repository.list() }
-                        if (narratorModel.isBlank()) narratorModel = model.fileName
-                        else if (orchestratorModel.isBlank()) orchestratorModel = model.fileName
-                        notice = "Modelo importado al almacenamiento privado: ${model.fileName}"
-                    }
-                    .onFailure { error -> notice = error.message ?: "No se pudo importar el modelo." }
-                busy = false
-            }
+    LaunchedEffect(Unit) {
+        busy = true
+        notice = "Instalando los modelos narrativos incluidos… La primera preparación puede tardar unos minutos."
+        runCatching {
+            withContext(Dispatchers.IO) { repository.installBundledModels(context.assets) }
+        }.onSuccess { installed ->
+            models = installed
+            narratorModel = installed.firstOrNull { it.fileName.contains("4B", ignoreCase = true) }?.fileName.orEmpty()
+            orchestratorModel = installed.firstOrNull { it.fileName.contains("1.7B", ignoreCase = true) }?.fileName.orEmpty()
+            notice = "Modelos integrados preparados. Carga primero el Narrador y después el Orquestador."
+        }.onFailure { error ->
+            notice = error.message ?: "No se pudieron preparar los modelos integrados."
         }
+        busy = false
     }
 
     fun load(role: EngineRole, fileName: String) {
@@ -238,13 +235,10 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.3 · Narrativa local")
+        Text("Story Engine · Alpha 1.4 · Modelos integrados")
         Spacer(Modifier.height(10.dp))
-        Text("Biblioteca GGUF", style = MaterialTheme.typography.titleLarge)
-        Text("Los modelos se guardan en el almacenamiento privado de la aplicación.", style = MaterialTheme.typography.bodySmall)
-        Button(enabled = !busy, onClick = { modelPicker.launch("*/*") }, modifier = Modifier.fillMaxWidth()) {
-            Text("Importar modelo GGUF")
-        }
+        Text("Modelos narrativos integrados", style = MaterialTheme.typography.titleLarge)
+        Text("El Narrador y el Orquestador vienen incluidos en esta versión. Se preparan una sola vez en el almacenamiento privado; no necesitas importar archivos ni conectarte a Internet.", style = MaterialTheme.typography.bodySmall)
         if (models.isEmpty()) Text("Todavía no hay modelos importados.", style = MaterialTheme.typography.bodySmall)
         else Column(Modifier.heightIn(max = 112.dp).verticalScroll(rememberScrollState())) {
             models.forEach { model ->
