@@ -55,7 +55,7 @@ class ModelRepository(private val resolver: ContentResolver, filesDir: File) {
     fun importModel(uri: Uri): ModelInfo {
         val displayName = resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-            ?: "model-\u0024{java.util.UUID.randomUUID()}.gguf"
+            ?: ("model-" + java.util.UUID.randomUUID() + ".gguf")
         val safeName = displayName.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_")
         require(safeName.endsWith(".gguf", ignoreCase = true)) { "Selecciona un archivo GGUF." }
         val destination = File(modelsDir, safeName).canonicalFile
