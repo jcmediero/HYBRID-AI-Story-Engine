@@ -154,7 +154,7 @@ class MainActivity : FragmentActivity() {
             busy = true
             notice = if (orchestratorLoaded) "El Orquestador está revisando la continuidad…" else "El Narrador está preparando la escena…"
             try {
-                val recent = updated.takeLast(10).joinToString("\n") { "${it.role.uppercase()}: ${it.text}" }.takeLast(7000)
+                val recent = updated.takeLast(10).joinToString("\n") { "${it.role.uppercase()}: ${it.text}" }.takeLast(4500)
                 val memoryBeforeTurn = storyMemory
                 val continuity = if (orchestratorLoaded) {
                     runCatching {
@@ -187,7 +187,7 @@ class MainActivity : FragmentActivity() {
                     "natural y coherente. No controles las decisiones ni los diálogos del usuario. " +
                     "Mantén la personalidad de los personajes y termina dejando espacio para que el usuario actúe.\n\n" +
                     "TÍTULO: ${story.title}\nPREMISA: ${story.premise}\n" +
-                    "NOTAS DE CONTINUIDAD DEL ORQUESTADOR: ${continuity}\n\n" +
+                    "MEMORIA CANÓNICA Y CONTINUIDAD: ${continuity}\n\n" +
                     "CONVERSACIÓN RECIENTE:\n${recent}\n\nRESPUESTA DEL NARRADOR:"
                 val answer = engine.generate(narratorPrompt, EngineRole.NARRATOR).trim()
                 check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
