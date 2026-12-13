@@ -106,7 +106,10 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         std::string formatted_input = input;
         const char * chat_template = llama_model_chat_template(s.model, nullptr);
         if (chat_template && chat_template[0] != '\0') {
-            llama_chat_message message = {"user", input.c_str()};
+            // Qwen3 defaults to a long internal-thinking phase. The app does not
+            // stream tokens yet, so request a direct answer for responsive chat.
+            const std::string user_content = input + "\n/no_think";
+            llama_chat_message message = {"user", user_content.c_str()};
             size_t buffer_size = std::max<size_t>(input.size() * 2 + 256, 1024);
             std::vector<char> chat_buffer(buffer_size);
             int32_t formatted_size = llama_chat_apply_template(
@@ -141,6 +144,8 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         s.sampler = llama_sampler_chain_init(sampler_params);
         if (!s.sampler) throw std::runtime_error("No se pudo crear el sampler.");
         const float safe_temperature = std::clamp(static_cast<float>(temperature), 0.05f, 1.5f);
+        llama_sampler_chain_add(s.sampler, llama_sampler_init_top_k(40));
+        llama_sampler_chain_add(s.sampler, llama_sampler_init_top_p(0.90f, 1));
         llama_sampler_chain_add(s.sampler, llama_sampler_init_temp(safe_temperature));
         llama_sampler_chain_add(s.sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
         if (tokens.size() + static_cast<size_t>(limit) > s.context_tokens)
@@ -168,9 +173,13 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             batch.token[0] = token; batch.pos[0] = static_cast<llama_pos>(tokens.size() + i);
             batch.n_seq_id[0] = 1; batch.seq_id[0][0] = 0; batch.logits[0] = true; batch.n_tokens = 1;
             decode_status = llama_decode(s.context, batch);
-            if (decode_status != 0) break;
+            if (decode_status != 0) {
+                llama_batch_free(batch);
+                throw std::runtime_error("llama_decode falló durante la generación (código " + std::to_string(decode_status) + ").");
+            }
         }
         llama_batch_free(batch);
+        if (output.empty()) throw std::runtime_error("El modelo terminó sin generar texto. Revisa la plantilla GGUF y el formato de conversación.");
         g_last_error.clear();
         return to_java(env, output);
     } catch (const std::exception & e) {
