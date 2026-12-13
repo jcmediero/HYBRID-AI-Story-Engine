@@ -115,7 +115,7 @@ class MainActivity : FragmentActivity() {
             runCatching {
                 withContext(Dispatchers.IO) {
                     repository.downloadModel(fileName, url) { progress ->
-                        runOnUiThread { downloadProgress = progress }
+                        scope.launch(Dispatchers.Main) { downloadProgress = progress }
                     }
                 }
             }.onSuccess { info ->
