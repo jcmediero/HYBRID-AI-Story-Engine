@@ -16,9 +16,8 @@ enum class EngineRole { ORCHESTRATOR, NARRATOR }
 
 data class ModelConfig(
     val contextSize: Int = 2048,
-    // Experimental mobile tuning: use up to six CPU workers on high-core-count phones.
-    // The device benchmark will determine whether this should remain the default.
-    val threadCount: Int = Runtime.getRuntime().availableProcessors().coerceIn(2, 6),
+    // Conservative CPU setting: avoid the thermal load of six workers on sustained mobile inference.
+    val threadCount: Int = Runtime.getRuntime().availableProcessors().coerceIn(2, 4),
     val gpuLayers: Int = 0,
     val maxTokens: Int = 192
 )
@@ -85,8 +84,12 @@ class NativeLlamaEngine(
     }
 
     override fun close() {
-        // close() is called during owner teardown; all active operations must be cancelled first.
-        handles.values.toList().forEach(bridge::nativeUnloadModel)
+        // Native inference holds a process-wide mutex. Never wait for it on the UI thread
+        // during Activity teardown (including rotation or navigation).
+        val pending = handles.values.toList()
         handles.clear()
+        if (pending.isNotEmpty()) {
+            Thread({ pending.forEach { handle -> runCatching { bridge.nativeUnloadModel(handle) } } }, "hybrid-model-cleanup").start()
+        }
     }
 }
