@@ -286,7 +286,7 @@ class MainActivity : FragmentActivity() {
             models.forEach { model ->
                 ListItem(
                     headlineContent = { Text(model.fileName) },
-                    supportingContent = { Text("${formatBytes(model.sizeBytes)} · SHA-256 ${model.sha256.take(12)}…") }
+                    supportingContent = { Text("${formatBytes(model.sizeBytes)} · GGUF válido") }
                 )
                 HorizontalDivider()
             }
