@@ -7,13 +7,25 @@ import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
+import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import java.security.KeyStore
 
-data class Story(val title: String, val premise: String)
+data class Story(
+    val title: String,
+    val premise: String,
+    val id: String = UUID.randomUUID().toString()
+)
+
+data class ChatMessage(
+    val id: String = UUID.randomUUID().toString(),
+    val role: String,
+    val text: String,
+    val timestamp: Long = System.currentTimeMillis()
+)
 
 class VaultStore(context: Context) {
     private val preferences = context.getSharedPreferences("hybrid_vault", Context.MODE_PRIVATE)
@@ -22,16 +34,15 @@ class VaultStore(context: Context) {
     fun readStories(): List<Story> {
         val encoded = preferences.getString("stories", null) ?: return emptyList()
         return runCatching {
-            val packed = Base64.decode(encoded, Base64.NO_WRAP)
-            val iv = packed.copyOfRange(0, 12)
-            val encrypted = packed.copyOfRange(12, packed.size)
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
-            val json = String(cipher.doFinal(encrypted), StandardCharsets.UTF_8)
+            val json = decrypt(encoded)
             val array = JSONArray(json)
             (0 until array.length()).map { index ->
                 val item = array.getJSONObject(index)
-                Story(item.getString("title"), item.optString("premise", ""))
+                Story(
+                    title = item.getString("title"),
+                    premise = item.optString("premise", ""),
+                    id = item.optString("id").ifBlank { UUID.randomUUID().toString() }
+                )
             }
         }.getOrElse { emptyList() }
     }
@@ -39,13 +50,54 @@ class VaultStore(context: Context) {
     fun writeStories(stories: List<Story>) {
         val array = JSONArray()
         stories.forEach { story ->
-            array.put(JSONObject().put("title", story.title).put("premise", story.premise))
+            array.put(JSONObject().put("id", story.id).put("title", story.title).put("premise", story.premise))
         }
+        preferences.edit().putString("stories", encrypt(array.toString())).apply()
+    }
+
+    fun readMessages(storyId: String): List<ChatMessage> {
+        val encoded = preferences.getString("messages_$storyId", null) ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(decrypt(encoded))
+            (0 until array.length()).map { index ->
+                val item = array.getJSONObject(index)
+                ChatMessage(
+                    id = item.optString("id").ifBlank { UUID.randomUUID().toString() },
+                    role = item.optString("role", "assistant"),
+                    text = item.optString("text", ""),
+                    timestamp = item.optLong("timestamp", System.currentTimeMillis())
+                )
+            }
+        }.getOrElse { emptyList() }
+    }
+
+    fun writeMessages(storyId: String, messages: List<ChatMessage>) {
+        val array = JSONArray()
+        messages.forEach { message ->
+            array.put(JSONObject()
+                .put("id", message.id)
+                .put("role", message.role)
+                .put("text", message.text)
+                .put("timestamp", message.timestamp))
+        }
+        preferences.edit().putString("messages_$storyId", encrypt(array.toString())).apply()
+    }
+
+    private fun encrypt(value: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-        val encrypted = cipher.doFinal(array.toString().toByteArray(StandardCharsets.UTF_8))
-        val packed = cipher.iv + encrypted
-        preferences.edit().putString("stories", Base64.encodeToString(packed, Base64.NO_WRAP)).apply()
+        val encrypted = cipher.doFinal(value.toByteArray(StandardCharsets.UTF_8))
+        return Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
+    }
+
+    private fun decrypt(encoded: String): String {
+        val packed = Base64.decode(encoded, Base64.NO_WRAP)
+        require(packed.size > 12) { "Datos cifrados incompletos." }
+        val iv = packed.copyOfRange(0, 12)
+        val encrypted = packed.copyOfRange(12, packed.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
+        return String(cipher.doFinal(encrypted), StandardCharsets.UTF_8)
     }
 
     private fun getOrCreateKey(): SecretKey {
