@@ -87,6 +87,16 @@ class VaultStore(context: Context) {
         preferences.edit().putString("messages_$storyId", encrypt(array.toString())).apply()
     }
 
+    fun readStoryMemory(storyId: String): StoryMemory {
+        val encoded = preferences.getString("story_memory_$storyId", null) ?: return StoryMemory()
+        return runCatching { StoryMemory.fromJson(decrypt(encoded)) ?: StoryMemory() }
+            .getOrElse { StoryMemory() }
+    }
+
+    fun writeStoryMemory(storyId: String, memory: StoryMemory) {
+        preferences.edit().putString("story_memory_$storyId", encrypt(memory.toJson())).apply()
+    }
+
     private fun encrypt(value: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
