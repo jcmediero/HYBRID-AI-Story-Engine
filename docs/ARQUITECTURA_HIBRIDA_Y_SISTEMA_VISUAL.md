@@ -8,6 +8,12 @@ HYBRID AI Story Engine será una aplicación Android local-first con capacidades
 
 La aplicación debe seguir siendo útil sin conexión: historias, chat narrativo, memoria, continuidad, personajes guardados y biblioteca local deben poder consultarse y utilizarse offline con los modelos locales disponibles.
 
+La experiencia tendrá dos grandes espacios sobre un mismo núcleo compartido:
+- **Story Mode:** rol e historias interactivas, personajes autónomos, decisiones, escenas e imágenes contextuales.
+- **Writer Studio:** desarrollo de novelas, capítulos, escenas, personajes, mundos, continuidad y revisión literaria.
+
+No se crearán dos motores independientes. Ambos modos compartirán el motor narrativo, memoria, canon, personajes, biblioteca y sistema visual, con herramientas y espacios de trabajo adaptados a cada actividad.
+
 ## 2. Motores desacoplados
 
 Separar mediante interfaces los siguientes subsistemas para permitir cambiar modelos y proveedores sin rehacer la aplicación:
@@ -48,13 +54,61 @@ Se mantienen los requisitos previamente acordados:
 - Reutilización de referencias y descripciones canónicas para conservar identidad, rostro, rasgos, vestuario y otros atributos reconocibles.
 - Galería de imágenes por historia, capítulo, personaje y escena; cada elemento conserva su contexto y prompt.
 
-## 5. Character Studio
+## 5. Character Studio: creación iterativa y personalidad adaptativa
 
-La creación avanzada de personajes podrá utilizar IA online opcional y, cuando sea viable, el modelo local. Debe permitir construir y editar nombre, descripción física, personalidad, voz, objetivos, trasfondo, relaciones, límites narrativos y mensaje/escenario inicial. Los resultados se guardan localmente y deben poder utilizarse offline después de su creación.
+Character Studio debe ser un creador asistido, no un simple formulario. El usuario podrá escribir una descripción libre, completar campos individuales o combinar ambos métodos. La IA podrá convertir esa idea en una ficha estructurada y editable.
 
-Los personajes deben poder evolucionar durante las historias sin sobrescribir accidentalmente sus rasgos canónicos; los cambios relevantes se registrarán como estado, recuerdos o eventos.
+### 5.1 Generar, comparar y regenerar
 
-## 6. Tamaño, rendimiento y almacenamiento
+- Generar una o varias propuestas de personaje a partir de la descripción y del contexto de la historia.
+- Regenerar alternativas para explorar conceptos diferentes sin tener que empezar desde cero.
+- Comparar versiones y seleccionar la favorita como personaje definitivo.
+- Regenerar solo una parte: apariencia, personalidad, trasfondo, voz, objetivos, relaciones o historia personal.
+- Mantener bloqueados los campos que el usuario ya haya aprobado, para que una regeneración parcial no los cambie.
+- Permitir combinar elementos de distintas propuestas y guardar versiones anteriores para recuperarlas.
+- La generación de retratos podrá integrarse con Visual Studio, respetando el estilo global y las referencias visuales de la historia.
+
+### 5.2 Personalidad configurable
+
+La ficha permitirá definir, entre otros aspectos:
+- Rasgos principales y secundarios, virtudes, defectos y contradicciones.
+- Temperamento, humor, valores, principios, miedos y motivaciones.
+- Sociabilidad, confianza, afectividad, agresividad, curiosidad, ambición y prudencia.
+- Forma de hablar, vocabulario, ritmo, gestos y expresividad.
+- Objetivos, límites, secretos, deseos y conflictos internos.
+
+La configuración podrá hacerse con descripciones en lenguaje natural, etiquetas y controles graduables. Se podrán ofrecer arquetipos como punto de partida, pero nunca deberán limitar la personalización.
+
+### 5.3 Adaptación a la trama sin perder identidad
+
+Separar claramente tres capas:
+1. **Núcleo canónico:** identidad, rasgos esenciales, valores profundos, pasado y límites definidos por el autor. No se modifica automáticamente.
+2. **Estado dinámico:** emociones, confianza, heridas, conocimientos, objetivos inmediatos y relaciones en el momento actual.
+3. **Evolución narrativa:** cambios duraderos justificados por acontecimientos, decisiones y experiencias de la historia.
+
+El personaje debe adaptar sus reacciones y prioridades al contexto de la trama, las relaciones y los acontecimientos, sin convertirse en alguien distinto de forma arbitraria. La evolución puede ser gradual y coherente, pero los cambios importantes deben quedar registrados y ser revisables por el usuario.
+
+El usuario podrá elegir el grado de autonomía evolutiva: desde personalidad muy estable hasta evolución más flexible. También podrá aceptar, rechazar o editar propuestas de cambio relevantes.
+
+### 5.4 Guardado y reutilización
+
+- Los personajes aprobados se guardan en la biblioteca local y pueden reutilizarse en distintas historias mediante copias o plantillas.
+- Cada historia conserva su propia evolución y estado de los personajes, sin alterar la ficha original reutilizable.
+- Las fichas, versiones, relaciones y cambios relevantes estarán disponibles offline una vez guardados.
+
+## 6. Writer Studio
+
+Writer Studio será el espacio de trabajo literario que utiliza el mismo motor narrativo. Debe contemplar:
+- Organización por proyectos, libros, partes, capítulos y escenas.
+- Fichas de personajes, relaciones, cronología y enciclopedia del mundo.
+- Notas de autor, objetivos de cada escena y seguimiento de tramas.
+- Revisión de continuidad, contradicciones, cabos sueltos, ritmo y evolución de personajes.
+- Control de versiones y cambios del canon.
+- Exportación de manuscritos a formatos habituales, como DOCX, EPUB y PDF.
+
+La IA puede proponer, desarrollar, analizar y revisar, pero el escritor conserva la decisión final sobre el texto y el canon.
+
+## 7. Tamaño, rendimiento y almacenamiento
 
 - Mantener la APK base lo más ligera posible.
 - Evitar incluir los modelos de texto o imagen dentro del APK si ello provoca un instalador excesivamente grande. Distribuir los modelos locales como paquetes opcionales o permitir su instalación/gestión separada.
@@ -63,7 +117,7 @@ Los personajes deben poder evolucionar durante las historias sin sobrescribir ac
 - Las imágenes se generan online inicialmente, se descargan y se guardan localmente para su consulta offline.
 - Informar antes de operaciones que consuman créditos, datos móviles o espacio significativo.
 
-## 7. Privacidad y comportamiento sin conexión
+## 8. Privacidad y comportamiento sin conexión
 
 - El modo offline no debe realizar llamadas de red ni enviar contenido de historias.
 - Las funciones online deben estar claramente identificadas y activarse solo cuando el usuario las invoque o apruebe.
@@ -71,17 +125,19 @@ Los personajes deben poder evolucionar durante las historias sin sobrescribir ac
 - Las historias, memorias, fichas y galerías se conservan localmente, con los mecanismos de protección y cifrado propios de la aplicación.
 - Si no hay conexión o falla un proveedor, la historia debe seguir disponible y el chat local no debe quedar bloqueado.
 
-## 8. Prioridad de implementación
+## 9. Prioridad de implementación
 
 1. Mantener estable el chat narrativo local, la memoria y la continuidad.
 2. Diseñar interfaces desacopladas para proveedores de texto e imagen, sin acoplar la lógica narrativa a un proveedor concreto.
-3. Implementar Character Studio y el modelo de datos de personajes.
-4. Implementar Visual Studio, referencias visuales y estilo global por historia.
-5. Añadir la acción “Generar imagen” en cualquier punto del chat.
-6. Añadir detección de momentos visuales y sugerencias que siempre requieran aprobación manual.
-7. Añadir galería local y pruebas de continuidad visual, privacidad, modo avión y recuperación ante fallos.
+3. Consolidar el modelo de datos de personajes con núcleo canónico, estado dinámico y evolución.
+4. Implementar Character Studio: generación, variantes, comparación, regeneración parcial y personalidad configurable.
+5. Implementar Visual Studio, referencias visuales y estilo global por historia.
+6. Añadir la acción “Generar imagen” en cualquier punto del chat.
+7. Añadir detección de momentos visuales y sugerencias que siempre requieran aprobación manual.
+8. Desarrollar Writer Studio sobre los componentes compartidos.
+9. Añadir galería local y pruebas de continuidad visual, privacidad, modo avión y recuperación ante fallos.
 
-## 9. Criterios de aceptación del flujo visual
+## 10. Criterios de aceptación del flujo visual
 
 - Se puede solicitar manualmente una imagen desde cualquier punto del chat.
 - Una sugerencia automática no genera nada hasta que el usuario la acepta.
@@ -90,3 +146,14 @@ Los personajes deben poder evolucionar durante las historias sin sobrescribir ac
 - El usuario puede elegir proveedor/modelo o delegar la selección al sistema.
 - La conversación y el historial siguen funcionando offline; la generación online se indica como no disponible sin conexión.
 - Un fallo del proveedor de imágenes no interrumpe ni altera el turno narrativo.
+
+## 11. Criterios de aceptación del Character Studio
+
+- Se puede crear un personaje a partir de texto libre y obtener una ficha editable.
+- Se pueden generar y comparar alternativas, elegir una y conservar versiones anteriores.
+- Se puede regenerar un campo sin modificar los campos bloqueados.
+- La personalidad se puede configurar con texto y controles graduables.
+- El núcleo canónico no se altera por la evolución automática de la trama.
+- El estado dinámico y los cambios duraderos quedan registrados por separado.
+- El usuario puede revisar y controlar el grado de evolución del personaje.
+- Los personajes guardados pueden reutilizarse offline y cada historia mantiene su propia evolución.
