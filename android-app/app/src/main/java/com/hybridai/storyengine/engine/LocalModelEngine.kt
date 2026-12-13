@@ -9,7 +9,7 @@ import java.io.File
 
 interface LocalModelEngine {
     val isReady: Boolean
-    suspend fun generate(prompt: String, role: EngineRole): String
+    suspend fun generate(prompt: String, role: EngineRole, onProgress: ((String) -> Unit)? = null): String
 }
 
 enum class EngineRole { ORCHESTRATOR, NARRATOR }
@@ -58,12 +58,17 @@ class NativeLlamaEngine(
         } }
     }
 
-    override suspend fun generate(prompt: String, role: EngineRole): String = withContext(Dispatchers.IO) {
+    override suspend fun generate(prompt: String, role: EngineRole, onProgress: ((String) -> Unit)?): String = withContext(Dispatchers.IO) {
         require(prompt.isNotBlank()) { "El prompt está vacío." }
         mutex.withLock {
             val handle = handles[role] ?: error("No hay un modelo cargado para el rol $role.")
             val temperature = if (role == EngineRole.ORCHESTRATOR) 0.2f else 0.85f
-            val result = bridge.nativeGenerate(handle, prompt, config.maxTokens.coerceIn(1, 4096), temperature)
+            val callback = onProgress?.let { progress ->
+                object : NativeGenerationCallback {
+                    override fun onText(text: String) = progress(text)
+                }
+            }
+            val result = bridge.nativeGenerate(handle, prompt, config.maxTokens.coerceIn(1, 4096), temperature, callback)
             check(!result.startsWith("HYBRID_NATIVE_ERROR:")) {
                 result.removePrefix("HYBRID_NATIVE_ERROR:").trim()
             }
