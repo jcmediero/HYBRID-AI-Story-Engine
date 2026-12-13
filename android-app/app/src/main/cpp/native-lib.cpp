@@ -74,10 +74,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
         if (!session->context) throw std::runtime_error("No se pudo crear el contexto de inferencia.");
         session->context_tokens = llama_n_ctx(session->context);
         session->vocab = llama_model_get_vocab(session->model);
-        auto sampler_params = llama_sampler_chain_default_params();
-        session->sampler = llama_sampler_chain_init(sampler_params);
-        llama_sampler_chain_add(session->sampler, llama_sampler_init_temp(0.8f));
-        llama_sampler_chain_add(session->sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+        // The sampler is created per generation so each role can use its own temperature.
         const jlong handle = g_next_handle++;
         g_sessions.emplace(handle, std::move(session));
         g_last_error.clear();
@@ -90,9 +87,9 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
-    JNIEnv * env, jobject, jlong handle, jstring prompt, jint max_tokens) {
+    JNIEnv * env, jobject, jlong handle, jstring prompt, jint max_tokens, jfloat temperature) {
 #ifndef HYBRID_WITH_LLAMA_CPP
-    (void)handle; (void)prompt; (void)max_tokens;
+    (void)handle; (void)prompt; (void)max_tokens; (void)temperature;
     return to_java(env, "HYBRID_NATIVE_ERROR: llama.cpp no está integrado; no se puede generar texto.");
 #else
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -136,6 +133,16 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         tokens.resize(static_cast<size_t>(n_prompt));
         if (tokens.empty()) throw std::runtime_error("No se pudo tokenizar el prompt.");
         const int limit = std::clamp(static_cast<int>(max_tokens), 1, 4096);
+        if (s.sampler) {
+            llama_sampler_free(s.sampler);
+            s.sampler = nullptr;
+        }
+        auto sampler_params = llama_sampler_chain_default_params();
+        s.sampler = llama_sampler_chain_init(sampler_params);
+        if (!s.sampler) throw std::runtime_error("No se pudo crear el sampler.");
+        const float safe_temperature = std::clamp(static_cast<float>(temperature), 0.05f, 1.5f);
+        llama_sampler_chain_add(s.sampler, llama_sampler_init_temp(safe_temperature));
+        llama_sampler_chain_add(s.sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
         if (tokens.size() + static_cast<size_t>(limit) > s.context_tokens)
             throw std::runtime_error("El prompt y la salida superan la ventana de contexto configurada.");
         if (tokens.size() > static_cast<size_t>(llama_n_batch(s.context)))
