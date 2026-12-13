@@ -94,22 +94,40 @@ class MainActivity : FragmentActivity() {
     var testPrompt by remember { mutableStateOf("Escribe el comienzo de una historia de fantasía oscura en dos párrafos.") }
     var generatedText by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var downloadingModel by remember { mutableStateOf("") }
+    var downloadProgress by remember { mutableStateOf(0f) }
     var notice by remember { mutableStateOf("Preparando los modelos integrados. Las conversaciones se guardan cifradas en este dispositivo.") }
 
     LaunchedEffect(Unit) {
-        busy = true
-        notice = "Instalando los modelos narrativos incluidos… La primera preparación puede tardar unos minutos."
-        runCatching {
-            withContext(Dispatchers.IO) { repository.installBundledModels(context.assets) }
-        }.onSuccess { installed ->
-            models = installed
-            narratorModel = installed.firstOrNull { it.fileName.contains("4B", ignoreCase = true) }?.fileName.orEmpty()
-            orchestratorModel = installed.firstOrNull { it.fileName.contains("1.7B", ignoreCase = true) }?.fileName.orEmpty()
-            notice = "Modelos integrados preparados. Carga primero el Narrador y después el Orquestador."
-        }.onFailure { error ->
-            notice = error.message ?: "No se pudieron preparar los modelos integrados."
+        models = withContext(Dispatchers.IO) { repository.list() }
+        narratorModel = models.firstOrNull { it.fileName.contains("4B", ignoreCase = true) }?.fileName.orEmpty()
+        orchestratorModel = models.firstOrNull { it.fileName.contains("1.7B", ignoreCase = true) }?.fileName.orEmpty()
+        notice = if (models.isEmpty()) "Aún no hay modelos instalados. Descarga el Narrador para empezar."
+            else "Modelos detectados en el almacenamiento privado de la aplicación."
+    }
+
+    fun downloadModel(fileName: String, url: String) {
+        if (downloadingModel.isNotBlank()) return
+        scope.launch {
+            downloadingModel = fileName
+            downloadProgress = 0f
+            notice = "Descargando $fileName…"
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    repository.downloadModel(fileName, url) { progress ->
+                        runOnUiThread { downloadProgress = progress }
+                    }
+                }
+            }.onSuccess { info ->
+                models = repository.list()
+                if (fileName.contains("4B", ignoreCase = true)) narratorModel = fileName
+                if (fileName.contains("1.7B", ignoreCase = true)) orchestratorModel = fileName
+                notice = "$fileName descargado, validado e instalado. SHA-256: ${info.sha256.take(16)}…"
+            }.onFailure { error ->
+                notice = error.message ?: "No se pudo descargar $fileName."
+            }
+            downloadingModel = ""
         }
-        busy = false
     }
 
     fun load(role: EngineRole, fileName: String) {
@@ -237,8 +255,32 @@ class MainActivity : FragmentActivity() {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
         Text("Story Engine · Alpha 1.4 · Modelos integrados")
         Spacer(Modifier.height(10.dp))
-        Text("Modelos narrativos integrados", style = MaterialTheme.typography.titleLarge)
-        Text("El Narrador y el Orquestador vienen incluidos en esta versión. Se preparan una sola vez en el almacenamiento privado; no necesitas importar archivos ni conectarte a Internet.", style = MaterialTheme.typography.bodySmall)
+        Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
+        Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
+        val narratorInstalled = models.any { it.fileName == "Qwen3-4B-Q4_K_M.gguf" }
+        val orchestratorInstalled = models.any { it.fileName == "Qwen3-1.7B-Q4_K_M.gguf" }
+        ModelDownloadRow(
+            title = "Narrador · Qwen3 4B",
+            description = "Modelo principal de escritura · aproximadamente 2,5 GB",
+            installed = narratorInstalled,
+            downloading = downloadingModel == "Qwen3-4B-Q4_K_M.gguf",
+            progress = if (downloadingModel == "Qwen3-4B-Q4_K_M.gguf") downloadProgress else 0f,
+            enabled = downloadingModel.isBlank(),
+            onDownload = { downloadModel("Qwen3-4B-Q4_K_M.gguf", "https://huggingface.co/ggml-org/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf") }
+        )
+        ModelDownloadRow(
+            title = "Orquestador · Qwen3 1.7B",
+            description = "Memoria y continuidad · aproximadamente 1,3 GB",
+            installed = orchestratorInstalled,
+            downloading = downloadingModel == "Qwen3-1.7B-Q4_K_M.gguf",
+            progress = if (downloadingModel == "Qwen3-1.7B-Q4_K_M.gguf") downloadProgress else 0f,
+            enabled = downloadingModel.isBlank(),
+            onDownload = { downloadModel("Qwen3-1.7B-Q4_K_M.gguf", "https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf") }
+        )
+        if (downloadingModel.isNotBlank()) {
+            LinearProgressIndicator(progress = { downloadProgress }, modifier = Modifier.fillMaxWidth())
+            Text("Descargando: ${(downloadProgress * 100).toInt()} %", style = MaterialTheme.typography.labelSmall)
+        }
         if (models.isEmpty()) Text("Todavía no hay modelos importados.", style = MaterialTheme.typography.bodySmall)
         else Column(Modifier.heightIn(max = 112.dp).verticalScroll(rememberScrollState())) {
             models.forEach { model ->
@@ -305,7 +347,7 @@ class MainActivity : FragmentActivity() {
 
         Spacer(Modifier.height(8.dp))
         Text(notice, style = MaterialTheme.typography.bodySmall)
-        Text("Modo sin red · No se realizan conexiones externas", style = MaterialTheme.typography.labelSmall)
+        Text("Los modelos instalados funcionan sin conexión. Internet solo se utiliza cuando solicitas una descarga.", style = MaterialTheme.typography.labelSmall)
     }
 }
 
@@ -392,6 +434,36 @@ private fun StoryChatScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
         ) { Text(if (busy) "Generando…" else "Enviar mensaje") }
         Text(notice, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun ModelDownloadRow(
+    title: String,
+    description: String,
+    installed: Boolean,
+    downloading: Boolean,
+    progress: Float,
+    enabled: Boolean,
+    onDownload: () -> Unit
+) {
+    Card(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+        Column(Modifier.padding(12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(description, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(6.dp))
+            if (installed) {
+                Text("✓ Instalado y detectado", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+            } else {
+                Button(onClick = onDownload, enabled = enabled && !downloading, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (downloading) "Descargando…" else "Descargar e instalar")
+                }
+                if (downloading) {
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                    Text("${(progress * 100).toInt()} %", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
     }
 }
 
