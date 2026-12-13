@@ -102,9 +102,35 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         ModelSession & s = *found->second;
         const std::string input = from_java(env, prompt);
         if (input.empty()) throw std::runtime_error("El prompt está vacío.");
-        const int cap = std::max(512, static_cast<int>(input.size()) * 4 + 16);
+
+        // Use the chat template embedded in the GGUF when available. This is
+        // essential for instruct/chat models (Llama, Qwen, Gemma, Mistral, etc.).
+        // Fall back to the original prompt for base models without a template.
+        std::string formatted_input = input;
+        const char * chat_template = llama_model_chat_template(s.model, nullptr);
+        if (chat_template && chat_template[0] != '\\0') {
+            llama_chat_message message = {"user", input.c_str()};
+            size_t buffer_size = std::max<size_t>(input.size() * 2 + 256, 1024);
+            std::vector<char> chat_buffer(buffer_size);
+            int32_t formatted_size = llama_chat_apply_template(
+                chat_template, &message, 1, true, chat_buffer.data(),
+                static_cast<int32_t>(chat_buffer.size()));
+            if (formatted_size > 0) {
+                if (static_cast<size_t>(formatted_size) >= chat_buffer.size()) {
+                    chat_buffer.resize(static_cast<size_t>(formatted_size) + 1);
+                    formatted_size = llama_chat_apply_template(
+                        chat_template, &message, 1, true, chat_buffer.data(),
+                        static_cast<int32_t>(chat_buffer.size()));
+                }
+                if (formatted_size > 0) {
+                    formatted_input.assign(chat_buffer.data(), static_cast<size_t>(formatted_size));
+                }
+            }
+        }
+
+        const int cap = std::max(512, static_cast<int>(formatted_input.size()) * 4 + 16);
         std::vector<llama_token> tokens(static_cast<size_t>(cap));
-        const int n_prompt = llama_tokenize(s.vocab, input.c_str(), static_cast<int32_t>(input.size()),
+        const int n_prompt = llama_tokenize(s.vocab, formatted_input.c_str(), static_cast<int32_t>(formatted_input.size()),
                                              tokens.data(), static_cast<int32_t>(tokens.size()), true, true);
         if (n_prompt < 0) throw std::runtime_error("El prompt supera el límite de tokenización.");
         tokens.resize(static_cast<size_t>(n_prompt));
