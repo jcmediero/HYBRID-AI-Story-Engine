@@ -27,6 +27,7 @@ import com.hybridai.storyengine.data.ModelRepository
 import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.Story
 import com.hybridai.storyengine.data.VaultStore
+import com.hybridai.storyengine.data.StoryMemory
 import com.hybridai.storyengine.engine.EngineRole
 import com.hybridai.storyengine.engine.NativeLlamaEngine
 
@@ -91,6 +92,7 @@ class MainActivity : FragmentActivity() {
     var narratorLoaded by remember { mutableStateOf(false) }
     var activeStory by remember { mutableStateOf<Story?>(null) }
     var messages by remember { mutableStateOf(emptyList<ChatMessage>()) }
+    var storyMemory by remember { mutableStateOf(StoryMemory()) }
     var testPrompt by remember { mutableStateOf("Escribe el comienzo de una historia de fantasía oscura en dos párrafos.") }
     var generatedText by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -152,19 +154,32 @@ class MainActivity : FragmentActivity() {
             busy = true
             notice = if (orchestratorLoaded) "El Orquestador está revisando la continuidad…" else "El Narrador está preparando la escena…"
             try {
-                val recent = updated.takeLast(12).joinToString("\n") { "${it.role.uppercase()}: ${it.text}" }
+                val recent = updated.takeLast(10).joinToString("\n") { "${it.role.uppercase()}: ${it.text}" }.takeLast(7000)
+                val memoryBeforeTurn = storyMemory
                 val continuity = if (orchestratorLoaded) {
                     runCatching {
-                        engine.generate(
-                            "Eres el Orquestador de una novela interactiva. Analiza la premisa y el historial. " +
-                                "Devuelve notas breves de continuidad: personajes, relaciones, hechos ya establecidos, " +
-                                "lugar, tono y cabos pendientes. No escribas la escena. No inventes hechos.\n" +
-                                "PREMISA: ${story.premise}\nHISTORIAL:\n${recent}",
-                            EngineRole.ORCHESTRATOR
-                        )
-                    }.getOrElse { "Usa el historial como referencia estricta y conserva la continuidad." }
+                        val memoryPrompt =
+                            "Eres el Orquestador y archivista de continuidad de una novela interactiva. " +
+                            "Actualiza la memoria canónica usando SOLO información explícita de la premisa, memoria previa e historial. " +
+                            "No escribas escenas ni diálogos. No inventes detalles ni conviertas hipótesis en hechos. " +
+                            "Responde ÚNICAMENTE con un objeto JSON válido, sin Markdown ni texto adicional, con esta estructura exacta: " +
+                            """{"summary":"resumen acumulativo breve","characters":["personaje: rasgos y estado actual"],"relationships":["relación confirmada"],"facts":["hecho canónico"],"locations":["lugar conocido"],"open_threads":["trama o pregunta pendiente"]}""" +
+                            "\nMantén los datos anteriores que sigan vigentes, corrige solo contradicciones explícitas y elimina duplicados. " +
+                            "Cada elemento debe ser breve y concreto. Limita cada lista a 20 elementos.\n" +
+                            "PREMISA: ${story.premise}\nMEMORIA PREVIA:\n${memoryBeforeTurn.toPromptText()}\nHISTORIAL RECIENTE:\n${recent}"
+                        val rawMemory = engine.generate(memoryPrompt, EngineRole.ORCHESTRATOR)
+                        val updatedMemory = StoryMemory.fromJson(rawMemory)
+                        if (updatedMemory != null) {
+                            val savedMemory = updatedMemory.copy(updatedAt = System.currentTimeMillis())
+                            vault.writeStoryMemory(story.id, savedMemory)
+                            storyMemory = savedMemory
+                            savedMemory.toPromptText()
+                        } else {
+                            memoryBeforeTurn.toPromptText()
+                        }
+                    }.getOrElse { memoryBeforeTurn.toPromptText() }
                 } else {
-                    "Respeta estrictamente la premisa y los acontecimientos del historial."
+                    memoryBeforeTurn.toPromptText()
                 }
                 notice = "El Narrador está escribiendo la respuesta…"
                 val narratorPrompt =
@@ -273,6 +288,7 @@ class MainActivity : FragmentActivity() {
                 onClick = {
                     activeStory = story
                     messages = vault.readMessages(story.id)
+                    storyMemory = vault.readStoryMemory(story.id)
                 },
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
             ) {
