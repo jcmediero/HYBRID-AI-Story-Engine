@@ -27,7 +27,11 @@ class ModelRepository(private val resolver: ContentResolver, filesDir: File) {
         resolver.openInputStream(uri)?.use { input ->
             destination.outputStream().use { output -> input.copyTo(output) }
         } ?: error("No se pudo leer el archivo seleccionado.")
-        require(destination.length() > 0) { "El archivo GGUF está vacío." }
+        require(destination.length() >= 4) { "El archivo GGUF está vacío o incompleto." }
+        val magic = destination.inputStream().use { input -> ByteArray(4).also { input.read(it) } }
+        require(magic.contentEquals(byteArrayOf(0x47, 0x47, 0x55, 0x46))) {
+            "El archivo seleccionado no tiene una cabecera GGUF válida."
+        }
         return ModelInfo(destination.name, destination.length(), sha256(destination))
     }
 
