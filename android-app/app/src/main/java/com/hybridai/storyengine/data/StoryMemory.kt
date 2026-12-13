@@ -35,7 +35,7 @@ data class StoryMemory(
         appendList("LUGARES", locations)
         appendList("TRAMAS PENDIENTES", openThreads)
         if (isBlank()) append("Todavía no existe memoria consolidada para esta historia.")
-    }
+    }.take(4500)
 
     private fun StringBuilder.appendList(label: String, values: List<String>) {
         if (values.isNotEmpty()) {
@@ -46,15 +46,18 @@ data class StoryMemory(
 
     companion object {
         fun fromJson(raw: String): StoryMemory? = runCatching {
-            val json = JSONObject(raw)
+            val start = raw.indexOf("{")
+            val end = raw.lastIndexOf("}")
+            require(start >= 0 && end > start) { "El Orquestador no devolvió un objeto JSON." }
+            val json = JSONObject(raw.substring(start, end + 1))
             fun strings(key: String): List<String> {
                 val array = json.optJSONArray(key) ?: JSONArray()
                 return (0 until array.length()).mapNotNull { index ->
                     array.optString(index).trim().takeIf { it.isNotBlank() }
-                }.take(40)
+                }.map { it.take(300) }.take(20)
             }
             StoryMemory(
-                summary = json.optString("summary", "").take(5000),
+                summary = json.optString("summary", "").take(2000),
                 characters = strings("characters"),
                 relationships = strings("relationships"),
                 facts = strings("facts"),
