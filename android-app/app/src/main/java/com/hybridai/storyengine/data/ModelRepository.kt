@@ -14,9 +14,9 @@ class ModelRepository(private val resolver: ContentResolver, filesDir: File) {
     private val modelsDir = File(filesDir, "models").canonicalFile.apply { mkdirs() }
 
     fun list(): List<ModelInfo> = modelsDir.listFiles()
-        ?.filter { it.isFile && it.extension.equals("gguf", ignoreCase = true) }
+        ?.filter { file -> file.isFile && file.extension.equals("gguf", ignoreCase = true) && isValidGguf(file) }
         ?.sortedBy { it.name.lowercase() }
-        ?.map { file -> ModelInfo(file.name, file.length(), sha256(file)) }
+        ?.map { file -> ModelInfo(file.name, file.length(), "validado") }
         ?: emptyList()
 
     /**
@@ -122,6 +122,12 @@ class ModelRepository(private val resolver: ContentResolver, filesDir: File) {
             "El archivo seleccionado no tiene una cabecera GGUF válida."
         }
         return ModelInfo(destination.name, destination.length(), sha256(destination))
+    }
+
+    private fun isValidGguf(file: File): Boolean {
+        if (file.length() <= 100L * 1024L * 1024L) return false
+        val magic = runCatching { file.inputStream().use { input -> ByteArray(4).also { input.read(it) } } }.getOrNull()
+        return magic?.contentEquals(byteArrayOf(0x47, 0x47, 0x55, 0x46)) == true
     }
 
     private fun sha256(file: File): String {
