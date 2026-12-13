@@ -94,6 +94,7 @@ class MainActivity : FragmentActivity() {
     var testPrompt by remember { mutableStateOf("Escribe el comienzo de una historia de fantasía oscura en dos párrafos.") }
     var generatedText by remember { mutableStateOf("") }
     var streamingText by remember { mutableStateOf("") }
+    var streamingStatus by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var downloadingModel by remember { mutableStateOf("") }
     var downloadProgress by remember { mutableStateOf(0f) }
@@ -169,6 +170,7 @@ class MainActivity : FragmentActivity() {
         scope.launch {
             busy = true
             streamingText = ""
+            streamingStatus = "Iniciando motor nativo…"
             notice = if (orchestratorLoaded) "El Orquestador está revisando la continuidad…" else "El Narrador está preparando la escena…"
             try {
                 val recent = updated.takeLast(10).joinToString("\n") { "${it.role.uppercase()}: ${it.text}" }.takeLast(4500)
@@ -216,16 +218,21 @@ class MainActivity : FragmentActivity() {
                     "MEMORIA CANÓNICA Y CONTINUIDAD: ${continuity}\n\n" +
                     "CONVERSACIÓN RECIENTE:\n${recent}\n\nRESPUESTA DEL NARRADOR:"
                 val answer = withContext(Dispatchers.Default) {
-                    engine.generate(narratorPrompt, EngineRole.NARRATOR) { snapshot ->
-                        scope.launch(Dispatchers.Main) { streamingText = snapshot }
+                    engine.generate(narratorPrompt, EngineRole.NARRATOR) { stage, snapshot ->
+                        scope.launch(Dispatchers.Main) {
+                            streamingStatus = stage
+                            if (snapshot.isNotEmpty()) streamingText = snapshot
+                        }
                     }
                 }.trim()
                 check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
                 persist(updated + ChatMessage(role = "assistant", text = answer))
                 streamingText = ""
+                streamingStatus = ""
                 notice = "Respuesta guardada en la historia."
             } catch (error: Exception) {
                 streamingText = ""
+                streamingStatus = ""
                 notice = error.message ?: "No se pudo generar la respuesta."
             } finally {
                 busy = false
@@ -240,6 +247,7 @@ class MainActivity : FragmentActivity() {
             messages = messages,
             busy = busy,
             streamingText = streamingText,
+            streamingStatus = streamingStatus,
             notice = notice,
             onBack = { activeStory = null },
             onSend = { text ->
@@ -366,6 +374,7 @@ private fun StoryChatScreen(
     messages: List<ChatMessage>,
     busy: Boolean,
     streamingText: String,
+    streamingStatus: String,
     notice: String,
     onBack: () -> Unit,
     onSend: (String) -> Unit,
@@ -428,16 +437,20 @@ private fun StoryChatScreen(
                 OutlinedButton(enabled = !busy, onClick = onContinue, modifier = Modifier.weight(1f)) { Text("Continuar") }
             }
         }
-        if (busy && streamingText.isNotBlank()) {
+        if (busy) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceVariant,
                 shape = MaterialTheme.shapes.large,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
                 Column(Modifier.padding(12.dp)) {
-                    Text("NARRADOR · EN DIRECTO", style = MaterialTheme.typography.labelSmall)
+                    Text("DIAGNÓSTICO DEL NARRADOR", style = MaterialTheme.typography.labelSmall)
                     Spacer(Modifier.height(4.dp))
-                    Text(streamingText, style = MaterialTheme.typography.bodyMedium)
+                    Text(streamingStatus.ifBlank { "Esperando al motor nativo…" }, style = MaterialTheme.typography.bodySmall)
+                    if (streamingText.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(streamingText, style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             }
         }
