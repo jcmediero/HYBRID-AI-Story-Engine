@@ -65,7 +65,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.3", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.4", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -94,7 +94,7 @@ class MainActivity : FragmentActivity() {
     var testPrompt by remember { mutableStateOf("Escribe el comienzo de una historia de fantasía oscura en dos párrafos.") }
     var generatedText by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var notice by remember { mutableStateOf("Importa tus modelos GGUF para comenzar. Las conversaciones se guardan cifradas en este dispositivo.") }
+    var notice by remember { mutableStateOf("Preparando los modelos integrados. Las conversaciones se guardan cifradas en este dispositivo.") }
 
     LaunchedEffect(Unit) {
         busy = true
@@ -144,7 +144,7 @@ class MainActivity : FragmentActivity() {
         // This keeps chat history usable during initial model setup and across app restarts.
         persist(updated)
         if (!narratorLoaded) {
-            notice = "Mensaje guardado. Importa un modelo GGUF y cárgalo como Narrador para recibir respuestas. El Orquestador puede cargarse después."
+            notice = "Mensaje guardado. Carga el Narrador integrado para recibir respuestas. El Orquestador puede cargarse después."
             return
         }
         scope.launch {
