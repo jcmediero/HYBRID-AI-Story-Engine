@@ -1,8 +1,8 @@
 package com.hybridai.storyengine.engine
 
-/** Receives progressive text snapshots from the native inference thread. */
+/** Receives inference stages and progressive text from the native worker thread. */
 interface NativeGenerationCallback {
-    fun onText(text: String)
+    fun onProgress(stage: String, text: String)
 }
 
 /** Thin JNI boundary. The native library is built with the Android app. */
