@@ -160,16 +160,38 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             batch.n_seq_id[i] = 1; batch.seq_id[i][0] = 0; batch.logits[i] = (i == tokens.size() - 1);
         }
         batch.n_tokens = static_cast<int32_t>(tokens.size());
-        int decode_status = llama_decode(s.context, batch);
-        if (decode_status != 0) { llama_batch_free(batch); throw std::runtime_error("Error al procesar el prompt en llama_decode."); }
-        jmethodID on_text = nullptr;
+        jmethodID on_progress = nullptr;
         if (callback) {
             jclass callback_class = env->GetObjectClass(callback);
-            if (!callback_class) throw std::runtime_error("No se pudo acceder al callback de generación.");
-            on_text = env->GetMethodID(callback_class, "onText", "(Ljava/lang/String;)V");
+            if (!callback_class) { llama_batch_free(batch); throw std::runtime_error("No se pudo acceder al callback de generación."); }
+            on_progress = env->GetMethodID(callback_class, "onProgress", "(Ljava/lang/String;Ljava/lang/String;)V");
             env->DeleteLocalRef(callback_class);
-            if (!on_text) throw std::runtime_error("El callback de generación no expone onText(String).");
+            if (!on_progress) { llama_batch_free(batch); throw std::runtime_error("El callback no expone onProgress(String,String)."); }
         }
+        auto report = [&](const std::string & stage, const std::string & text) {
+            if (!callback || !on_progress) return;
+            jstring jstage = to_java(env, stage);
+            jstring jtext = to_java(env, text);
+            if (!jstage || !jtext) {
+                if (jstage) env->DeleteLocalRef(jstage);
+                if (jtext) env->DeleteLocalRef(jtext);
+                throw std::runtime_error("No se pudo crear el estado de generación.");
+            }
+            env->CallVoidMethod(callback, on_progress, jstage, jtext);
+            env->DeleteLocalRef(jstage);
+            env->DeleteLocalRef(jtext);
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                throw std::runtime_error("La interfaz rechazó una actualización de generación.");
+            }
+        };
+        report("Procesando prompt (" + std::to_string(tokens.size()) + " tokens)…", "");
+        const auto prompt_start = std::chrono::steady_clock::now();
+        int decode_status = llama_decode(s.context, batch);
+        if (decode_status != 0) { llama_batch_free(batch); throw std::runtime_error("Error al procesar el prompt en llama_decode (código " + std::to_string(decode_status) + ")."); }
+        const auto prompt_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - prompt_start).count();
+        report("Prompt procesado en " + std::to_string(prompt_ms) + " ms. Generando respuesta…", "");
         std::string output;
         std::vector<char> piece(8192);
         for (int i = 0; i < limit; ++i) {
@@ -178,15 +200,13 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             const int n_piece = llama_token_to_piece(s.vocab, token, piece.data(), static_cast<int32_t>(piece.size()), 0, true);
             if (n_piece < 0) throw std::runtime_error("No se pudo convertir un token a texto.");
             output.append(piece.data(), static_cast<size_t>(n_piece));
-            if (callback && on_text) {
-                jstring snapshot = to_java(env, output);
-                if (!snapshot) throw std::runtime_error("No se pudo crear el fragmento de texto.");
-                env->CallVoidMethod(callback, on_text, snapshot);
-                env->DeleteLocalRef(snapshot);
-                if (env->ExceptionCheck()) {
-                    env->ExceptionClear();
-                    throw std::runtime_error("La interfaz rechazó una actualización de texto.");
-                }
+            if ((i % 4) == 0 || i + 1 == limit) {
+                const auto elapsed_ms = std::max<int64_t>(1,
+                    std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::steady_clock::now() - prompt_start).count() - prompt_ms);
+                const double tps = static_cast<double>(i + 1) * 1000.0 / static_cast<double>(elapsed_ms);
+                report("Generando: " + std::to_string(i + 1) + " tokens · " +
+                    std::to_string(tps).substr(0, 4) + " tokens/s", output);
             }
             batch.token[0] = token; batch.pos[0] = static_cast<llama_pos>(tokens.size() + i);
             batch.n_seq_id[0] = 1; batch.seq_id[0][0] = 0; batch.logits[0] = true; batch.n_tokens = 1;
