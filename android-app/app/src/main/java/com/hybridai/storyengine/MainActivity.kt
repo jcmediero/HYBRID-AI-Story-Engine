@@ -170,7 +170,16 @@ class MainActivity : FragmentActivity() {
                         val rawMemory = engine.generate(memoryPrompt, EngineRole.ORCHESTRATOR)
                         val updatedMemory = StoryMemory.fromJson(rawMemory)
                         if (updatedMemory != null) {
-                            val savedMemory = updatedMemory.copy(updatedAt = System.currentTimeMillis())
+                            // If a model omits a category, retain the previously confirmed records.
+                            val savedMemory = updatedMemory.copy(
+                                summary = updatedMemory.summary.ifBlank { memoryBeforeTurn.summary },
+                                characters = updatedMemory.characters.ifEmpty { memoryBeforeTurn.characters },
+                                relationships = updatedMemory.relationships.ifEmpty { memoryBeforeTurn.relationships },
+                                facts = updatedMemory.facts.ifEmpty { memoryBeforeTurn.facts },
+                                locations = updatedMemory.locations.ifEmpty { memoryBeforeTurn.locations },
+                                openThreads = updatedMemory.openThreads.ifEmpty { memoryBeforeTurn.openThreads },
+                                updatedAt = System.currentTimeMillis()
+                            )
                             vault.writeStoryMemory(story.id, savedMemory)
                             storyMemory = savedMemory
                             savedMemory.toPromptText()
