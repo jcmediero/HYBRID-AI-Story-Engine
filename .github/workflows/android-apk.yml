@@ -50,9 +50,10 @@ jobs:
 
       - name: Download bundled offline GGUF models
         run: |
+          set -euo pipefail
           mkdir -p android-app/app/src/main/assets/models
-          curl --retry 5 --retry-all-errors --location --fail --output android-app/app/src/main/assets/models/Qwen3-4B-Q5_K_M.gguf https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q5_K_M.gguf
-          curl --retry 5 --retry-all-errors --location --fail --output android-app/app/src/main/assets/models/Qwen3-1.7B-Q5_K_M.gguf https://huggingface.co/tensorblock/Qwen_Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q5_K_M.gguf
+          curl --retry 5 --retry-all-errors --location --fail --output android-app/app/src/main/assets/models/Qwen3-4B-Q4_K_M.gguf https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q5_K_M.gguf
+          curl --retry 5 --retry-all-errors --location --fail --output android-app/app/src/main/assets/models/Qwen3-1.7B-Q4_K_M.gguf https://huggingface.co/tensorblock/Qwen_Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q5_K_M.gguf
           test "$(od -An -tx1 -N4 android-app/app/src/main/assets/models/Qwen3-4B-Q5_K_M.gguf | tr -d " \n")" = "47475546"
           test "$(od -An -tx1 -N4 android-app/app/src/main/assets/models/Qwen3-1.7B-Q5_K_M.gguf | tr -d " \n")" = "47475546"
           du -h android-app/app/src/main/assets/models/*
