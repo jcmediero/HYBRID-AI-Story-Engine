@@ -1,0 +1,12 @@
+# Solo para desarrollo local. La publicación del puerto queda limitada a loopback.
+services:
+  story-engine:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    env_file:
+      - .env
+    volumes:
+      - ./data:/data
+    environment:
+      DATABASE_PATH: /data/story_engine.db

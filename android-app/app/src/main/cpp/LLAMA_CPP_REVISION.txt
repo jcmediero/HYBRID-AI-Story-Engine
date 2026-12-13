@@ -1,0 +1,16 @@
+Upstream: https://github.com/ggml-org/llama.cpp
+Release: v1.1.1
+Pinned commit: 1579b02545274244eb159d204218d8dfab37baf0
+Commit title: llama.cpp : bump version to 1.1.1 (#33672)
+
+The source is intentionally not copied into this repository ZIP. Run
+  ./tools/bootstrap_llama_cpp.sh
+(or tools\\bootstrap_llama_cpp.ps1 on Windows PowerShell)
+to fetch this exact upstream commit into this directory before building.
+The bootstrap script verifies the resulting full commit hash. CMake does not
+perform downloads and refuses to silently substitute a stub when source is
+missing (see the Android CMake configuration).
+
+Upstream API compatibility was checked against include/llama.h at this commit.
+The actual Android NDK compile and on-device inference still have to pass before
+this build can be called a validated runtime release.

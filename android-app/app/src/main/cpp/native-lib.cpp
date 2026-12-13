@@ -1,0 +1,163 @@
+#include <jni.h>
+#include <algorithm>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <stdexcept>
+#include <unordered_map>
+#include <vector>
+
+#ifdef HYBRID_WITH_LLAMA_CPP
+#include "llama.h"
+#endif
+
+namespace {
+std::mutex g_mutex;
+std::string g_last_error = "llama.cpp no está incluido. Añade el código upstream revisado en app/src/main/cpp/llama.cpp.";
+#ifdef HYBRID_WITH_LLAMA_CPP
+struct ModelSession {
+    llama_model * model = nullptr;
+    llama_context * context = nullptr;
+    const llama_vocab * vocab = nullptr;
+    llama_sampler * sampler = nullptr;
+    uint32_t context_tokens = 0;
+    ~ModelSession() {
+        if (sampler) llama_sampler_free(sampler);
+        if (context) llama_free(context);
+        if (model) llama_model_free(model);
+    }
+};
+std::unordered_map<jlong, std::unique_ptr<ModelSession>> g_sessions;
+jlong g_next_handle = 1;
+bool g_backend_initialized = false;
+#endif
+
+jstring to_java(JNIEnv * env, const std::string & value) {
+    return env->NewStringUTF(value.c_str());
+}
+std::string from_java(JNIEnv * env, jstring value) {
+    if (!value) return {};
+    const char * chars = env->GetStringUTFChars(value, nullptr);
+    if (!chars) return {};
+    std::string result(chars);
+    env->ReleaseStringUTFChars(value, chars);
+    return result;
+}
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
+    JNIEnv * env, jobject, jstring model_path, jint context_size, jint thread_count, jint gpu_layers) {
+#ifndef HYBRID_WITH_LLAMA_CPP
+    (void)env; (void)model_path; (void)context_size; (void)thread_count; (void)gpu_layers;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_last_error = "llama.cpp no está integrado en este paquete. No se ha cargado ningún modelo.";
+    return 0;
+#else
+    std::lock_guard<std::mutex> lock(g_mutex);
+    try {
+        const std::string path = from_java(env, model_path);
+        if (path.empty()) throw std::runtime_error("Ruta de modelo vacía.");
+        if (!g_backend_initialized) { llama_backend_init(); g_backend_initialized = true; }
+        auto session = std::make_unique<ModelSession>();
+        auto model_params = llama_model_default_params();
+        model_params.n_gpu_layers = std::max(0, static_cast<int>(gpu_layers));
+        session->model = llama_model_load_from_file(path.c_str(), model_params);
+        if (!session->model) throw std::runtime_error("llama.cpp no pudo abrir el modelo GGUF.");
+        auto context_params = llama_context_default_params();
+        context_params.n_ctx = static_cast<uint32_t>(std::clamp(static_cast<int>(context_size), 512, 32768));
+        context_params.n_batch = std::min<uint32_t>(context_params.n_ctx, 2048);
+        context_params.n_threads = std::clamp(static_cast<int>(thread_count), 1, 16);
+        context_params.n_threads_batch = context_params.n_threads;
+        session->context = llama_init_from_model(session->model, context_params);
+        if (!session->context) throw std::runtime_error("No se pudo crear el contexto de inferencia.");
+        session->context_tokens = llama_n_ctx(session->context);
+        session->vocab = llama_model_get_vocab(session->model);
+        auto sampler_params = llama_sampler_chain_default_params();
+        session->sampler = llama_sampler_chain_init(sampler_params);
+        llama_sampler_chain_add(session->sampler, llama_sampler_init_temp(0.8f));
+        llama_sampler_chain_add(session->sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+        const jlong handle = g_next_handle++;
+        g_sessions.emplace(handle, std::move(session));
+        g_last_error.clear();
+        return handle;
+    } catch (const std::exception & e) {
+        g_last_error = e.what(); return 0;
+    }
+#endif
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
+    JNIEnv * env, jobject, jlong handle, jstring prompt, jint max_tokens) {
+#ifndef HYBRID_WITH_LLAMA_CPP
+    (void)handle; (void)prompt; (void)max_tokens;
+    return to_java(env, "HYBRID_NATIVE_ERROR: llama.cpp no está integrado; no se puede generar texto.");
+#else
+    std::lock_guard<std::mutex> lock(g_mutex);
+    try {
+        auto found = g_sessions.find(handle);
+        if (found == g_sessions.end()) throw std::runtime_error("Handle de modelo no válido.");
+        ModelSession & s = *found->second;
+        const std::string input = from_java(env, prompt);
+        if (input.empty()) throw std::runtime_error("El prompt está vacío.");
+        const int cap = std::max(512, static_cast<int>(input.size()) * 4 + 16);
+        std::vector<llama_token> tokens(static_cast<size_t>(cap));
+        const int n_prompt = llama_tokenize(s.vocab, input.c_str(), static_cast<int32_t>(input.size()),
+                                             tokens.data(), static_cast<int32_t>(tokens.size()), true, true);
+        if (n_prompt < 0) throw std::runtime_error("El prompt supera el límite de tokenización.");
+        tokens.resize(static_cast<size_t>(n_prompt));
+        if (tokens.empty()) throw std::runtime_error("No se pudo tokenizar el prompt.");
+        const int limit = std::clamp(static_cast<int>(max_tokens), 1, 4096);
+        if (tokens.size() + static_cast<size_t>(limit) > s.context_tokens)
+            throw std::runtime_error("El prompt y la salida superan la ventana de contexto configurada.");
+        if (tokens.size() > static_cast<size_t>(llama_n_batch(s.context)))
+            throw std::runtime_error("El prompt supera el lote máximo configurado para este modelo.");
+        llama_memory_clear(llama_get_memory(s.context), true);
+        llama_batch batch = llama_batch_init(static_cast<int32_t>(tokens.size() + 1), 0, 1);
+        if (!batch.token) throw std::runtime_error("No se pudo reservar el lote de tokens.");
+        for (size_t i = 0; i < tokens.size(); ++i) {
+            batch.token[i] = tokens[i]; batch.pos[i] = static_cast<llama_pos>(i);
+            batch.n_seq_id[i] = 1; batch.seq_id[i][0] = 0; batch.logits[i] = (i == tokens.size() - 1);
+        }
+        batch.n_tokens = static_cast<int32_t>(tokens.size());
+        int decode_status = llama_decode(s.context, batch);
+        if (decode_status != 0) { llama_batch_free(batch); throw std::runtime_error("Error al procesar el prompt en llama_decode."); }
+        std::string output;
+        std::vector<char> piece(8192);
+        for (int i = 0; i < limit; ++i) {
+            const llama_token token = llama_sampler_sample(s.sampler, s.context, -1);
+            if (llama_vocab_is_eog(s.vocab, token)) break;
+            const int n_piece = llama_token_to_piece(s.vocab, token, piece.data(), static_cast<int32_t>(piece.size()), 0, true);
+            if (n_piece < 0) throw std::runtime_error("No se pudo convertir un token a texto.");
+            output.append(piece.data(), static_cast<size_t>(n_piece));
+            batch.token[0] = token; batch.pos[0] = static_cast<llama_pos>(tokens.size() + i);
+            batch.n_seq_id[0] = 1; batch.seq_id[0][0] = 0; batch.logits[0] = true; batch.n_tokens = 1;
+            decode_status = llama_decode(s.context, batch);
+            if (decode_status != 0) break;
+        }
+        llama_batch_free(batch);
+        g_last_error.clear();
+        return to_java(env, output);
+    } catch (const std::exception & e) {
+        g_last_error = e.what(); return to_java(env, std::string("HYBRID_NATIVE_ERROR:") + e.what());
+    }
+#endif
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeUnloadModel(JNIEnv *, jobject, jlong handle) {
+#ifdef HYBRID_WITH_LLAMA_CPP
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_sessions.erase(handle);
+#else
+    (void)handle;
+#endif
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeLastError(JNIEnv * env, jobject) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return to_java(env, g_last_error);
+}

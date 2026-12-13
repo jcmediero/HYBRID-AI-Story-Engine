@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HYBRID AI Story Engine</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#10131a;color:#edf1f7}
+body{margin:0}.wrap{max-width:980px;margin:auto;padding:24px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+h1{font-size:clamp(22px,4vw,32px);margin:0}.muted{color:#9ba7b8}
+.panel{background:#191f2b;border:1px solid #2b3545;border-radius:16px;padding:16px;margin:16px 0}
+input,textarea,button,select{font:inherit;border-radius:10px;border:1px solid #354258;padding:12px;background:#111722;color:#edf1f7;width:100%;box-sizing:border-box}
+button{background:#6d5ce7;border:0;font-weight:650;cursor:pointer;margin-top:8px}
+.grid{display:grid;grid-template-columns:1fr 2fr;gap:16px}
+#chat{height:52vh;overflow:auto;display:flex;flex-direction:column;gap:10px}
+.msg{white-space:pre-wrap;line-height:1.55;padding:12px;border-radius:12px;max-width:90%}
+.user{align-self:flex-end;background:#293b61}.assistant{align-self:flex-start;background:#252d3b}
+.row{display:flex;gap:8px}.row>*{flex:1}
+@media(max-width:700px){.grid{grid-template-columns:1fr}#chat{height:45vh}}
+</style></head>
+<body><div class="wrap">
+<header><div><h1>HYBRID AI Story Engine</h1><div class="muted">Dos motores locales · Memoria persistente · Sin servicios externos · Alpha 0.5 · Capítulos y memoria revisable</div></div><span>✦</span></header>
+<div class="grid">
+<section>
+<div class="panel"><h3>Nueva historia</h3>
+<input id="title" placeholder="Título de la historia">
+<textarea id="premise" rows="4" placeholder="Premisa, mundo, tono y protagonistas"></textarea>
+<button onclick="createStory()">Crear historia</button></div>
+<div class="panel"><h3>Historias</h3><div id="stories" class="muted">Cargando…</div></div>
+<div class="panel"><h3>Capítulos</h3>
+<input id="chapterTitle" placeholder="Título del nuevo capítulo">
+<div class="row"><input id="chapterNumber" type="number" min="1" placeholder="N.º" value="1"><button onclick="createChapter()">Crear capítulo</button></div>
+<select id="chapterSelect" onchange="setChapter(this.value)"><option value="">Sin capítulo activo</option></select>
+<p class="muted">Los mensajes nuevos se guardan en el capítulo activo.</p></div>
+<div class="panel"><h3>Memoria narrativa</h3><p class="muted">La IA propondrá recuerdos automáticamente. Nada se incorpora al canon sin que lo apruebes.</p>
+<textarea id="memory" rows="3" placeholder="Hecho que debe recordarse manualmente"></textarea><button onclick="addMemory()">Proponer recuerdo manual</button>
+<div id="memories"></div></div>
+</section>
+<section class="panel"><div class="row"><h3 id="storyTitle">Selecciona una historia</h3><span class="muted">IA local · offline</span></div>
+<div id="chat"></div><textarea id="input" rows="3" placeholder="Escribe tu siguiente intervención…"></textarea><button onclick="sendTurn()">Enviar y continuar historia</button><div class="muted" id="status"></div></section>
+</div></div>
+<script>
+let current=null;
+async function api(url,opts={}){let r=await fetch(url,{headers:{'Content-Type':'application/json'},...opts});if(!r.ok)throw Error(await r.text());return r.json()}
+async function loadStories(){let a=await api('/api/stories');document.getElementById('stories').innerHTML=a.map(s=>`<p><a href="#" onclick="selectStory('${s.id}');return false">${esc(s.title)}</a></p>`).join('')||'Todavía no hay historias.'}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function createStory(){let title=document.getElementById('title').value.trim();if(!title)return;let s=await api('/api/stories',{method:'POST',body:JSON.stringify({title,premise:document.getElementById('premise').value})});await loadStories();selectStory(s.id)}
+async function selectStory(id){current=id;let s=await api('/api/stories/'+id);document.getElementById('storyTitle').textContent=s.title;await loadMessages();await loadMemories();await loadChapters()}
+async function loadMessages(){let a=await api(`/api/stories/${current}/messages`);let box=document.getElementById('chat');box.innerHTML=a.map(m=>`<div class="msg ${m.role}">${esc(m.content)}</div>`).join('');box.scrollTop=box.scrollHeight}
+async function loadMemories(){let a=await api(`/api/stories/${current}/memories`);document.getElementById('memories').innerHTML=a.map(m=>`<div class="panel"><p>${esc(m.content)}</p><small>${esc(m.category)} · ${m.status} · importancia ${m.importance}</small>${m.conflicts_with&&JSON.parse(m.conflicts_with).length?'<p style="color:#ffbd69">⚠ Posible contradicción con un recuerdo aprobado. Revísalo antes de aprobar.</p>':''}${m.status==='proposed'?`<div class="row"><button onclick="reviewMemory('${m.id}','approved')">Aprobar</button><button onclick="reviewMemory('${m.id}','rejected')">Rechazar</button></div>`:''}</div>`).join('')||'<p class="muted">Todavía no hay recuerdos.</p>'}
+async function reviewMemory(id,status){await api('/api/memories/'+id,{method:'PATCH',body:JSON.stringify({status})});await loadMemories()}
+async function loadChapters(){let a=await api(`/api/stories/${current}/chapters`);let s=await api('/api/stories/'+current);let active=s.active_chapter_id||'';document.getElementById('chapterSelect').innerHTML='<option value="">Sin capítulo activo</option>'+a.map(c=>`<option value="${c.id}" ${c.id===active?'selected':''}>${c.chapter_number}. ${esc(c.title)}</option>`).join('')}
+async function createChapter(){if(!current)return;let title=document.getElementById('chapterTitle').value.trim(),n=Number(document.getElementById('chapterNumber').value);if(!title||!n)return;let c=await api(`/api/stories/${current}/chapters`,{method:'POST',body:JSON.stringify({chapter_number:n,title})});document.getElementById('chapterTitle').value='';document.getElementById('chapterNumber').value=String(n+1);await loadChapters();document.getElementById('chapterSelect').value=c.id;await loadMessages()}
+async function setChapter(id){if(!current)return;await api(`/api/stories/${current}/active-chapter`,{method:'POST',body:JSON.stringify({chapter_id:id||null})})}
+async function addMemory(){if(!current)return;let content=document.getElementById('memory').value.trim();if(!content)return;await api(`/api/stories/${current}/memories`,{method:'POST',body:JSON.stringify({content,status:'proposed',category:'canon',importance:5})});document.getElementById('memory').value='';loadMemories()}
+async function sendTurn(){if(!current)return;let el=document.getElementById('input'),content=el.value.trim();if(!content)return;el.value='';document.getElementById('status').textContent='Generando…';try{await api(`/api/stories/${current}/turn`,{method:'POST',body:JSON.stringify({content})});await loadMessages();document.getElementById('status').textContent='Guardado.'}catch(e){document.getElementById('status').textContent='Error: '+e.message;el.value=content}}
+loadStories();
+</script></body></html>
