@@ -9,18 +9,22 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import com.hybridai.storyengine.data.ModelRepository
+import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.Story
 import com.hybridai.storyengine.data.VaultStore
 import com.hybridai.storyengine.engine.EngineRole
@@ -62,7 +66,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Beta 1.0", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.2", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -85,10 +89,12 @@ class MainActivity : FragmentActivity() {
     var narratorModel by remember { mutableStateOf("") }
     var orchestratorLoaded by remember { mutableStateOf(false) }
     var narratorLoaded by remember { mutableStateOf(false) }
+    var activeStory by remember { mutableStateOf<Story?>(null) }
+    var messages by remember { mutableStateOf(emptyList<ChatMessage>()) }
     var testPrompt by remember { mutableStateOf("Escribe el comienzo de una historia de fantasía oscura en dos párrafos.") }
     var generatedText by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var notice by remember { mutableStateOf("Importa un GGUF y cárgalo. La generación requiere que llama.cpp upstream esté integrado en esta compilación.") }
+    var notice by remember { mutableStateOf("Importa tus modelos GGUF para comenzar. Las conversaciones se guardan cifradas en este dispositivo.") }
 
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -124,9 +130,85 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    fun persist(updated: List<ChatMessage>) {
+        messages = updated
+        activeStory?.let { story -> vault.writeMessages(story.id, updated) }
+    }
+
+    fun generateReply(story: Story, sourceMessages: List<ChatMessage>, promptText: String, addUserMessage: Boolean) {
+        if (busy || !narratorLoaded) {
+            notice = if (!narratorLoaded) "Carga primero un modelo Narrador." else "Espera a que termine la generación actual."
+            return
+        }
+        val updated = if (addUserMessage) sourceMessages + ChatMessage(role = "user", text = promptText) else sourceMessages
+        persist(updated)
+        scope.launch {
+            busy = true
+            notice = if (orchestratorLoaded) "El Orquestador está revisando la continuidad…" else "El Narrador está preparando la escena…"
+            try {
+                val recent = updated.takeLast(12).joinToString("\n") { "${it.role.uppercase()}: ${it.text}" }
+                val continuity = if (orchestratorLoaded) {
+                    runCatching {
+                        engine.generate(
+                            "Eres el Orquestador de una novela interactiva. Analiza la premisa y el historial. " +
+                                "Devuelve notas breves de continuidad: personajes, relaciones, hechos ya establecidos, " +
+                                "lugar, tono y cabos pendientes. No escribas la escena. No inventes hechos.\n" +
+                                "PREMISA: ${story.premise}\nHISTORIAL:\n${recent}",
+                            EngineRole.ORCHESTRATOR
+                        )
+                    }.getOrElse { "Usa el historial como referencia estricta y conserva la continuidad." }
+                } else {
+                    "Respeta estrictamente la premisa y los acontecimientos del historial."
+                }
+                notice = "El Narrador está escribiendo la respuesta…"
+                val narratorPrompt =
+                    "Eres el Narrador de una historia interactiva. Escribe una continuación inmersiva, " +
+                    "natural y coherente. No controles las decisiones ni los diálogos del usuario. " +
+                    "Mantén la personalidad de los personajes y termina dejando espacio para que el usuario actúe.\n\n" +
+                    "TÍTULO: ${story.title}\nPREMISA: ${story.premise}\n" +
+                    "NOTAS DE CONTINUIDAD DEL ORQUESTADOR: ${continuity}\n\n" +
+                    "CONVERSACIÓN RECIENTE:\n${recent}\n\nRESPUESTA DEL NARRADOR:"
+                val answer = engine.generate(narratorPrompt, EngineRole.NARRATOR).trim()
+                check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
+                persist(updated + ChatMessage(role = "assistant", text = answer))
+                notice = "Respuesta guardada en la historia."
+            } catch (error: Exception) {
+                notice = error.message ?: "No se pudo generar la respuesta."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    val currentStory = activeStory
+    if (currentStory != null) {
+        StoryChatScreen(
+            story = currentStory,
+            messages = messages,
+            busy = busy,
+            notice = notice,
+            onBack = { activeStory = null },
+            onSend = { text ->
+                generateReply(currentStory, messages, text, true)
+            },
+            onContinue = {
+                generateReply(currentStory, messages, "Continúa la escena desde el último punto, sin repetir lo ocurrido.", true)
+            },
+            onRegenerate = {
+                val lastUserIndex = messages.indexOfLast { it.role == "user" }
+                if (lastUserIndex >= 0) {
+                    val base = messages.take(lastUserIndex + 1)
+                    persist(base)
+                    generateReply(currentStory, base, base.last().text, false)
+                } else notice = "Todavía no hay un mensaje que regenerar."
+            }
+        )
+        return
+    }
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Beta 1.0 · Android local-first")
+        Text("Story Engine · Alpha 1.2 · Narrativa local")
         Spacer(Modifier.height(10.dp))
         Text("Biblioteca GGUF", style = MaterialTheme.typography.titleLarge)
         Text("Los modelos se guardan en el almacenamiento privado de la aplicación.", style = MaterialTheme.typography.bodySmall)
@@ -146,7 +228,7 @@ class MainActivity : FragmentActivity() {
 
         Spacer(Modifier.height(8.dp))
         Text("Motores locales", style = MaterialTheme.typography.titleLarge)
-        Text("Puedes asignar un GGUF distinto a cada función. Mantener dos modelos cargados consume bastante RAM; la generación se ejecuta de una en una.", style = MaterialTheme.typography.bodySmall)
+        Text("El Orquestador prepara notas de continuidad y el Narrador escribe la escena. Si la memoria del teléfono se queda justa, puedes descargar uno de los modelos.", style = MaterialTheme.typography.bodySmall)
         Text("Orquestador", style = MaterialTheme.typography.titleSmall)
         ModelChoice(models.map { it.fileName }, orchestratorModel, { orchestratorModel = it })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -164,45 +246,127 @@ class MainActivity : FragmentActivity() {
             }) { Text("Descargar") }
         }
 
-        Spacer(Modifier.height(8.dp))
-        Text("Prueba de generación", style = MaterialTheme.typography.titleLarge)
-        OutlinedTextField(testPrompt, { testPrompt = it }, label = { Text("Prompt de prueba") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
-        Button(enabled = !busy && narratorLoaded && testPrompt.isNotBlank(), onClick = {
-            scope.launch {
-                busy = true
-                generatedText = ""
-                notice = "Generando localmente…"
-                runCatching { engine.generate(testPrompt, EngineRole.NARRATOR) }
-                    .onSuccess { generatedText = it; notice = "Generación finalizada." }
-                    .onFailure { error -> notice = error.message ?: "Error durante la generación." }
-                busy = false
+        Spacer(Modifier.height(12.dp))
+        Text("Nueva historia", style = MaterialTheme.typography.titleLarge)
+        OutlinedTextField(title, { title = it }, label = { Text("Título de la historia") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(premise, { premise = it }, label = { Text("Premisa (opcional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+        Button(onClick = {
+            if (title.isNotBlank()) {
+                stories = stories + Story(title = title.trim(), premise = premise.trim())
+                vault.writeStories(stories)
+                title = ""; premise = ""
+                notice = "Historia guardada. Ábrela para comenzar a conversar."
             }
-        }, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Procesando…" else "Generar texto con el narrador") }
-        if (generatedText.isNotBlank()) {
-            Surface(Modifier.fillMaxWidth(), tonalElevation = 2.dp, shape = MaterialTheme.shapes.medium) {
-                Text(generatedText, Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+        }, modifier = Modifier.fillMaxWidth()) { Text("Crear historia") }
+
+        Spacer(Modifier.height(8.dp))
+        Text("Tus historias", style = MaterialTheme.typography.titleLarge)
+        if (stories.isEmpty()) Text("Crea tu primera historia para abrir su chat.")
+        stories.forEach { story ->
+            Card(
+                onClick = {
+                    activeStory = story
+                    messages = vault.readMessages(story.id)
+                },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+            ) {
+                Column(Modifier.padding(14.dp)) {
+                    Text(story.title, style = MaterialTheme.typography.titleMedium)
+                    Text(story.premise.ifBlank { "Sin premisa" }, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                    Text("${vault.readMessages(story.id).size} mensajes · Abrir historia", style = MaterialTheme.typography.labelSmall)
+                }
             }
         }
 
         Spacer(Modifier.height(8.dp))
-        Text("Nueva historia", style = MaterialTheme.typography.titleLarge)
-        OutlinedTextField(title, { title = it }, label = { Text("Título de la historia") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(premise, { premise = it }, label = { Text("Premisa (opcional)") }, modifier = Modifier.fillMaxWidth())
-        Button(onClick = {
-            if (title.isNotBlank()) {
-                stories = stories + Story(title = title.trim(), premise = premise.trim())
-                vault.writeStories(stories); title = ""; premise = ""; notice = "Historia guardada en la bóveda cifrada."
-            }
-        }, modifier = Modifier.fillMaxWidth()) { Text("Crear historia") }
-        Text("Tus historias", style = MaterialTheme.typography.titleLarge)
-        Column {
-            stories.forEach { story ->
-                ListItem(headlineContent = { Text(story.title) }, supportingContent = { Text(story.premise.ifBlank { "Sin premisa" }) })
-                HorizontalDivider()
-            }
-        }
         Text(notice, style = MaterialTheme.typography.bodySmall)
         Text("Modo sin red · No se realizan conexiones externas", style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun StoryChatScreen(
+    story: Story,
+    messages: List<ChatMessage>,
+    busy: Boolean,
+    notice: String,
+    onBack: () -> Unit,
+    onSend: (String) -> Unit,
+    onContinue: () -> Unit,
+    onRegenerate: () -> Unit
+) {
+    var draft by remember(story.id) { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+    }
+    Column(Modifier.fillMaxSize().imePadding()) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(onClick = onBack) { Text("← Historias") }
+            Column(Modifier.weight(1f)) {
+                Text(story.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Text("Conversación local cifrada", style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        HorizontalDivider()
+        if (messages.isEmpty()) {
+            Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.Center) {
+                Text("La historia comienza aquí", style = MaterialTheme.typography.headlineSmall)
+                Spacer(Modifier.height(8.dp))
+                Text(story.premise.ifBlank { "Escribe la primera acción o frase para poner en marcha la historia." })
+                Spacer(Modifier.height(16.dp))
+                Text("Escribe tu primera intervención. El Narrador responderá usando la premisa y el contexto de la conversación.")
+            }
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(messages, key = { it.id }) { message ->
+                    val isUser = message.role == "user"
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start) {
+                        Surface(
+                            color = if (isUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                            shape = MaterialTheme.shapes.large,
+                            modifier = Modifier.fillMaxWidth(0.88f)
+                        ) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(if (isUser) "TÚ" else "NARRADOR", style = MaterialTheme.typography.labelSmall)
+                                Spacer(Modifier.height(4.dp))
+                                Text(message.text, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (messages.any { it.role == "assistant" }) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(enabled = !busy, onClick = onRegenerate, modifier = Modifier.weight(1f)) { Text("Regenerar") }
+                OutlinedButton(enabled = !busy, onClick = onContinue, modifier = Modifier.weight(1f)) { Text("Continuar") }
+            }
+        }
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+            placeholder = { Text("Escribe tu acción o diálogo…") },
+            minLines = 1,
+            maxLines = 5,
+            enabled = !busy
+        )
+        Button(
+            enabled = !busy && draft.isNotBlank(),
+            onClick = { val text = draft.trim(); draft = ""; onSend(text) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
+        ) { Text(if (busy) "Generando…" else "Enviar mensaje") }
+        Text(notice, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall)
     }
 }
 
