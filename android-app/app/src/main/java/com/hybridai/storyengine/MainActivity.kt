@@ -136,12 +136,18 @@ class MainActivity : FragmentActivity() {
     }
 
     fun generateReply(story: Story, sourceMessages: List<ChatMessage>, promptText: String, addUserMessage: Boolean) {
-        if (busy || !narratorLoaded) {
-            notice = if (!narratorLoaded) "Carga primero un modelo Narrador." else "Espera a que termine la generación actual."
+        if (busy) {
+            notice = "Espera a que termine la generación actual."
             return
         }
         val updated = if (addUserMessage) sourceMessages + ChatMessage(role = "user", text = promptText) else sourceMessages
+        // Persist the user's contribution even when no local Narrator has been loaded yet.
+        // This keeps chat history usable during initial model setup and across app restarts.
         persist(updated)
+        if (!narratorLoaded) {
+            notice = "Mensaje guardado. Importa un modelo GGUF y cárgalo como Narrador para recibir respuestas. El Orquestador puede cargarse después."
+            return
+        }
         scope.launch {
             busy = true
             notice = if (orchestratorLoaded) "El Orquestador está revisando la continuidad…" else "El Narrador está preparando la escena…"
