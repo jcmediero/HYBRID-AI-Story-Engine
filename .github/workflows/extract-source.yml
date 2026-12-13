@@ -1,0 +1,78 @@
+name: Extract source archive
+
+on:
+  push:
+    paths:
+      - "HYBRID_AI_Story_Engine_1.1.0-alpha.1_Runtime_Source.zip"
+      - ".github/workflows/extract-source.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.HYBRID_GH_TOKEN }}
+
+      - name: Extract ZIP safely
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import shutil
+
+          archive = Path("HYBRID_AI_Story_Engine_1.1.0-alpha.1_Runtime_Source.zip")
+          if not archive.is_file():
+              raise SystemExit("No se encontró el ZIP de origen esperado.")
+
+          target = Path("_extracted_source")
+          if target.exists():
+              shutil.rmtree(target)
+          target.mkdir()
+
+          with ZipFile(archive) as z:
+              for item in z.infolist():
+                  dest = (target / item.filename).resolve()
+                  if target.resolve() not in dest.parents and dest != target.resolve():
+                      raise SystemExit(f"Ruta no segura en ZIP: {item.filename}")
+              z.extractall(target)
+
+          entries = list(target.iterdir())
+          source_root = entries[0] if len(entries) == 1 and entries[0].is_dir() else target
+
+          for item in source_root.iterdir():
+              if item.name == ".git":
+                  continue
+              dest = Path(item.name)
+              if dest.exists():
+                  if dest.is_dir():
+                      shutil.rmtree(dest)
+                  else:
+                      dest.unlink()
+              if item.is_dir():
+                  shutil.copytree(item, dest)
+              else:
+                  shutil.copy2(item, dest)
+
+          shutil.rmtree(target)
+          print("Extracción completada.")
+
+      - name: Commit extracted source
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A -- . ':!.github/workflows/extract-source.yml'
+          if git diff --cached --quiet; then
+            echo "No hay cambios que guardar."
+          else
+            git commit -m "Publish HYBRID AI Story Engine 1.1.0 runtime source"
+            git push origin HEAD:main
+          fi
