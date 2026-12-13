@@ -108,7 +108,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         // Fall back to the original prompt for base models without a template.
         std::string formatted_input = input;
         const char * chat_template = llama_model_chat_template(s.model, nullptr);
-        if (chat_template && chat_template[0] != '\\0') {
+        if (chat_template && chat_template[0] != '\0') {
             llama_chat_message message = {"user", input.c_str()};
             size_t buffer_size = std::max<size_t>(input.size() * 2 + 256, 1024);
             std::vector<char> chat_buffer(buffer_size);
