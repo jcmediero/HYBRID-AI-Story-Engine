@@ -62,7 +62,8 @@ class NativeLlamaEngine(
         require(prompt.isNotBlank()) { "El prompt está vacío." }
         mutex.withLock {
             val handle = handles[role] ?: error("No hay un modelo cargado para el rol $role.")
-            val result = bridge.nativeGenerate(handle, prompt, config.maxTokens.coerceIn(1, 4096))
+            val temperature = if (role == EngineRole.ORCHESTRATOR) 0.2f else 0.85f
+            val result = bridge.nativeGenerate(handle, prompt, config.maxTokens.coerceIn(1, 4096), temperature)
             check(!result.startsWith("HYBRID_NATIVE_ERROR:")) {
                 result.removePrefix("HYBRID_NATIVE_ERROR:").trim()
             }
