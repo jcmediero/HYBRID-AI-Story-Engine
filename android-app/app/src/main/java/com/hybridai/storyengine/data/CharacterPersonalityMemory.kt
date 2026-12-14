@@ -47,7 +47,7 @@ data class CharacterPersonalityMemory(
             """(?iu)personalidad|carácter|caracter|temperamento|bromista|sarcas|desconfi|reservad|protector|cariños|solemn|cotidian|extrovert|introvert|frío|fria|distante|afectuos|impacient|sentido del humor|forma de hablar|manera de hablar|confianz|tímid|impulsiv|paciente|amable|serio|seria|voz|expresiv|directo|seca|seco|menos\s+|más\s+"""
         )
         val targetPattern = Regex(
-            """(?iu)^(?:recupera(?:\\s+la\\s+personalidad\\s+(?:original|anterior)\\s+de)?\\s+|restablece(?:\\s+la\\s+personalidad\\s+(?:original|anterior)\\s+de)?\\s+|haz que|quiero que|a partir de ahora[, ]*|desde ahora[, ]*|modifica(?:\s+la\s+personalidad\s+de)?\s*)(?:mi\s+)?([\p{L}][\p{L}'-]{1,35}|(?:mi\s+)?(?:hermana|hermano|madre|padre|pareja|amiga|amigo|personaje))\b"""
+            """(?iu)^(?:recupera(?:\s+la\s+personalidad\s+(?:original|anterior)\s+de)?\s+|restablece(?:\s+la\s+personalidad\s+(?:original|anterior)\s+de)?\s+|haz que|quiero que|a partir de ahora[, ]*|desde ahora[, ]*|modifica(?:\s+la\s+personalidad\s+de)?\s*)(?:mi\s+)?([\p{L}][\p{L}'-]{1,35}|(?:mi\s+)?(?:hermana|hermano|madre|padre|pareja|amiga|amigo|personaje))\b"""
         )
         for (instruction in parenthetical) {
             val isReset = Regex("""(?iu)(recupera|restablece|vuelve a|recobra).{0,45}(personalidad|carácter|caracter|como era antes|original|anterior)|elimina.{0,30}(cambio|modificación)""")
