@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <chrono>
 #include <memory>
+#include <limits>
 #include <mutex>
 #include <string>
 #include <stdexcept>
@@ -31,6 +32,8 @@ struct ModelSession {
     const llama_vocab * vocab = nullptr;
     llama_sampler * sampler = nullptr;
     uint32_t context_tokens = 0;
+    int generation_threads = 1;
+    int batch_threads = 1;
     // Prompt tokens from the last completed turn. The KV cache may also contain
     // generated tokens; those are discarded from the first changed position.
     std::vector<llama_token> cached_prompt_tokens;
@@ -105,6 +108,8 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
         context_params.n_batch = std::min<uint32_t>(context_params.n_ctx, 4096);
         context_params.n_threads = std::clamp(static_cast<int>(thread_count), 1, 16);
         context_params.n_threads_batch = context_params.n_threads;
+        session->generation_threads = context_params.n_threads;
+        session->batch_threads = context_params.n_threads_batch;
         // llama.cpp v1.1.1 supports aborting CPU graph execution through this callback.
         // This lets the Stop button interrupt long prompt-prefill/decode operations.
         context_params.abort_callback = hybrid_abort_callback;
@@ -280,6 +285,10 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         const auto prefill_started = std::chrono::steady_clock::now();
         int decode_status = 0;
         size_t processed_tokens = 0;
+        long long chunk_min_ms = std::numeric_limits<long long>::max();
+        long long chunk_max_ms = 0;
+        long long chunk_total_ms = 0;
+        size_t chunk_count_total = 0;
         while (processed_tokens < new_token_count) {
             if (g_cancel_requested.load()) {
                 const auto prefill_finished = std::chrono::steady_clock::now();
@@ -288,7 +297,11 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
                 const auto total_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                     prefill_finished - request_started).count();
                 g_last_metrics = make_metrics(tokens.size(), reuse_tokens, 0, tokenization_ms, prefill_ms,
-                                              -1, -1, 0, total_ms, "CANCEL");
+                                              -1, -1, 0, total_ms, "CANCEL") +
+                    " · lote " + std::to_string(llama_n_batch(s.context)) +
+                    " · micro-lote " + std::to_string(llama_n_ubatch(s.context)) +
+                    " · hilos " + std::to_string(s.generation_threads) + "/" + std::to_string(s.batch_threads) +
+                    " · bloques " + std::to_string(chunk_count_total);
                 llama_batch_free(batch);
                 llama_memory_clear(memory, true);
                 s.cache_valid = false;
@@ -307,7 +320,15 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
                 batch.logits[j] = (token_index == tokens.size() - 1);
             }
 
+            const auto chunk_started = std::chrono::steady_clock::now();
             decode_status = llama_decode(s.context, batch);
+            const auto chunk_finished = std::chrono::steady_clock::now();
+            const auto chunk_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                chunk_finished - chunk_started).count();
+            chunk_min_ms = std::min(chunk_min_ms, chunk_ms);
+            chunk_max_ms = std::max(chunk_max_ms, chunk_ms);
+            chunk_total_ms += chunk_ms;
+            ++chunk_count_total;
             processed_tokens += chunk_count;
             if (decode_status == 2 || g_cancel_requested.load()) {
                 const auto prefill_finished = std::chrono::steady_clock::now();
@@ -338,7 +359,16 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         const auto prefill_finished = std::chrono::steady_clock::now();
         const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
             prefill_finished - prefill_started).count();
-                s.cached_prompt_tokens = tokens;
+        const long long chunk_avg_ms = chunk_count_total > 0
+            ? chunk_total_ms / static_cast<long long>(chunk_count_total) : 0;
+        const std::string prefill_profile =
+            " · lote " + std::to_string(llama_n_batch(s.context)) +
+            " · micro-lote " + std::to_string(llama_n_ubatch(s.context)) +
+            " · hilos gen/batch " + std::to_string(s.generation_threads) + "/" + std::to_string(s.batch_threads) +
+            " · bloques " + std::to_string(chunk_count_total) +
+            " · bloque min/media/max " + std::to_string(chunk_min_ms) + "/" +
+            std::to_string(chunk_avg_ms) + "/" + std::to_string(chunk_max_ms) + " ms";
+        s.cached_prompt_tokens = tokens;
         s.cache_valid = true;
         report("Prompt procesado en " + std::to_string(prefill_ms) + " ms (" +
                std::to_string(reuse_tokens) + " tokens reutilizados). Generando respuesta…", "");
@@ -413,7 +443,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             generation_finished - request_started).count();
         g_last_metrics = make_metrics(tokens.size(), reuse_tokens, generated_tokens, tokenization_ms,
                                       prefill_ms, request_to_first_token_ms, request_to_first_visible_ms,
-                                      generation_ms, total_ms, finish_reason);
+                                      generation_ms, total_ms, finish_reason) + prefill_profile;
         const size_t final_marker_pos = output.rfind(segment_marker);
         const std::string final_chunk = final_marker_pos == std::string::npos
             ? output : output.substr(final_marker_pos + segment_marker.size());
@@ -471,6 +501,8 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeSetThreads(
         const int generation = std::clamp(static_cast<int>(generation_threads), 1, 16);
         const int batch = std::clamp(static_cast<int>(batch_threads), 1, 16);
         llama_set_n_threads(found->second->context, generation, batch);
+        found->second->generation_threads = generation;
+        found->second->batch_threads = batch;
     }
 #else
     (void)handle; (void)generation_threads; (void)batch_threads;
