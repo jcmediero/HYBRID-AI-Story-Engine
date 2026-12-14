@@ -95,6 +95,8 @@ class MainActivity : FragmentActivity() {
     var storyMemory by remember { mutableStateOf(StoryMemory()) }
     var testPrompt by remember { mutableStateOf("Escribe el comienzo de una historia de fantasía oscura en dos párrafos.") }
     var generatedText by remember { mutableStateOf("") }
+    var streamingText by remember { mutableStateOf("") }
+    var streamingStatus by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var downloadingModel by remember { mutableStateOf("") }
     var downloadProgress by remember { mutableStateOf(0f) }
@@ -170,6 +172,8 @@ class MainActivity : FragmentActivity() {
         scope.launch {
             busy = true
             notice = if (orchestratorLoaded) "El Orquestador está revisando la continuidad…" else "El Narrador está preparando la escena…"
+            streamingText = ""
+            streamingStatus = "Iniciando motor nativo…"
             var narratorPhase = false
             try {
                 val recent = updated.takeLast(10).joinToString("\n") { "${it.role.uppercase()}: ${it.text}" }.takeLast(2400)
@@ -213,6 +217,8 @@ class MainActivity : FragmentActivity() {
                 }
                 narratorPhase = true
                 notice = "El Narrador está escribiendo la respuesta…"
+                streamingText = ""
+                streamingStatus = "Iniciando generación del Narrador…"
                 val narratorPrompt =
                     "Eres el Narrador de una historia interactiva. Escribe una continuación inmersiva, " +
                     "natural y coherente. No controles las decisiones ni los diálogos del usuario. " +
@@ -220,11 +226,22 @@ class MainActivity : FragmentActivity() {
                     "TÍTULO: ${story.title.take(100)}\nPREMISA: ${story.premise.take(700)}\n" +
                     "MEMORIA CANÓNICA Y CONTINUIDAD: ${continuity}\n\n" +
                     "CONVERSACIÓN RECIENTE:\n${recent}\n\nRESPUESTA DEL NARRADOR:"
-                val answer = withContext(Dispatchers.Default) { engine.generate(narratorPrompt, EngineRole.NARRATOR) }.trim()
+                val answer = withContext(Dispatchers.Default) {
+                    engine.generate(narratorPrompt, EngineRole.NARRATOR) { stage, snapshot ->
+                        scope.launch(Dispatchers.Main) {
+                            streamingStatus = stage
+                            if (snapshot.isNotEmpty()) streamingText = snapshot
+                        }
+                    }
+                }.trim()
+                streamingText = ""
+                streamingStatus = ""
                 check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
                 persist(updated + ChatMessage(role = "assistant", text = answer))
                 notice = "Respuesta guardada en la historia." + engine.lastMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
             } catch (error: GenerationCancelledException) {
+                streamingText = ""
+                streamingStatus = ""
                 val partial = error.partialText.trim()
                 if (narratorPhase && partial.isNotBlank()) {
                     persist(updated + ChatMessage(role = "assistant", text = partial))
@@ -233,6 +250,8 @@ class MainActivity : FragmentActivity() {
                     notice = "Generación detenida."
                 }
             } catch (error: Exception) {
+                streamingText = ""
+                streamingStatus = ""
                 notice = error.message ?: "No se pudo generar la respuesta."
             } finally {
                 busy = false
@@ -247,6 +266,8 @@ class MainActivity : FragmentActivity() {
             messages = messages,
             busy = busy,
             notice = notice,
+            streamingText = streamingText,
+            streamingStatus = streamingStatus,
             onBack = { activeStory = null },
             onStop = { engine.cancelGeneration() },
             onSend = { text ->
@@ -397,6 +418,8 @@ private fun StoryChatScreen(
     messages: List<ChatMessage>,
     busy: Boolean,
     notice: String,
+    streamingText: String,
+    streamingStatus: String,
     onBack: () -> Unit,
     onStop: () -> Unit,
     onSend: (String) -> Unit,
@@ -459,13 +482,31 @@ private fun StoryChatScreen(
                 OutlinedButton(enabled = !busy, onClick = onContinue, modifier = Modifier.weight(1f)) { Text("Continuar") }
             }
         }
+        if (busy && streamingText.isNotBlank()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.Start) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.fillMaxWidth(0.92f)
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("NARRADOR · EN DIRECTO", style = MaterialTheme.typography.labelSmall)
+                        Spacer(Modifier.height(4.dp))
+                        Text(streamingText, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
         if (busy) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                LinearProgressIndicator(Modifier.weight(1f))
+                Column(Modifier.weight(1f)) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(streamingStatus.ifBlank { "El Narrador está trabajando…" }, style = MaterialTheme.typography.labelSmall)
+                }
                 TextButton(onClick = onStop) { Text("Detener") }
             }
         }
