@@ -48,6 +48,10 @@ class NativeLlamaEngine(
     private val handles = mutableMapOf<EngineRole, Long>()
     private val mutex = Mutex()
 
+    companion object {
+        private const val NARRATOR_CONTEXT_SIZE = 4096
+    }
+
     override val isReady: Boolean
         get() = handles[EngineRole.ORCHESTRATOR] != null && handles[EngineRole.NARRATOR] != null
 
@@ -74,7 +78,7 @@ class NativeLlamaEngine(
             // profile than the Orchestrator. Give it a 4K context window while
             // keeping the compact Orchestrator context to limit total RAM use.
             val roleContextSize = if (role == EngineRole.NARRATOR) {
-                maxOf(config.contextSize, 4096)
+                maxOf(config.contextSize, NARRATOR_CONTEXT_SIZE)
             } else {
                 config.contextSize
             }
