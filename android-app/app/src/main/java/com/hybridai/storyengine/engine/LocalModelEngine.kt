@@ -12,6 +12,8 @@ interface LocalModelEngine {
     suspend fun generate(prompt: String, role: EngineRole): String
 }
 
+class GenerationCancelledException(val partialText: String) : Exception("Generación detenida.")
+
 enum class EngineRole { ORCHESTRATOR, NARRATOR }
 
 data class ModelConfig(
@@ -64,11 +66,18 @@ class NativeLlamaEngine(
             val handle = handles[role] ?: error("No hay un modelo cargado para el rol $role.")
             val temperature = if (role == EngineRole.ORCHESTRATOR) 0.2f else 0.85f
             val result = bridge.nativeGenerate(handle, prompt, config.maxTokens.coerceIn(1, 4096), temperature)
+            if (result.startsWith("HYBRID_CANCELLED:")) {
+                throw GenerationCancelledException(result.removePrefix("HYBRID_CANCELLED:"))
+            }
             check(!result.startsWith("HYBRID_NATIVE_ERROR:")) {
                 result.removePrefix("HYBRID_NATIVE_ERROR:").trim()
             }
             result
         }
+    }
+
+    fun cancelGeneration() {
+        bridge.nativeCancelGeneration()
     }
 
     suspend fun unloadModel(role: EngineRole) = withContext(Dispatchers.IO) { mutex.withLock { unloadModelInternal(role) } }
