@@ -9,8 +9,10 @@ import java.io.File
 
 interface LocalModelEngine {
     val isReady: Boolean
-    suspend fun generate(prompt: String, role: EngineRole): String
+    suspend fun generate(prompt: String, role: EngineRole, onProgress: ((String, String) -> Unit)? = null): String
 }
+
+class GenerationCancelledException(val partialText: String) : Exception("Generación detenida.")
 
 enum class EngineRole { ORCHESTRATOR, NARRATOR }
 
@@ -30,7 +32,10 @@ class NativeLlamaEngine(
     private val config: ModelConfig = ModelConfig(),
     private val bridge: NativeBridge = NativeBridge()
 ) : LocalModelEngine, AutoCloseable {
-    private val modelsDir = File(context.filesDir, "models").canonicalFile.apply { mkdirs() }
+    private val appContext = context.applicationContext
+    private val modelsDir = File(appContext.filesDir, "models").canonicalFile.apply { mkdirs() }
+    @Volatile var lastMetrics: String = ""
+        private set
     private val handles = mutableMapOf<EngineRole, Long>()
     private val mutex = Mutex()
 
@@ -58,17 +63,31 @@ class NativeLlamaEngine(
         } }
     }
 
-    override suspend fun generate(prompt: String, role: EngineRole): String = withContext(Dispatchers.IO) {
+    override suspend fun generate(prompt: String, role: EngineRole, onProgress: ((String, String) -> Unit)?): String = withContext(Dispatchers.IO) {
         require(prompt.isNotBlank()) { "El prompt está vacío." }
         mutex.withLock {
             val handle = handles[role] ?: error("No hay un modelo cargado para el rol $role.")
             val temperature = if (role == EngineRole.ORCHESTRATOR) 0.2f else 0.85f
-            val result = bridge.nativeGenerate(handle, prompt, config.maxTokens.coerceIn(1, 4096), temperature)
+            bridge.nativeResetCancellation()
+            val callback = onProgress?.let { listener ->
+                object : NativeGenerationCallback {
+                    override fun onProgress(stage: String, text: String) = listener(stage, text)
+                }
+            }
+            val result = bridge.nativeGenerate(handle, prompt, config.maxTokens.coerceIn(1, 4096), temperature, callback)
+            lastMetrics = bridge.nativeLastMetrics()
+            if (result.startsWith("HYBRID_CANCELLED:")) {
+                throw GenerationCancelledException(result.removePrefix("HYBRID_CANCELLED:"))
+            }
             check(!result.startsWith("HYBRID_NATIVE_ERROR:")) {
                 result.removePrefix("HYBRID_NATIVE_ERROR:").trim()
             }
             result
         }
+    }
+
+    fun cancelGeneration() {
+        bridge.nativeCancelGeneration()
     }
 
     suspend fun unloadModel(role: EngineRole) = withContext(Dispatchers.IO) { mutex.withLock { unloadModelInternal(role) } }

@@ -1,5 +1,10 @@
 package com.hybridai.storyengine.engine
 
+/** Receives native inference progress and the text generated so far. */
+interface NativeGenerationCallback {
+    fun onProgress(stage: String, text: String)
+}
+
 /** Thin JNI boundary. The native library is built with the Android app. */
 class NativeBridge {
     external fun nativeLoadModel(
@@ -9,7 +14,11 @@ class NativeBridge {
         gpuLayers: Int
     ): Long
 
-    external fun nativeGenerate(handle: Long, prompt: String, maxTokens: Int, temperature: Float): String
+    external fun nativeGenerate(handle: Long, prompt: String, maxTokens: Int, temperature: Float, callback: NativeGenerationCallback?): String
+    external fun nativeSetThreads(handle: Long, generationThreads: Int, batchThreads: Int)
+    external fun nativeLastMetrics(): String
+    external fun nativeResetCancellation()
+    external fun nativeCancelGeneration()
     external fun nativeUnloadModel(handle: Long)
     external fun nativeLastError(): String
 
