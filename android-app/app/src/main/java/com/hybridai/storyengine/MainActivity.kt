@@ -67,7 +67,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.12", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.13", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -86,6 +86,9 @@ class MainActivity : FragmentActivity() {
     var models by remember { mutableStateOf(repository.list()) }
     var title by remember { mutableStateOf("") }
     var premise by remember { mutableStateOf("") }
+    var protagonistName by remember { mutableStateOf("") }
+    var protagonistDescription by remember { mutableStateOf("") }
+    var protagonistBackground by remember { mutableStateOf("") }
     var orchestratorModel by remember { mutableStateOf("") }
     var narratorModel by remember { mutableStateOf("") }
     var orchestratorLoaded by remember { mutableStateOf(false) }
@@ -239,7 +242,10 @@ class MainActivity : FragmentActivity() {
                 val narratorPrompt = buildString {
                     append(
                         "Eres el Narrador y único intérprete del mundo de esta historia interactiva. " +
-                        "Tú narras el entorno, describes las escenas y das voz a TODOS los personajes no controlados por el jugador. " +
+                        "Tú narras el entorno, describes las escenas y das voz a TODOS los personajes secundarios. " +
+                        "El protagonista es un personaje real de este mundo, no un «jugador» ni una persona externa a la historia. " +
+                        "Nunca llames «jugador» al protagonista ni hables al usuario desde fuera de la ficción. " +
+                        "Dirígete al protagonista por su nombre cuando sea natural y usa la segunda persona para describir lo que percibe, sin decidir sus acciones. " +
                         "No eres un comentarista externo que se limita a describir cómo otros hablan: también debes mantener conversaciones directas. " +
                         "Cuando el jugador se dirija a un personaje por su nombre (por ejemplo, «Hermans, ¿cómo estás?»), " +
                         "identifica al interlocutor por el contexto y responde como ese personaje, con su voz, personalidad, " +
@@ -256,6 +262,14 @@ class MainActivity : FragmentActivity() {
                         "Puedes describir cómo se ejecutan, su coste, reacciones y consecuencias, pero no negar ni cambiar el resultado ordenado. " +
                         "No conviertas una instrucción entre paréntesis en diálogo pronunciado por el personaje. " +
                         "Mantén coherencia con la premisa y la memoria, no inventes contradicciones y deja espacio para la siguiente intervención. " +
+                        "PERFIL DEL PROTAGONISTA: respeta su nombre, descripción y trasfondo como datos canónicos. No inventes rasgos que los contradigan. " +
+                        "NARRACIÓN DE PROFUNDIDAD ADAPTATIVA: usa por defecto respuestas ágiles, claras y naturales. " +
+                        "En conversaciones cotidianas, respuestas sencillas o acciones pequeñas, sé breve: normalmente unas pocas frases y diálogo directo. " +
+                        "En exploración, descubrimientos o acontecimientos con varias consecuencias, usa detalle moderado. " +
+                        "Reserva descripciones extensas y lenguaje especialmente evocador para momentos que realmente lo merezcan: revelaciones, peligro intenso, giros, " +
+                        "reencuentros, pérdidas, decisiones trascendentes, escenas culminantes o cambios importantes del mundo. " +
+                        "Aumenta el detalle por la importancia dramática de lo que sucede, no por sistema. Evita repetir información, acumular adjetivos, metáforas o introspección " +
+                        "innecesaria, y no conviertas cada respuesta en un pasaje solemne. Prioriza ritmo, claridad, diálogos vivos y variedad de longitud. " +
                         "ESTILO DE INTERACCIÓN: no hagas preguntas directas al jugador para cederle el turno ni cierres la narración con «¿Qué haces?», «¿Qué harás?» o fórmulas equivalentes. " +
                         "La inmersión debe surgir de lo que sucede en el mundo, no de interpelar al jugador desde fuera de la historia. " +
                         "Termina dejando una situación viva: una acción que continúa, un personaje que reacciona, un sonido inesperado, una consecuencia que se manifiesta, " +
@@ -266,6 +280,9 @@ class MainActivity : FragmentActivity() {
                         "Deja siempre libertad para intervenir, sin controlar al personaje del jugador ni sugerirle una acción concreta.\n\n"
                     )
                     append("TÍTULO: ${story.title.take(100)}\nPREMISA: ${story.premise.take(700)}\n")
+                    append("PROTAGONISTA: ${story.characterName.ifBlank { "Sin nombre definido" }}\n")
+                    append("DESCRIPCIÓN DEL PROTAGONISTA: ${story.characterDescription.ifBlank { "No especificada" }.take(700)}\n")
+                    append("TRASFONDO DEL PROTAGONISTA: ${story.characterBackground.ifBlank { "No especificado" }.take(700)}\n")
                     append("MEMORIA CANÓNICA Y CONTINUIDAD: ${continuity}\n")
                     append("INSTRUCCIONES PRIORITARIAS DEL JUGADOR ENTRE PARÉNTESIS:\n")
                     append(playerInstructions.joinToString("\n").ifBlank { "Ninguna en este turno." })
@@ -377,7 +394,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.12 · Modelos integrados")
+        Text("Story Engine · Alpha 1.5.0-alpha.13 · Modelos integrados")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
@@ -440,11 +457,38 @@ class MainActivity : FragmentActivity() {
         Text("Nueva historia", style = MaterialTheme.typography.titleLarge)
         OutlinedTextField(title, { title = it }, label = { Text("Título de la historia") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(premise, { premise = it }, label = { Text("Premisa (opcional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+        Spacer(Modifier.height(8.dp))
+        Text("Tu personaje", style = MaterialTheme.typography.titleMedium)
+        Text("Define a quién controlarás durante la historia. Puedes completar estos datos ahora o dejarlos en blanco.", style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(
+            protagonistName, { protagonistName = it },
+            label = { Text("Nombre del protagonista") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+        OutlinedTextField(
+            protagonistDescription, { protagonistDescription = it },
+            label = { Text("Descripción física y personalidad") },
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 2
+        )
+        OutlinedTextField(
+            protagonistBackground, { protagonistBackground = it },
+            label = { Text("Origen o trasfondo (opcional)") },
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 2
+        )
         Button(onClick = {
             if (title.isNotBlank()) {
-                stories = stories + Story(title = title.trim(), premise = premise.trim())
+                stories = stories + Story(
+                    title = title.trim(),
+                    premise = premise.trim(),
+                    characterName = protagonistName.trim(),
+                    characterDescription = protagonistDescription.trim(),
+                    characterBackground = protagonistBackground.trim()
+                )
                 vault.writeStories(stories)
-                title = ""; premise = ""
+                title = ""; premise = ""; protagonistName = ""; protagonistDescription = ""; protagonistBackground = ""
                 notice = "Historia guardada. Ábrela para comenzar a conversar."
             }
         }, modifier = Modifier.fillMaxWidth()) { Text("Crear historia") }
@@ -469,6 +513,9 @@ class MainActivity : FragmentActivity() {
                     Column(Modifier.padding(14.dp)) {
                         Text(story.title, style = MaterialTheme.typography.titleMedium)
                         Text(story.premise.ifBlank { "Sin premisa" }, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                        if (story.characterName.isNotBlank()) {
+                            Text("Protagonista: ${story.characterName}", style = MaterialTheme.typography.labelSmall)
+                        }
                         Text("${vault.readMessages(story.id).size} mensajes · Abrir historia", style = MaterialTheme.typography.labelSmall)
                     }
                 }
