@@ -68,7 +68,15 @@ class NativeLlamaEngine(
                 config.gpuLayers.coerceIn(0, 999)
             )
             check(handle != 0L) { bridge.nativeLastError().ifBlank { "No se pudo cargar el modelo nativo." } }
-            val profile = selectThreadProfile()
+            val thermalStatus = currentThermalStatus()
+            if (isCriticalThermalStatus(thermalStatus)) {
+                throw ThermalProtectionException()
+            }
+            val profile = resolveThermalThreadProfile(
+                thermalStatus,
+                config.threadCount,
+                config.batchThreadCount
+            )
             bridge.nativeSetThreads(handle, profile.generationThreads, profile.batchThreads)
             handles[role] = handle
         } }
