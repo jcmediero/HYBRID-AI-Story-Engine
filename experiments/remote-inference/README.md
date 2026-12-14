@@ -18,7 +18,7 @@ El servidor mantiene las claves del proveedor fuera del móvil. La futura app so
 - Gateway FastAPI independiente.
 - Streaming de tokens para que la interfaz pueda mostrar texto sin esperar a la respuesta completa.
 - Métricas `first_token_ms` y `total_ms` al finalizar el stream.
-- Selección de modelo independiente para Narrador y Orquestador.
+- Catálogo de varios proveedores y selección independiente de modelo para Narrador y Orquestador.\n- Endpoint autenticado `GET /api/providers` para consultar opciones sin exponer claves.\n- Allowlist de modelos por proveedor y rol; el cliente no puede enviar un identificador arbitrario.
 - Autenticación bearer entre cliente y gateway.
 - HTTPS obligatorio para el proveedor remoto.
 - No registra prompts, respuestas ni claves.
@@ -91,7 +91,7 @@ Se ha añadido `RemoteNarratorClient.kt` al paquete Android. Envía únicamente 
 
 El cliente exige HTTPS y un token de aplicación de al menos 32 caracteres. No contiene ni recibe la clave del proveedor. **Todavía no está conectado a la pantalla de historias ni al selector de motores**: falta diseñar la configuración segura del gateway/token y el enrutamiento del rol Narrador. El Orquestador seguirá usando `NativeLlamaEngine`.
 
-## Límites actuales
+## Dirección de producto\n\nLa propuesta de experiencia inspirada en aplicaciones de roleplay, con personajes, personas, lorebooks, chats grupales, memoria editable y selector de inferencia multi-proveedor, está documentada en `ROLEPLAY_PRODUCT_CONCEPT.md`.\n\n## Límites actuales
 
 - Es un gateway experimental, no una integración Android terminada.
 - No incluye despliegue cloud, proveedor, cuenta ni credenciales.
