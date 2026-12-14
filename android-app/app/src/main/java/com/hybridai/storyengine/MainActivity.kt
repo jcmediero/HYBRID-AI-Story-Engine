@@ -29,6 +29,7 @@ import com.hybridai.storyengine.data.StoryMemory
 import com.hybridai.storyengine.engine.EngineRole
 import com.hybridai.storyengine.engine.NativeLlamaEngine
 import com.hybridai.storyengine.engine.GenerationCancelledException
+import com.hybridai.storyengine.engine.GenerationLimitException
 
 class MainActivity : FragmentActivity() {
     private var unlocked by mutableStateOf(false)
@@ -66,7 +67,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.9", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.10", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -277,24 +278,39 @@ class MainActivity : FragmentActivity() {
                     engine.generate(narratorPrompt, EngineRole.NARRATOR) { stage, snapshot ->
                         scope.launch(Dispatchers.Main) {
                             streamingStatus = stage
-                            if (snapshot.isNotEmpty()) streamingText = snapshot
+                            streamingText = snapshot
                         }
                     }
                 }.trim()
                 streamingText = ""
                 streamingStatus = ""
                 check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
-                persist(updated + ChatMessage(role = "assistant", text = answer), story)
-                notice = "Respuesta guardada en la historia." + engine.lastMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                val answerParts = splitNarrativeSegments(answer)
+                persist(updated + answerParts.map { ChatMessage(role = "assistant", text = it) }, story)
+                notice = if (answerParts.size > 1) {
+                    "Escena dividida automáticamente en ${answerParts.size} mensajes."
+                } else {
+                    "Respuesta guardada en la historia."
+                } + engine.lastMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
             } catch (error: GenerationCancelledException) {
                 streamingText = ""
                 streamingStatus = ""
-                val partial = error.partialText.trim()
-                if (narratorPhase && partial.isNotBlank()) {
-                    persist(updated + ChatMessage(role = "assistant", text = partial), story)
-                    notice = "Generación detenida. Se ha guardado la respuesta parcial."
+                val partialParts = splitNarrativeSegments(error.partialText)
+                if (narratorPhase && partialParts.isNotEmpty()) {
+                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it) }, story)
+                    notice = "Generación detenida. Se han guardado ${partialParts.size} mensajes parciales."
                 } else {
                     notice = "Generación detenida."
+                }
+            } catch (error: GenerationLimitException) {
+                streamingText = ""
+                streamingStatus = ""
+                val partialParts = splitNarrativeSegments(error.partialText)
+                if (narratorPhase && partialParts.isNotEmpty()) {
+                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it) }, story)
+                    notice = "Se han guardado ${partialParts.size} mensajes. Se alcanzó el límite total de esta intervención; puedes continuar la escena."
+                } else {
+                    notice = "Se alcanzó el límite de generación sin texto visible."
                 }
             } catch (error: Exception) {
                 streamingText = ""
@@ -353,7 +369,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.9 · Modelos integrados")
+        Text("Story Engine · Alpha 1.5.0-alpha.10 · Modelos integrados")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
