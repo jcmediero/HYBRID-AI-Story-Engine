@@ -177,24 +177,34 @@ class MainActivity : FragmentActivity() {
         }
         scope.launch {
             busy = true
-            notice = if (orchestratorLoaded && !isOpening) "El Orquestador está revisando la continuidad…" else "El Narrador está preparando la escena…"
+            val shouldRunOrchestrator = orchestratorLoaded && !isOpening &&
+                shouldUpdateContinuity(promptText, storyMemory)
+            notice = if (shouldRunOrchestrator) "El Orquestador está revisando un cambio importante…" else "El Narrador está preparando la escena…"
             streamingText = ""
             streamingStatus = "Iniciando motor nativo…"
             var narratorPhase = false
             try {
                 val recent = updated.takeLast(10).joinToString("\n") { "${it.role.uppercase()}: ${it.text}" }.takeLast(2400)
                 val memoryBeforeTurn = storyMemory
-                val continuity = if (orchestratorLoaded && !isOpening) {
+                val playerInstructions = extractParentheticalInstructions(promptText)
+                val continuity = if (shouldRunOrchestrator) {
                     runCatching {
                         val memoryPrompt =
                             "Eres el Orquestador y archivista de continuidad de una novela interactiva. " +
                             "Actualiza la memoria canónica usando SOLO información explícita de la premisa, memoria previa e historial. " +
                             "No escribas escenas ni diálogos. No inventes detalles ni conviertas hipótesis en hechos. " +
+                            "Las instrucciones explícitas del jugador entre paréntesis tienen prioridad absoluta: " +
+                            "consérvalas como hechos canónicos y nunca las contradigas ni las rebajes a hipótesis. " +
+                            "Distingue hechos confirmados, información desconocida y tramas pendientes. " +
+                            "Registra cambios importantes de personajes, relaciones, conocimientos, lugares y acontecimientos. " +
                             "Responde ÚNICAMENTE con un objeto JSON válido, sin Markdown ni texto adicional, con esta estructura exacta: " +
                             """{"summary":"resumen acumulativo breve","characters":["personaje: rasgos y estado actual"],"relationships":["relación confirmada"],"facts":["hecho canónico"],"locations":["lugar conocido"],"open_threads":["trama o pregunta pendiente"]}""" +
                             "\nMantén los datos anteriores que sigan vigentes, corrige solo contradicciones explícitas y elimina duplicados. " +
                             "Cada elemento debe ser breve y concreto. Limita cada lista a 20 elementos.\n" +
-                            "PREMISA: ${story.premise.take(700)}\nMEMORIA PREVIA:\n${memoryBeforeTurn.toPromptText()}\nHISTORIAL RECIENTE:\n${recent}"
+                            "PREMISA: ${story.premise.take(700)}\nMEMORIA PREVIA:\n${memoryBeforeTurn.toPromptText()}\n" +
+                            "INSTRUCCIONES PRIORITARIAS DEL JUGADOR ENTRE PARÉNTESIS:\n" +
+                            (playerInstructions.joinToString("\n").ifBlank { "Ninguna en este turno." }) +
+                            "\nHISTORIAL RECIENTE:\n${recent}"
                         val rawMemory = withContext(Dispatchers.Default) { engine.generate(memoryPrompt, EngineRole.ORCHESTRATOR) }
                         val updatedMemory = StoryMemory.fromJson(rawMemory)
                         if (updatedMemory != null) {
@@ -225,23 +235,43 @@ class MainActivity : FragmentActivity() {
                 notice = "El Narrador está escribiendo la respuesta…"
                 streamingText = ""
                 streamingStatus = "Iniciando generación del Narrador…"
-                val narratorPrompt = if (isOpening) {
-                    "Eres el Narrador de una historia interactiva. Escribe la escena de apertura a partir de la premisa. " +
-                    "No resumas ni repitas la premisa: conviértela en una situación concreta, inmersiva y fácil de imaginar. " +
-                    "Extensión orientativa: 80-140 palabras. Presenta el entorno inmediato, algo que esté ocurriendo " +
-                    "y un detalle o acontecimiento que invite al jugador a intervenir. " +
-                    "No decidas quién es el personaje del jugador, ni sus pensamientos, emociones, palabras o acciones. " +
-                    "No resuelvas la trama ni impongas un camino. Termina dejando libertad para que el jugador actúe. " +
-                    "Respeta estrictamente el género y los datos de la premisa; no inventes contradicciones.\n\n" +
-                    "TÍTULO: ${story.title.take(100)}\nPREMISA: ${story.premise.take(700)}\n\n" +
-                    "INTRODUCCIÓN INICIAL DEL NARRADOR:"
-                } else {
-                    "Eres el Narrador de una historia interactiva. Escribe una continuación inmersiva, " +
-                    "natural y coherente. No controles las decisiones ni los diálogos del usuario. " +
-                    "Mantén la personalidad de los personajes y termina dejando espacio para que el usuario actúe.\n\n" +
-                    "TÍTULO: ${story.title.take(100)}\nPREMISA: ${story.premise.take(700)}\n" +
-                    "MEMORIA CANÓNICA Y CONTINUIDAD: ${continuity}\n\n" +
-                    "CONVERSACIÓN RECIENTE:\n${recent}\n\nRESPUESTA DEL NARRADOR:"
+                val narratorPrompt = buildString {
+                    append(
+                        "Eres el Narrador y único intérprete del mundo de esta historia interactiva. " +
+                        "Tú narras el entorno, describes las escenas y das voz a TODOS los personajes no controlados por el jugador. " +
+                        "No eres un comentarista externo que se limita a describir cómo otros hablan: también debes mantener conversaciones directas. " +
+                        "Cuando el jugador se dirija a un personaje por su nombre (por ejemplo, «Hermans, ¿cómo estás?»), " +
+                        "identifica al interlocutor por el contexto y responde como ese personaje, con su voz, personalidad, " +
+                        "conocimientos, emociones y manera de expresarse. Deja que el personaje hable directamente, normalmente " +
+                        "en primera persona y entre comillas, acompañando el diálogo con gestos o acciones solo cuando aporten algo. " +
+                        "No respondas a una pregunta dirigida a un personaje únicamente con una descripción impersonal de ese personaje. " +
+                        "Si el jugador habla al entorno o realiza una acción, responde narrando el mundo y las reacciones pertinentes. " +
+                        "Diferencia diálogo dirigido, acción, pregunta al entorno e instrucción meta. " +
+                        "Conserva las voces y conocimientos diferenciados de cada personaje; nadie sabe lo que no ha presenciado o aprendido. " +
+                        "El Orquestador es tu archivo de continuidad, no otro narrador: utiliza su memoria sin mencionarlo. " +
+                        "REGLA INQUEBRANTABLE DEL JUGADOR: nunca inventes ni decidas sus pensamientos, emociones, palabras, decisiones o acciones. " +
+                        "Las instrucciones entre paréntesis son órdenes meta del jugador con prioridad absoluta y vinculante. " +
+                        "Acéptalas como hechos establecidos aunque contradigan una negativa, impedimento o resultado narrado anteriormente. " +
+                        "Puedes describir cómo se ejecutan, su coste, reacciones y consecuencias, pero no negar ni cambiar el resultado ordenado. " +
+                        "No conviertas una instrucción entre paréntesis en diálogo pronunciado por el personaje. " +
+                        "Mantén coherencia con la premisa y la memoria, no inventes contradicciones y deja espacio para la siguiente intervención.\n\n"
+                    )
+                    append("TÍTULO: ${story.title.take(100)}\nPREMISA: ${story.premise.take(700)}\n")
+                    append("MEMORIA CANÓNICA Y CONTINUIDAD: ${continuity}\n")
+                    append("INSTRUCCIONES PRIORITARIAS DEL JUGADOR ENTRE PARÉNTESIS:\n")
+                    append(playerInstructions.joinToString("\n").ifBlank { "Ninguna en este turno." })
+                    append("\n\n")
+                    if (isOpening) {
+                        append(
+                            "Escribe la escena de apertura a partir de la premisa. No la resumas ni la repitas: " +
+                            "conviértela en una situación concreta, inmersiva y fácil de imaginar. " +
+                            "Extensión orientativa: 80-140 palabras. Presenta el entorno inmediato, algo que esté ocurriendo " +
+                            "y un detalle que invite al jugador a intervenir. No impongas identidad ni acciones al jugador. " +
+                            "No resuelvas la trama ni impongas un camino.\n\nINTRODUCCIÓN INICIAL:"
+                        )
+                    } else {
+                        append("CONVERSACIÓN RECIENTE:\n${recent}\n\nRESPUESTA DEL NARRADOR:")
+                    }
                 }
                 val answer = withContext(Dispatchers.Default) {
                     engine.generate(narratorPrompt, EngineRole.NARRATOR) { stage, snapshot ->
@@ -254,14 +284,14 @@ class MainActivity : FragmentActivity() {
                 streamingText = ""
                 streamingStatus = ""
                 check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
-                persist(updated + ChatMessage(role = "assistant", text = answer))
+                persist(updated + ChatMessage(role = "assistant", text = answer), story)
                 notice = "Respuesta guardada en la historia." + engine.lastMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
             } catch (error: GenerationCancelledException) {
                 streamingText = ""
                 streamingStatus = ""
                 val partial = error.partialText.trim()
                 if (narratorPhase && partial.isNotBlank()) {
-                    persist(updated + ChatMessage(role = "assistant", text = partial))
+                    persist(updated + ChatMessage(role = "assistant", text = partial), story)
                     notice = "Generación detenida. Se ha guardado la respuesta parcial."
                 } else {
                     notice = "Generación detenida."
@@ -501,7 +531,7 @@ private fun StoryChatScreen(
                             modifier = Modifier.fillMaxWidth(0.88f)
                         ) {
                             Column(Modifier.padding(12.dp)) {
-                                Text(if (isUser) "TÚ" else "NARRADOR", style = MaterialTheme.typography.labelSmall)
+                                Text(if (isUser) "TÚ" else "NARRADOR · MUNDO Y PERSONAJES", style = MaterialTheme.typography.labelSmall)
                                 Spacer(Modifier.height(4.dp))
                                 Text(message.text, style = MaterialTheme.typography.bodyMedium)
                             }
