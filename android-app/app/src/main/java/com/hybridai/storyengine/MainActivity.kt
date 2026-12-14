@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,6 +34,10 @@ import com.hybridai.storyengine.engine.NativeLlamaEngine
 import com.hybridai.storyengine.engine.ThermalProtectionException
 import com.hybridai.storyengine.engine.GenerationCancelledException
 import com.hybridai.storyengine.engine.GenerationLimitException
+import com.hybridai.storyengine.engine.RemoteNarratorClient
+import com.hybridai.storyengine.engine.RemoteNarratorSettings
+import com.hybridai.storyengine.engine.RemoteNarratorSettingsStore
+import com.hybridai.storyengine.engine.RemoteProviderOption
 
 class MainActivity : FragmentActivity() {
     private var unlocked by mutableStateOf(false)
@@ -70,9 +75,9 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.20", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Narrador local y remoto experimental", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
-        Text("Bóveda local cifrada. Sin permiso de Internet.")
+        Text("Tus historias se guardan localmente. El modo remoto es opcional y requiere tu configuración.")
         Spacer(Modifier.height(24.dp))
         Button(onClick = onUnlock, modifier = Modifier.fillMaxWidth()) { Text("Desbloquear con biometría o PIN") }
     }
@@ -82,6 +87,7 @@ class MainActivity : FragmentActivity() {
     val context = LocalContext.current
     val repository = remember(context) { ModelRepository(context.contentResolver, context.filesDir) }
     val engine = remember(context) { NativeLlamaEngine(context) }
+    val remoteSettingsStore = remember(context) { RemoteNarratorSettingsStore(context) }
     val scope = rememberCoroutineScope()
     DisposableEffect(engine) { onDispose { engine.close() } }
 
@@ -115,8 +121,22 @@ class MainActivity : FragmentActivity() {
     var downloadingModel by remember { mutableStateOf("") }
     var downloadProgress by remember { mutableStateOf(0f) }
     var notice by remember { mutableStateOf("Preparando los modelos integrados. Las conversaciones se guardan cifradas en este dispositivo.") }
+    var remoteGatewayUrl by remember { mutableStateOf("") }
+    var remoteAccessToken by remember { mutableStateOf("") }
+    var remoteProviderId by remember { mutableStateOf("openrouter") }
+    var remoteModelId by remember { mutableStateOf("") }
+    var remoteProviders by remember { mutableStateOf(emptyList<RemoteProviderOption>()) }
+    var remoteSettingsSaved by remember { mutableStateOf(false) }
+    var remoteCatalogLoading by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
+        remoteSettingsStore.read()?.let { saved ->
+            remoteGatewayUrl = saved.gatewayUrl
+            remoteAccessToken = saved.accessToken
+            remoteProviderId = saved.providerId
+            remoteModelId = saved.modelId
+            remoteSettingsSaved = saved.isConfigured
+        }
         models = withContext(Dispatchers.IO) { repository.list() }
         narratorModel = models.firstOrNull { it.fileName.contains("4B", ignoreCase = true) }?.fileName.orEmpty()
         orchestratorModel = models.firstOrNull { it.fileName.contains("1.7B", ignoreCase = true) }?.fileName.orEmpty()
@@ -254,8 +274,10 @@ class MainActivity : FragmentActivity() {
         }
         val identityContinuity = narrativeMemory.toPromptText()
         val personalityContinuity = personalityMemory.toPromptText()
-        if (!narratorLoaded) {
-            notice = "Mensaje guardado. Carga el Narrador integrado para recibir respuestas. El Orquestador puede cargarse después."
+        val savedRemoteSettings = remoteSettingsStore.read()
+        val remoteNarratorEnabled = savedRemoteSettings?.isConfigured == true
+        if (!narratorLoaded && !remoteNarratorEnabled) {
+            notice = "Mensaje guardado. Carga el Narrador integrado o configura uno remoto para recibir respuestas."
             return
         }
         scope.launch {
@@ -422,7 +444,7 @@ class MainActivity : FragmentActivity() {
         if (currentStory != null &&
             messages.isEmpty() &&
             currentStory.premise.isNotBlank() &&
-            narratorLoaded &&
+            (narratorLoaded || remoteSettingsStore.read()?.isConfigured == true) &&
             !busy &&
             !suppressAutoOpening
         ) {
@@ -514,6 +536,89 @@ class MainActivity : FragmentActivity() {
         }
 
         Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(18.dp))
+        Text("Narrador remoto · experimental", style = MaterialTheme.typography.titleLarge)
+        Text("La historia y las conversaciones siguen guardándose en el teléfono. Si activas esta opción, el prompt de la historia se enviará al gateway y al proveedor que configures.", style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(
+            value = remoteGatewayUrl,
+            onValueChange = { remoteGatewayUrl = it },
+            label = { Text("URL HTTPS del gateway") },
+            placeholder = { Text("https://tu-servidor.example") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+        OutlinedTextField(
+            value = remoteAccessToken,
+            onValueChange = { remoteAccessToken = it },
+            label = { Text("Token de acceso del gateway") },
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                enabled = !remoteCatalogLoading && remoteGatewayUrl.startsWith("https://") && remoteAccessToken.length >= 32,
+                onClick = {
+                    scope.launch {
+                        remoteCatalogLoading = true
+                        runCatching { RemoteNarratorClient(remoteGatewayUrl, remoteAccessToken).fetchProviders() }
+                            .onSuccess { options ->
+                                remoteProviders = options
+                                if (options.none { it.id == remoteProviderId }) remoteProviderId = options.firstOrNull()?.id.orEmpty()
+                                val selected = options.firstOrNull { it.id == remoteProviderId }
+                                if (remoteModelId !in (selected?.narratorModels ?: emptyList())) {
+                                    remoteModelId = selected?.narratorModels?.firstOrNull().orEmpty()
+                                }
+                                notice = if (options.isEmpty()) "El gateway no ofrece modelos configurados para el Narrador."
+                                    else "Catálogo remoto actualizado: \${options.size} proveedor(es)."
+                            }.onFailure { notice = it.message ?: "No se pudo consultar el catálogo remoto." }
+                        remoteCatalogLoading = false
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            ) { Text(if (remoteCatalogLoading) "Consultando…" else "Consultar modelos") }
+            OutlinedButton(
+                enabled = remoteSettingsSaved,
+                onClick = {
+                    remoteSettingsStore.clear()
+                    remoteSettingsSaved = false
+                    remoteAccessToken = ""
+                    notice = "Narrador remoto desactivado. Se utilizará el modelo local."
+                },
+                modifier = Modifier.weight(1f)
+            ) { Text("Desactivar") }
+        }
+        if (remoteProviders.isNotEmpty()) {
+            Text("Proveedor", style = MaterialTheme.typography.labelLarge)
+            ModelChoice(remoteProviders.map { it.id }, remoteProviderId, { selected ->
+                remoteProviderId = selected
+                remoteModelId = remoteProviders.firstOrNull { it.id == selected }?.narratorModels?.firstOrNull().orEmpty()
+            })
+            Text("Modelo remoto", style = MaterialTheme.typography.labelLarge)
+            val availableRemoteModels = remoteProviders.firstOrNull { it.id == remoteProviderId }?.narratorModels.orEmpty()
+            ModelChoice(availableRemoteModels, remoteModelId, { remoteModelId = it })
+        }
+        Button(
+            enabled = remoteGatewayUrl.startsWith("https://") && remoteAccessToken.length >= 32 &&
+                remoteProviderId.isNotBlank() && remoteModelId.isNotBlank(),
+            onClick = {
+                runCatching {
+                    remoteSettingsStore.write(RemoteNarratorSettings(remoteGatewayUrl, remoteAccessToken, remoteProviderId, remoteModelId))
+                }.onSuccess {
+                    remoteSettingsSaved = true
+                    notice = "Narrador remoto configurado y guardado cifrado en Android Keystore."
+                }.onFailure { notice = it.message ?: "No se pudo guardar la configuración remota." }
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text(if (remoteSettingsSaved) "Actualizar configuración remota" else "Guardar y activar Narrador remoto") }
+        Text(
+            if (remoteSettingsSaved) "✓ Narrador remoto activo. El Orquestador sigue siendo local."
+            else "El modo remoto está desactivado hasta que guardes una configuración válida.",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (remoteSettingsSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Spacer(Modifier.height(18.dp))
         Text("Motores locales", style = MaterialTheme.typography.titleLarge)
         Text("Carga primero el Narrador. Para usar ambos a la vez, reserva un GGUF pequeño para el Orquestador y otro para el Narrador; si falta memoria, descarga uno de ellos.", style = MaterialTheme.typography.bodySmall)
         Text("Orquestador", style = MaterialTheme.typography.titleSmall)
