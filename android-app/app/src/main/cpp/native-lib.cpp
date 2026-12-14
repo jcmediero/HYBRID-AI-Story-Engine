@@ -266,10 +266,11 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         if (configured_batch == 0)
             throw std::runtime_error("El motor informó de un lote máximo igual a cero.");
 
-        // Process long prompts in bounded chunks. This limits peak working memory
-        // and gives the UI regular progress updates during the prefill phase.
-        constexpr size_t prefill_chunk_limit = 256;
-        const size_t prefill_chunk_size = std::min(prefill_chunk_limit, configured_batch);
+        // Submit the largest safe prefill batch to llama.cpp. llama_decode
+        // internally splits it into n_ubatch micro-batches, so an outer chunk
+        // size equal to n_batch avoids repeated decode calls for normal prompts.
+        // Prompts larger than n_batch retain a bounded multi-call fallback.
+        const size_t prefill_chunk_size = configured_batch;
         s.cache_valid = false;
         llama_batch batch = llama_batch_init(static_cast<int32_t>(prefill_chunk_size), 0, 1);
         if (!batch.token) throw std::runtime_error("No se pudo reservar el lote de tokens.");
