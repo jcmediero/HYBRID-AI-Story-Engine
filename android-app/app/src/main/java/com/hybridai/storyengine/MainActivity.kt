@@ -170,6 +170,7 @@ class MainActivity : FragmentActivity() {
         val story = activeStory ?: return
         if (index !in messages.indices) return
         suppressAutoOpening = true
+        vault.writeOpeningSuppressed(story.id, true)
         undoMessages = messages
         undoStoryMemory = storyMemory
         undoNarrativeMemory = narrativeMemory
@@ -186,7 +187,7 @@ class MainActivity : FragmentActivity() {
         var rebuilt = NarrativeMemory()
         updated.forEachIndexed { messageIndex, message ->
             if (message.role == "user") {
-                val context = updated.take(messageIndex).takeLast(8).joinToString("\\n") { it.text }
+                val context = updated.take(messageIndex).takeLast(8).joinToString("\n") { it.text }
                 rebuilt = rebuilt.learnFromPlayerText(message.text, context)
             }
         }
@@ -596,7 +597,7 @@ class MainActivity : FragmentActivity() {
                         undoMessages = null
                         undoStoryMemory = null
                         undoNarrativeMemory = null
-                        suppressAutoOpening = false
+                        suppressAutoOpening = vault.readOpeningSuppressed(story.id)
                         storyMemory = vault.readStoryMemory(story.id)
                         narrativeMemory = vault.readNarrativeMemory(story.id)
                     },
