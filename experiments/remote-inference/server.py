@@ -157,7 +157,7 @@ async def generate_stream(
                     json=payload,
                 ) as response:
                     if response.status_code >= 400:
-                        yield "event: error\\ndata: {\"message\":\"El proveedor remoto ha rechazado la petición\"}\\n\\n"
+                        yield "event: error\ndata: {\"message\":\"El proveedor remoto ha rechazado la petición\"}\n\n"
                         return
 
                     async for line in response.aiter_lines():
@@ -172,7 +172,7 @@ async def generate_stream(
                                 "first_token_ms": round(first_token_ms, 2) if first_token_ms is not None else None,
                                 "total_ms": round(elapsed, 2),
                             }
-                            yield "event: done\\ndata: " + json.dumps(metrics) + "\\n\\n"
+                            yield "event: done\ndata: " + json.dumps(metrics) + "\n\n"
                             return
                         try:
                             chunk = json.loads(raw)
@@ -182,7 +182,7 @@ async def generate_stream(
                             if isinstance(text, str) and text:
                                 if first_token_ms is None:
                                     first_token_ms = (time.perf_counter() - started) * 1000
-                                yield "event: token\\ndata: " + json.dumps({"text": text}, ensure_ascii=False) + "\\n\\n"
+                                yield "event: token\ndata: " + json.dumps({"text": text}, ensure_ascii=False) + "\n\n"
                         except (ValueError, TypeError, IndexError):
                             continue
 
@@ -191,11 +191,11 @@ async def generate_stream(
                 "first_token_ms": round(first_token_ms, 2) if first_token_ms is not None else None,
                 "total_ms": round(elapsed, 2),
             }
-            yield "event: done\\ndata: " + json.dumps(metrics) + "\\n\\n"
+            yield "event: done\ndata: " + json.dumps(metrics) + "\n\n"
         except httpx.TimeoutException:
-            yield "event: error\\ndata: {\"message\":\"Tiempo de espera agotado en el proveedor remoto\"}\\n\\n"
+            yield "event: error\ndata: {\"message\":\"Tiempo de espera agotado en el proveedor remoto\"}\n\n"
         except httpx.HTTPError:
-            yield "event: error\\ndata: {\"message\":\"No se pudo conectar con el proveedor remoto\"}\\n\\n"
+            yield "event: error\ndata: {\"message\":\"No se pudo conectar con el proveedor remoto\"}\n\n"
 
     return StreamingResponse(
         events(),
