@@ -21,6 +21,8 @@ enum class EngineRole { ORCHESTRATOR, NARRATOR }
 data class ModelConfig(
     val contextSize: Int = 2048,
     val threadCount: Int = Runtime.getRuntime().availableProcessors().coerceIn(2, 4),
+    // Prompt prefill uses a separate, slightly wider CPU pool; generation keeps the cooler default.
+    val batchThreadCount: Int = Runtime.getRuntime().availableProcessors().coerceIn(4, 6),
     val gpuLayers: Int = 0,
     val maxTokens: Int = 576
 )
@@ -61,6 +63,13 @@ class NativeLlamaEngine(
                 config.gpuLayers.coerceIn(0, 999)
             )
             check(handle != 0L) { bridge.nativeLastError().ifBlank { "No se pudo cargar el modelo nativo." } }
+            // Keep token-by-token generation at the conservative thread count while
+            // allowing prompt batches to use more cores during the expensive prefill.
+            bridge.nativeSetThreads(
+                handle,
+                config.threadCount.coerceIn(1, 16),
+                config.batchThreadCount.coerceIn(1, 16)
+            )
             handles[role] = handle
         } }
     }

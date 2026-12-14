@@ -67,7 +67,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.10", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.12", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -255,7 +255,13 @@ class MainActivity : FragmentActivity() {
                         "Acéptalas como hechos establecidos aunque contradigan una negativa, impedimento o resultado narrado anteriormente. " +
                         "Puedes describir cómo se ejecutan, su coste, reacciones y consecuencias, pero no negar ni cambiar el resultado ordenado. " +
                         "No conviertas una instrucción entre paréntesis en diálogo pronunciado por el personaje. " +
-                        "Mantén coherencia con la premisa y la memoria, no inventes contradicciones y deja espacio para la siguiente intervención.\n\n"
+                        "Mantén coherencia con la premisa y la memoria, no inventes contradicciones y deja espacio para la siguiente intervención. " +
+                        "ESTILO DE INTERACCIÓN: no termines sistemáticamente las respuestas con preguntas al jugador. " +
+                        "Evita coletillas repetitivas como «¿Qué pasa ahora?», «¿Qué está pasando?» o «¿Qué haces?». " +
+                        "Cierra de forma natural con una acción, un diálogo, una reacción, un cambio en el entorno o una pausa narrativa. " +
+                        "Haz una pregunta solo cuando sea realmente necesaria para aclarar una intención, una decisión o un dato imprescindible. " +
+                        "No fuerces al jugador a intervenir ni le sugieras una acción concreta para cerrar cada respuesta. " +
+                        "Deja que el jugador decida libremente cuándo y cómo continuar, sin controlar nunca a su personaje.\n\n"
                     )
                     append("TÍTULO: ${story.title.take(100)}\nPREMISA: ${story.premise.take(700)}\n")
                     append("MEMORIA CANÓNICA Y CONTINUIDAD: ${continuity}\n")
@@ -369,7 +375,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.11 · Modelos integrados")
+        Text("Story Engine · Alpha 1.5.0-alpha.12 · Modelos integrados")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
