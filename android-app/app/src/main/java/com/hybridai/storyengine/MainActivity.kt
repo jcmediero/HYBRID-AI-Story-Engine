@@ -97,6 +97,9 @@ class MainActivity : FragmentActivity() {
     var activeStory by remember { mutableStateOf<Story?>(null) }
     var storyToDelete by remember { mutableStateOf<Story?>(null) }
     var messages by remember { mutableStateOf(emptyList<ChatMessage>()) }
+    var undoMessages by remember { mutableStateOf<List<ChatMessage>?>(null) }
+    var undoStoryMemory by remember { mutableStateOf<StoryMemory?>(null) }
+    var undoNarrativeMemory by remember { mutableStateOf<NarrativeMemory?>(null) }
     var storyMemory by remember { mutableStateOf(StoryMemory()) }
     var narrativeMemory by remember { mutableStateOf(NarrativeMemory()) }
     var testPrompt by remember { mutableStateOf("Escribe el comienzo de una historia de fantasía oscura en dos párrafos.") }
@@ -160,6 +163,47 @@ class MainActivity : FragmentActivity() {
     fun persist(updated: List<ChatMessage>, story: Story? = activeStory) {
         messages = updated
         story?.let { vault.writeMessages(it.id, updated) }
+    }
+
+    fun deleteMessage(index: Int, includeFollowing: Boolean) {
+        val story = activeStory ?: return
+        if (index !in messages.indices) return
+        undoMessages = messages
+        undoStoryMemory = storyMemory
+        undoNarrativeMemory = narrativeMemory
+        val updated = if (includeFollowing) messages.take(index)
+            else messages.filterIndexed { messageIndex, _ -> messageIndex != index }
+        persist(updated, story)
+
+        // A deletion invalidates the Orchestrator's accumulated summary. Reset it
+        // rather than allowing facts from erased turns to leak into future prompts.
+        storyMemory = StoryMemory()
+        vault.writeStoryMemory(story.id, storyMemory)
+
+        // Rebuild lightweight identity memory only from the surviving player turns.
+        var rebuilt = NarrativeMemory()
+        updated.forEachIndexed { messageIndex, message ->
+            if (message.role == "user") {
+                val context = updated.take(messageIndex).takeLast(8).joinToString("\\n") { it.text }
+                rebuilt = rebuilt.learnFromPlayerText(message.text, context)
+            }
+        }
+        narrativeMemory = rebuilt
+        vault.writeNarrativeMemory(story.id, rebuilt)
+        notice = if (includeFollowing) "Mensaje y mensajes posteriores eliminados. La memoria narrativa se ha reconstruido."
+            else "Mensaje eliminado. La memoria narrativa se ha reconstruido."
+    }
+
+    fun undoDelete() {
+        val story = activeStory ?: return
+        val previousMessages = undoMessages ?: return
+        persist(previousMessages, story)
+        undoStoryMemory?.let { storyMemory = it; vault.writeStoryMemory(story.id, it) }
+        undoNarrativeMemory?.let { narrativeMemory = it; vault.writeNarrativeMemory(story.id, it) }
+        undoMessages = null
+        undoStoryMemory = null
+        undoNarrativeMemory = null
+        notice = "Último borrado deshecho."
     }
 
     fun generateReply(
@@ -349,7 +393,7 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = ""
                 val partialParts = splitNarrativeSegments(error.partialText)
                 if (narratorPhase && partialParts.isNotEmpty()) {
-                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it) }, story)
+                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it, isIncomplete = true) }, story)
                     notice = "Generación detenida. Se han guardado ${partialParts.size} mensajes parciales."
                 } else {
                     notice = "Generación detenida."
@@ -359,7 +403,7 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = ""
                 val partialParts = splitNarrativeSegments(error.partialText)
                 if (narratorPhase && partialParts.isNotEmpty()) {
-                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it) }, story)
+                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it, isIncomplete = true) }, story)
                     notice = "Se han guardado ${partialParts.size} mensajes. Se alcanzó el límite total de esta intervención; puedes continuar la escena."
                 } else {
                     notice = "Se alcanzó el límite de generación sin texto visible."
@@ -413,6 +457,9 @@ class MainActivity : FragmentActivity() {
                     isContinuation = true
                 )
             },
+            canUndo = undoMessages != null,
+            onUndo = { undoDelete() },
+            onDeleteMessage = { index, includeFollowing -> deleteMessage(index, includeFollowing) },
             onRegenerate = {
                 val lastUserIndex = messages.indexOfLast { it.role == "user" }
                 if (lastUserIndex >= 0) {
@@ -539,6 +586,9 @@ class MainActivity : FragmentActivity() {
                         val savedMessages = vault.readMessages(story.id)
                         activeStory = story
                         messages = savedMessages
+                        undoMessages = null
+                        undoStoryMemory = null
+                        undoNarrativeMemory = null
                         storyMemory = vault.readStoryMemory(story.id)
                         narrativeMemory = vault.readNarrativeMemory(story.id)
                     },
@@ -593,8 +643,12 @@ private fun StoryChatScreen(
     onStop: () -> Unit,
     onSend: (String) -> Unit,
     onContinue: () -> Unit,
-    onRegenerate: () -> Unit
+    onRegenerate: () -> Unit,
+    canUndo: Boolean,
+    onUndo: () -> Unit,
+    onDeleteMessage: (Int, Boolean) -> Unit
 ) {
+    var deleteTarget by remember(story.id) { mutableStateOf<Pair<Int, ChatMessage>?>(null) }
     var draft by remember(story.id) { mutableStateOf("") }
     val listState = rememberLazyListState()
     LaunchedEffect(messages.size) {
@@ -628,22 +682,40 @@ private fun StoryChatScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(messages, key = { it.id }) { message ->
+                    val messageIndex = messages.indexOfFirst { it.id == message.id }
                     val isUser = message.role == "user"
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
+                        verticalAlignment = Alignment.Top) {
                         Surface(
                             color = if (isUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                             shape = MaterialTheme.shapes.large,
-                            modifier = Modifier.fillMaxWidth(0.88f)
+                            modifier = Modifier.weight(1f).fillMaxWidth(0.88f)
                         ) {
                             Column(Modifier.padding(12.dp)) {
-                                Text(if (isUser) "TÚ" else "NARRADOR · MUNDO Y PERSONAJES", style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    when {
+                                        isUser -> "TÚ"
+                                        message.isIncomplete -> "NARRADOR · RESPUESTA INTERRUMPIDA"
+                                        else -> "NARRADOR · MUNDO Y PERSONAJES"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (message.isIncomplete) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                                 Spacer(Modifier.height(4.dp))
                                 Text(message.text, style = MaterialTheme.typography.bodyMedium)
                             }
                         }
+                        TextButton(
+                            onClick = { deleteTarget = messageIndex to message },
+                            enabled = !busy,
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                        ) { Text("⋮") }
                     }
                 }
             }
+        }
+        if (canUndo) {
+            TextButton(onClick = onUndo, modifier = Modifier.fillMaxWidth()) { Text("↶ Deshacer último borrado") }
         }
         if (messages.any { it.role == "assistant" }) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -694,6 +766,28 @@ private fun StoryChatScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
         ) { Text(if (busy) "Generando…" else "Enviar mensaje") }
         Text(notice, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall)
+    }
+    deleteTarget?.let { (index, message) ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Eliminar mensaje") },
+            text = { Text("¿Qué quieres eliminar? Puedes borrar solo este mensaje o también todo lo que viene después para rehacer la historia desde aquí.") },
+            confirmButton = {
+                Column {
+                    TextButton(onClick = {
+                        onDeleteMessage(index, false)
+                        deleteTarget = null
+                    }) { Text("Solo este mensaje") }
+                    TextButton(onClick = {
+                        onDeleteMessage(index, true)
+                        deleteTarget = null
+                    }) { Text("Este y los posteriores") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("Cancelar") }
+            }
+        )
     }
 }
 
