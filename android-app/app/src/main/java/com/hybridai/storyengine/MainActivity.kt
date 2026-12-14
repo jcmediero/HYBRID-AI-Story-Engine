@@ -68,7 +68,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.15", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.16", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -97,6 +97,10 @@ class MainActivity : FragmentActivity() {
     var activeStory by remember { mutableStateOf<Story?>(null) }
     var storyToDelete by remember { mutableStateOf<Story?>(null) }
     var messages by remember { mutableStateOf(emptyList<ChatMessage>()) }
+    var undoMessages by remember { mutableStateOf<List<ChatMessage>?>(null) }
+    var undoStoryMemory by remember { mutableStateOf<StoryMemory?>(null) }
+    var undoNarrativeMemory by remember { mutableStateOf<NarrativeMemory?>(null) }
+    var suppressAutoOpening by remember { mutableStateOf(false) }
     var storyMemory by remember { mutableStateOf(StoryMemory()) }
     var narrativeMemory by remember { mutableStateOf(NarrativeMemory()) }
     var testPrompt by remember { mutableStateOf("Escribe el comienzo de una historia de fantasía oscura en dos párrafos.") }
@@ -162,6 +166,49 @@ class MainActivity : FragmentActivity() {
         story?.let { vault.writeMessages(it.id, updated) }
     }
 
+    fun deleteMessage(index: Int, includeFollowing: Boolean) {
+        val story = activeStory ?: return
+        if (index !in messages.indices) return
+        suppressAutoOpening = true
+        vault.writeOpeningSuppressed(story.id, true)
+        undoMessages = messages
+        undoStoryMemory = storyMemory
+        undoNarrativeMemory = narrativeMemory
+        val updated = if (includeFollowing) messages.take(index)
+            else messages.filterIndexed { messageIndex, _ -> messageIndex != index }
+        persist(updated, story)
+
+        // A deletion invalidates the Orchestrator's accumulated summary. Reset it
+        // rather than allowing facts from erased turns to leak into future prompts.
+        storyMemory = StoryMemory()
+        vault.writeStoryMemory(story.id, storyMemory)
+
+        // Rebuild lightweight identity memory only from the surviving player turns.
+        var rebuilt = NarrativeMemory()
+        updated.forEachIndexed { messageIndex, message ->
+            if (message.role == "user") {
+                val context = updated.take(messageIndex).takeLast(8).joinToString("\n") { it.text }
+                rebuilt = rebuilt.learnFromPlayerText(message.text, context)
+            }
+        }
+        narrativeMemory = rebuilt
+        vault.writeNarrativeMemory(story.id, rebuilt)
+        notice = if (includeFollowing) "Mensaje y mensajes posteriores eliminados. La memoria narrativa se ha reconstruido."
+            else "Mensaje eliminado. La memoria narrativa se ha reconstruido."
+    }
+
+    fun undoDelete() {
+        val story = activeStory ?: return
+        val previousMessages = undoMessages ?: return
+        persist(previousMessages, story)
+        undoStoryMemory?.let { storyMemory = it; vault.writeStoryMemory(story.id, it) }
+        undoNarrativeMemory?.let { narrativeMemory = it; vault.writeNarrativeMemory(story.id, it) }
+        undoMessages = null
+        undoStoryMemory = null
+        undoNarrativeMemory = null
+        notice = "Último borrado deshecho."
+    }
+
     fun generateReply(
         story: Story,
         sourceMessages: List<ChatMessage>,
@@ -174,6 +221,10 @@ class MainActivity : FragmentActivity() {
             notice = "Espera a que termine la generación actual."
             return
         }
+        // A new turn makes the previous deletion snapshot obsolete; undo must never erase newer writing.
+        undoMessages = null
+        undoStoryMemory = null
+        undoNarrativeMemory = null
         val updated = if (addUserMessage) sourceMessages + ChatMessage(role = "user", text = promptText) else sourceMessages
         // Persist the user's contribution even when no local Narrator has been loaded yet.
         // This keeps chat history usable during initial model setup and across app restarts.
@@ -272,6 +323,21 @@ class MainActivity : FragmentActivity() {
                         "Acéptalas como hechos establecidos aunque contradigan una negativa, impedimento o resultado narrado anteriormente. " +
                         "Puedes describir cómo se ejecutan, su coste, reacciones y consecuencias, pero no negar ni cambiar el resultado ordenado. " +
                         "No conviertas una instrucción entre paréntesis en diálogo pronunciado por el personaje. " +
+                        "LÍMITE ESTRICTO DE AUTORÍA: los mensajes del jugador son aportaciones ya escritas por el usuario. Nunca los repitas, reformules, resumas ni los pongas de nuevo en boca del protagonista. " +
+                        "Nunca escribas diálogo nuevo del protagonista, ni en primera persona ni entre comillas, ni describas que vuelve a decir lo que el jugador acaba de escribir. " +
+                        "Tampoco inventes sus gestos, reacciones, pensamientos, emociones, intenciones o movimientos. La segunda persona solo puede describir percepciones inevitables o consecuencias externas, sin decidir cómo las interpreta o qué hace. " +
+                        "Después de cada intervención del jugador, continúa desde el otro lado de la escena: responde con las palabras y acciones de los personajes secundarios, el entorno y las consecuencias observables. " +
+                        "Si el jugador escribe «—Hola», no reproduzcas «—Hola» ni una variante: deja que el interlocutor responda con contenido propio. Si el jugador describe una acción, acepta esa acción como ya realizada y narra lo que provoca. " +
+                        "PERSONAJES CON VIDA PROPIA: cada personaje secundario debe sentirse como alguien con deseos, opiniones, límites, recuerdos, humor, miedos y prioridades propias, no como una máquina que espera preguntas. " +
+                        "Haz que reaccionen a lo ocurrido y, cuando encaje, que tomen pequeñas iniciativas: interrumpir, bromear, dudar, cambiar de tema, acercarse, apartarse, ocultar algo o actuar por cuenta propia. Nunca fuerces un giro que contradiga la historia ni decidas por el protagonista. " +
+                        "No hagas que todos estén siempre de acuerdo, sean amables, solemnes o serviciales. Permite desacuerdos, ironía, torpeza, afecto, impaciencia, silencios, nervios y cambios de humor cuando correspondan a cada personalidad. " +
+                        "PERSONALIDAD Y VOZ DIFERENCIADAS: conserva para cada personaje su temperamento, objetivos, relación con el protagonista, forma de hablar, vocabulario, ritmo, sentido del humor y manera de mostrar emociones. " +
+                        "No hagas que todos suenen como el Narrador. Un personaje puede ser seco y directo; otro, expansivo, bromista, reservado, culto, impulsivo o cauteloso. Muestra esos rasgos en cómo habla y actúa, sin enumerar etiquetas psicológicas. " +
+                        "Da a cada intervención una intención concreta: tranquilizar, provocar, esquivar una pregunta, presumir, negociar, ocultar preocupación, mostrar cariño o conseguir algo. El subtexto importa; no expliques siempre lo que el personaje siente. " +
+                        "DIÁLOGO NATURAL: responde a lo que se acaba de decir como lo haría una persona en esa situación. Usa contracciones y expresiones coloquiales naturales del español cuando encajen con el personaje y el contexto. Evita respuestas ceremoniosas, frases genéricas, discursos explicativos y frases artificialmente perfectas. " +
+                        "No conviertas cada respuesta en una descripción de gestos seguida de una frase solemne. Alterna diálogo directo, acción, reacción física y ambiente según lo que necesite el momento. A veces una frase breve, una broma o un silencio bastan. " +
+                        "DINÁMICA DE ESCENA: no te limites a contestar literalmente y detenerte. Haz avanzar un poco la situación con reacciones creíbles, detalles concretos e iniciativas de los personajes, sin resolverlo todo ni robar el control al protagonista. " +
+                        "Evita añadir personajes, rasgos, tics o pasados nuevos como hechos canónicos sin apoyo en la historia. Puedes expresar personalidad mediante conductas pequeñas y coherentes, y dejar que evolucione con las experiencias. " +
                         "Mantén coherencia con la premisa y la memoria, no inventes contradicciones y deja espacio para la siguiente intervención. " +
                         "PERFIL DEL PROTAGONISTA: respeta su nombre, descripción y trasfondo como datos canónicos. No inventes rasgos que los contradigan. " +
                         "ESTILO LITERARIO DE NOVELA INTERACTIVA: escribe como un novelista que construye una escena, no como un asistente que responde en un chat. " +
@@ -349,7 +415,7 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = ""
                 val partialParts = splitNarrativeSegments(error.partialText)
                 if (narratorPhase && partialParts.isNotEmpty()) {
-                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it) }, story)
+                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it, isIncomplete = true) }, story)
                     notice = "Generación detenida. Se han guardado ${partialParts.size} mensajes parciales."
                 } else {
                     notice = "Generación detenida."
@@ -359,7 +425,7 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = ""
                 val partialParts = splitNarrativeSegments(error.partialText)
                 if (narratorPhase && partialParts.isNotEmpty()) {
-                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it) }, story)
+                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it, isIncomplete = true) }, story)
                     notice = "Se han guardado ${partialParts.size} mensajes. Se alcanzó el límite total de esta intervención; puedes continuar la escena."
                 } else {
                     notice = "Se alcanzó el límite de generación sin texto visible."
@@ -380,7 +446,8 @@ class MainActivity : FragmentActivity() {
             messages.isEmpty() &&
             currentStory.premise.isNotBlank() &&
             narratorLoaded &&
-            !busy
+            !busy &&
+            !suppressAutoOpening
         ) {
             generateReply(
                 story = currentStory,
@@ -413,6 +480,9 @@ class MainActivity : FragmentActivity() {
                     isContinuation = true
                 )
             },
+            canUndo = undoMessages != null,
+            onUndo = { undoDelete() },
+            onDeleteMessage = { index, includeFollowing -> deleteMessage(index, includeFollowing) },
             onRegenerate = {
                 val lastUserIndex = messages.indexOfLast { it.role == "user" }
                 if (lastUserIndex >= 0) {
@@ -427,7 +497,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.15 · Modelos integrados")
+        Text("Story Engine · Alpha 1.5.0-alpha.16 · Modelos integrados")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
@@ -539,6 +609,10 @@ class MainActivity : FragmentActivity() {
                         val savedMessages = vault.readMessages(story.id)
                         activeStory = story
                         messages = savedMessages
+                        undoMessages = null
+                        undoStoryMemory = null
+                        undoNarrativeMemory = null
+                        suppressAutoOpening = vault.readOpeningSuppressed(story.id)
                         storyMemory = vault.readStoryMemory(story.id)
                         narrativeMemory = vault.readNarrativeMemory(story.id)
                     },
@@ -593,8 +667,12 @@ private fun StoryChatScreen(
     onStop: () -> Unit,
     onSend: (String) -> Unit,
     onContinue: () -> Unit,
-    onRegenerate: () -> Unit
+    onRegenerate: () -> Unit,
+    canUndo: Boolean,
+    onUndo: () -> Unit,
+    onDeleteMessage: (Int, Boolean) -> Unit
 ) {
+    var deleteTarget by remember(story.id) { mutableStateOf<Pair<Int, ChatMessage>?>(null) }
     var draft by remember(story.id) { mutableStateOf("") }
     val listState = rememberLazyListState()
     LaunchedEffect(messages.size) {
@@ -628,22 +706,40 @@ private fun StoryChatScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(messages, key = { it.id }) { message ->
+                    val messageIndex = messages.indexOfFirst { it.id == message.id }
                     val isUser = message.role == "user"
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
+                        verticalAlignment = Alignment.Top) {
                         Surface(
                             color = if (isUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                             shape = MaterialTheme.shapes.large,
-                            modifier = Modifier.fillMaxWidth(0.88f)
+                            modifier = Modifier.weight(1f).fillMaxWidth(0.88f)
                         ) {
                             Column(Modifier.padding(12.dp)) {
-                                Text(if (isUser) "TÚ" else "NARRADOR · MUNDO Y PERSONAJES", style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    when {
+                                        isUser -> "TÚ"
+                                        message.isIncomplete -> "NARRADOR · RESPUESTA INTERRUMPIDA"
+                                        else -> "NARRADOR · MUNDO Y PERSONAJES"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (message.isIncomplete) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                                 Spacer(Modifier.height(4.dp))
                                 Text(message.text, style = MaterialTheme.typography.bodyMedium)
                             }
                         }
+                        TextButton(
+                            onClick = { deleteTarget = messageIndex to message },
+                            enabled = !busy,
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                        ) { Text("⋮") }
                     }
                 }
             }
+        }
+        if (canUndo) {
+            TextButton(onClick = onUndo, modifier = Modifier.fillMaxWidth()) { Text("↶ Deshacer último borrado") }
         }
         if (messages.any { it.role == "assistant" }) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -694,6 +790,28 @@ private fun StoryChatScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
         ) { Text(if (busy) "Generando…" else "Enviar mensaje") }
         Text(notice, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall)
+    }
+    deleteTarget?.let { (index, message) ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Eliminar mensaje") },
+            text = { Text("¿Qué quieres eliminar? Puedes borrar solo este mensaje o también todo lo que viene después para rehacer la historia desde aquí.") },
+            confirmButton = {
+                Column {
+                    TextButton(onClick = {
+                        onDeleteMessage(index, false)
+                        deleteTarget = null
+                    }) { Text("Solo este mensaje") }
+                    TextButton(onClick = {
+                        onDeleteMessage(index, true)
+                        deleteTarget = null
+                    }) { Text("Este y los posteriores") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("Cancelar") }
+            }
+        )
     }
 }
 

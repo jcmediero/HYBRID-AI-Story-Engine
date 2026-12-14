@@ -27,7 +27,8 @@ data class ChatMessage(
     val id: String = UUID.randomUUID().toString(),
     val role: String,
     val text: String,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val isIncomplete: Boolean = false
 )
 
 class VaultStore(context: Context) {
@@ -79,6 +80,13 @@ class VaultStore(context: Context) {
             .apply()
     }
 
+    fun readOpeningSuppressed(storyId: String): Boolean =
+        preferences.getBoolean("opening_suppressed_$storyId", false)
+
+    fun writeOpeningSuppressed(storyId: String, suppressed: Boolean) {
+        preferences.edit().putBoolean("opening_suppressed_$storyId", suppressed).apply()
+    }
+
     fun readMessages(storyId: String): List<ChatMessage> {
         val encoded = preferences.getString("messages_$storyId", null) ?: return emptyList()
         return runCatching {
@@ -89,7 +97,8 @@ class VaultStore(context: Context) {
                     id = item.optString("id").ifBlank { UUID.randomUUID().toString() },
                     role = item.optString("role", "assistant"),
                     text = item.optString("text", ""),
-                    timestamp = item.optLong("timestamp", System.currentTimeMillis())
+                    timestamp = item.optLong("timestamp", System.currentTimeMillis()),
+                    isIncomplete = item.optBoolean("isIncomplete", false)
                 )
             }
         }.getOrElse { emptyList() }
@@ -102,7 +111,8 @@ class VaultStore(context: Context) {
                 .put("id", message.id)
                 .put("role", message.role)
                 .put("text", message.text)
-                .put("timestamp", message.timestamp))
+                .put("timestamp", message.timestamp)
+                .put("isIncomplete", message.isIncomplete))
         }
         preferences.edit().putString("messages_$storyId", encrypt(array.toString())).apply()
     }
