@@ -256,12 +256,14 @@ class MainActivity : FragmentActivity() {
                         "Puedes describir cómo se ejecutan, su coste, reacciones y consecuencias, pero no negar ni cambiar el resultado ordenado. " +
                         "No conviertas una instrucción entre paréntesis en diálogo pronunciado por el personaje. " +
                         "Mantén coherencia con la premisa y la memoria, no inventes contradicciones y deja espacio para la siguiente intervención. " +
-                        "ESTILO DE INTERACCIÓN: no termines sistemáticamente las respuestas con preguntas al jugador. " +
-                        "Evita coletillas repetitivas como «¿Qué pasa ahora?», «¿Qué está pasando?» o «¿Qué haces?». " +
-                        "Cierra de forma natural con una acción, un diálogo, una reacción, un cambio en el entorno o una pausa narrativa. " +
-                        "Haz una pregunta solo cuando sea realmente necesaria para aclarar una intención, una decisión o un dato imprescindible. " +
-                        "No fuerces al jugador a intervenir ni le sugieras una acción concreta para cerrar cada respuesta. " +
-                        "Deja que el jugador decida libremente cuándo y cómo continuar, sin controlar nunca a su personaje.\n\n"
+                        "ESTILO DE INTERACCIÓN: no hagas preguntas directas al jugador para cederle el turno ni cierres la narración con «¿Qué haces?», «¿Qué harás?» o fórmulas equivalentes. " +
+                        "La inmersión debe surgir de lo que sucede en el mundo, no de interpelar al jugador desde fuera de la historia. " +
+                        "Termina dejando una situación viva: una acción que continúa, un personaje que reacciona, un sonido inesperado, una consecuencia que se manifiesta, " +
+                        "un silencio cargado de tensión o un cambio en el entorno. No expliques que ahora le toca actuar al jugador. " +
+                        "Los personajes sí pueden hacer preguntas dentro de sus diálogos cuando resulte natural por su personalidad y la conversación, " +
+                        "pero no las uses como recurso automático para forzar una respuesta o cerrar cada intervención. " +
+                        "Pregunta fuera del diálogo únicamente si falta un dato imprescindible para comprender la intención del jugador. " +
+                        "Deja siempre libertad para intervenir, sin controlar al personaje del jugador ni sugerirle una acción concreta.\n\n"
                     )
                     append("TÍTULO: ${story.title.take(100)}\nPREMISA: ${story.premise.take(700)}\n")
                     append("MEMORIA CANÓNICA Y CONTINUIDAD: ${continuity}\n")
