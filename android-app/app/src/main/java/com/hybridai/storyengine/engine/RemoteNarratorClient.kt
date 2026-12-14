@@ -23,6 +23,13 @@ data class RemoteGenerationMetrics(
     val totalMs: Long
 )
 
+data class RemoteProviderOption(
+    val id: String,
+    val name: String,
+    val narratorModels: List<String>,
+    val orchestratorModels: List<String>
+)
+
 class RemoteNarratorClient(
     private val gatewayBaseUrl: String,
     private val appAccessToken: String,
@@ -34,6 +41,60 @@ class RemoteNarratorClient(
     @Volatile
     var lastMetrics: RemoteGenerationMetrics? = null
         private set
+
+    /** Fetches the gateway's public provider/model allowlist without exposing provider API keys. */
+    suspend fun fetchProviders(): List<RemoteProviderOption> = withContext(Dispatchers.IO) {
+        require(appAccessToken.length >= 32) { "El token de acceso remoto no está configurado correctamente." }
+        val base = gatewayBaseUrl.trim().trimEnd('/')
+        val parsed = URL(base)
+        require(parsed.protocol.equals("https", ignoreCase = true) && parsed.host.isNotBlank() && parsed.userInfo == null) {
+            "El gateway remoto debe utilizar una dirección HTTPS válida."
+        }
+
+        val connection = (URL("$base/api/providers").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            instanceFollowRedirects = false
+            connectTimeout = connectTimeoutMs
+            readTimeout = connectTimeoutMs
+            setRequestProperty("Authorization", "Bearer $appAccessToken")
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Cache-Control", "no-cache")
+        }
+
+        try {
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                throw IllegalStateException(
+                    when (status) {
+                        401, 403 -> "El gateway remoto ha rechazado la autenticación."
+                        429 -> "Se ha alcanzado el límite de consultas al gateway."
+                        in 500..599 -> "El catálogo remoto no está disponible (HTTP $status)."
+                        else -> "No se ha podido consultar el catálogo remoto (HTTP $status)."
+                    }
+                )
+            }
+
+            val response = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val providersJson = JSONObject(response).optJSONArray("providers") ?: return@withContext emptyList()
+            buildList {
+                for (index in 0 until providersJson.length()) {
+                    val item = providersJson.optJSONObject(index) ?: continue
+                    val narrator = item.optJSONArray("narrator_models") ?: org.json.JSONArray()
+                    val orchestrator = item.optJSONArray("orchestrator_models") ?: org.json.JSONArray()
+                    add(
+                        RemoteProviderOption(
+                            id = item.optString("id"),
+                            name = item.optString("name", item.optString("id")),
+                            narratorModels = List(narrator.length()) { narrator.optString(it) }.filter { it.isNotBlank() },
+                            orchestratorModels = List(orchestrator.length()) { orchestrator.optString(it) }.filter { it.isNotBlank() }
+                        )
+                    )
+                }
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
 
     suspend fun generate(
         system: String,
