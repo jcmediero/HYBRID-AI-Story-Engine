@@ -68,7 +68,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.15", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.16", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -100,6 +100,7 @@ class MainActivity : FragmentActivity() {
     var undoMessages by remember { mutableStateOf<List<ChatMessage>?>(null) }
     var undoStoryMemory by remember { mutableStateOf<StoryMemory?>(null) }
     var undoNarrativeMemory by remember { mutableStateOf<NarrativeMemory?>(null) }
+    var suppressAutoOpening by remember { mutableStateOf(false) }
     var storyMemory by remember { mutableStateOf(StoryMemory()) }
     var narrativeMemory by remember { mutableStateOf(NarrativeMemory()) }
     var testPrompt by remember { mutableStateOf("Escribe el comienzo de una historia de fantasía oscura en dos párrafos.") }
@@ -168,6 +169,7 @@ class MainActivity : FragmentActivity() {
     fun deleteMessage(index: Int, includeFollowing: Boolean) {
         val story = activeStory ?: return
         if (index !in messages.indices) return
+        suppressAutoOpening = true
         undoMessages = messages
         undoStoryMemory = storyMemory
         undoNarrativeMemory = narrativeMemory
@@ -424,7 +426,8 @@ class MainActivity : FragmentActivity() {
             messages.isEmpty() &&
             currentStory.premise.isNotBlank() &&
             narratorLoaded &&
-            !busy
+            !busy &&
+            !suppressAutoOpening
         ) {
             generateReply(
                 story = currentStory,
@@ -589,6 +592,7 @@ class MainActivity : FragmentActivity() {
                         undoMessages = null
                         undoStoryMemory = null
                         undoNarrativeMemory = null
+                        suppressAutoOpening = false
                         storyMemory = vault.readStoryMemory(story.id)
                         narrativeMemory = vault.readNarrativeMemory(story.id)
                     },
