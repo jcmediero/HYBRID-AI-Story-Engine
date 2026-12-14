@@ -93,7 +93,7 @@ data class NarrativeMemory(
             Regex("""(?iu)\b${relation}\b""").containsMatchIn(contextText)
         }.distinct()
         val contextualName = Regex(
-            """(?iu)\b(?:se llama|llamada|llamado|es)\s+([\p{Lu}][\p{L}'-]{1,30})"""
+            """(?i:\b(?:se llama|llamada|llamado|es)\s+)([\p{Lu}][\p{L}'-]{1,30})"""
         ).find(text)?.groupValues?.getOrNull(1)
         if (contextualRelations.size == 1 && !contextualName.isNullOrBlank() &&
             updated.none { it.name.equals(contextualName, ignoreCase = true) && it.confidence == "confirmed" }) {
