@@ -14,6 +14,8 @@ interface LocalModelEngine {
 
 class GenerationCancelledException(val partialText: String) : Exception("Generación detenida.")
 
+class GenerationLimitException(val partialText: String) : Exception("La respuesta alcanzó el límite de generación.")
+
 enum class EngineRole { ORCHESTRATOR, NARRATOR }
 
 data class ModelConfig(
@@ -78,6 +80,9 @@ class NativeLlamaEngine(
             lastMetrics = bridge.nativeLastMetrics()
             if (result.startsWith("HYBRID_CANCELLED:")) {
                 throw GenerationCancelledException(result.removePrefix("HYBRID_CANCELLED:"))
+            }
+            if (result.startsWith("HYBRID_LIMIT_REACHED:")) {
+                throw GenerationLimitException(result.removePrefix("HYBRID_LIMIT_REACHED:"))
             }
             check(!result.startsWith("HYBRID_NATIVE_ERROR:")) {
                 result.removePrefix("HYBRID_NATIVE_ERROR:").trim()
