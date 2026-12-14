@@ -60,7 +60,7 @@ jobs:
              [ -n "$ANDROID_SIGNING_STORE_PASSWORD" ] &&
              [ -n "$ANDROID_SIGNING_KEY_ALIAS" ] &&
              [ -n "$ANDROID_SIGNING_KEY_PASSWORD" ]; then
-            echo "$ANDROID_SIGNING_KEYSTORE_BASE64" | base64 --decode > app/upload-keystore.jks
+            echo "$ANDROID_SIGNING_KEYSTORE_BASE64" | base64 --decode > upload-keystore.jks
             echo "ANDROID_SIGNING_STORE_FILE=upload-keystore.jks" >> "$GITHUB_ENV"
             echo "ANDROID_SIGNING_STORE_PASSWORD=$ANDROID_SIGNING_STORE_PASSWORD" >> "$GITHUB_ENV"
             echo "ANDROID_SIGNING_KEY_ALIAS=$ANDROID_SIGNING_KEY_ALIAS" >> "$GITHUB_ENV"
