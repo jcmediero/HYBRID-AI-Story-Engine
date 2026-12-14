@@ -29,6 +29,7 @@ import com.hybridai.storyengine.data.StoryMemory
 import com.hybridai.storyengine.engine.EngineRole
 import com.hybridai.storyengine.engine.NativeLlamaEngine
 import com.hybridai.storyengine.engine.GenerationCancelledException
+import com.hybridai.storyengine.engine.GenerationLimitException
 
 class MainActivity : FragmentActivity() {
     private var unlocked by mutableStateOf(false)
@@ -66,7 +67,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.9", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.10", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -296,6 +297,16 @@ class MainActivity : FragmentActivity() {
                 } else {
                     notice = "Generación detenida."
                 }
+            } catch (error: GenerationLimitException) {
+                streamingText = ""
+                streamingStatus = ""
+                val partial = error.partialText.trim()
+                if (narratorPhase && partial.isNotBlank()) {
+                    persist(updated + ChatMessage(role = "assistant", text = partial), story)
+                    notice = "La respuesta alcanzó el límite de tokens. Se ha guardado el texto; pulsa «Continuar» para seguir desde aquí."
+                } else {
+                    notice = "Se alcanzó el límite de generación sin texto visible."
+                }
             } catch (error: Exception) {
                 streamingText = ""
                 streamingStatus = ""
@@ -353,7 +364,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.9 · Modelos integrados")
+        Text("Story Engine · Alpha 1.5.0-alpha.10 · Modelos integrados")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
