@@ -54,9 +54,9 @@ data class NarrativeMemory(
         if (text.isBlank()) return this
         val updated = characters.toMutableList()
         val patterns = listOf(
-            Regex("""(?iu)\bmi\s+(hermana|hermano|madre|padre|hija|hijo|prima|primo|abuela|abuelo|esposa|esposo|pareja|amiga|amigo)\s+(?:se llama|llamada|llamado|es)\s+([\p{Lu}][\p{L}'-]{1,30})"""),
-            Regex("""(?iu)\b([\p{Lu}][\p{L}'-]{1,30})\s+es\s+mi\s+(hermana|hermano|madre|padre|hija|hijo|prima|primo|abuela|abuelo|esposa|esposo|pareja|amiga|amigo)\b"""),
-            Regex("""(?iu)\bmi\s+(hermana|hermano|madre|padre|hija|hijo|prima|primo|abuela|abuelo|esposa|esposo|pareja|amiga|amigo),?\s+([\p{Lu}][\p{L}'-]{1,30})\b""")
+            Regex("""(?i:\bmi\s+)(hermana|hermano|madre|padre|hija|hijo|prima|primo|abuela|abuelo|esposa|esposo|pareja|amiga|amigo)(?i:\s+(?:se llama|llamada|llamado|es)\s+)([\p{Lu}][\p{L}'-]{1,30})"""),
+            Regex("""([\p{Lu}][\p{L}'-]{1,30})(?i:\s+es\s+mi\s+)(hermana|hermano|madre|padre|hija|hijo|prima|primo|abuela|abuelo|esposa|esposo|pareja|amiga|amigo)\b"""),
+            Regex("""(?i:\bmi\s+)(hermana|hermano|madre|padre|hija|hijo|prima|primo|abuela|abuelo|esposa|esposo|pareja|amiga|amigo)(?i:,?\s+)([\p{Lu}][\p{L}'-]{1,30})\b""")
         )
         patterns.forEachIndexed { index, regex ->
             regex.findAll(text).forEach { match ->
