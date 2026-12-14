@@ -172,7 +172,7 @@ class MainActivity : FragmentActivity() {
             notice = if (orchestratorLoaded) "El Orquestador está revisando la continuidad…" else "El Narrador está preparando la escena…"
             var narratorPhase = false
             try {
-                val recent = updated.takeLast(10).joinToString("\n") { "${it.role.uppercase()}: ${it.text}" }.takeLast(4500)
+                val recent = updated.takeLast(10).joinToString("\n") { "${it.role.uppercase()}: ${it.text}" }.takeLast(2400)
                 val memoryBeforeTurn = storyMemory
                 val continuity = if (orchestratorLoaded) {
                     runCatching {
@@ -184,7 +184,7 @@ class MainActivity : FragmentActivity() {
                             """{"summary":"resumen acumulativo breve","characters":["personaje: rasgos y estado actual"],"relationships":["relación confirmada"],"facts":["hecho canónico"],"locations":["lugar conocido"],"open_threads":["trama o pregunta pendiente"]}""" +
                             "\nMantén los datos anteriores que sigan vigentes, corrige solo contradicciones explícitas y elimina duplicados. " +
                             "Cada elemento debe ser breve y concreto. Limita cada lista a 20 elementos.\n" +
-                            "PREMISA: ${story.premise}\nMEMORIA PREVIA:\n${memoryBeforeTurn.toPromptText()}\nHISTORIAL RECIENTE:\n${recent}"
+                            "PREMISA: ${story.premise.take(700)}\nMEMORIA PREVIA:\n${memoryBeforeTurn.toPromptText()}\nHISTORIAL RECIENTE:\n${recent}"
                         val rawMemory = withContext(Dispatchers.Default) { engine.generate(memoryPrompt, EngineRole.ORCHESTRATOR) }
                         val updatedMemory = StoryMemory.fromJson(rawMemory)
                         if (updatedMemory != null) {
@@ -217,13 +217,13 @@ class MainActivity : FragmentActivity() {
                     "Eres el Narrador de una historia interactiva. Escribe una continuación inmersiva, " +
                     "natural y coherente. No controles las decisiones ni los diálogos del usuario. " +
                     "Mantén la personalidad de los personajes y termina dejando espacio para que el usuario actúe.\n\n" +
-                    "TÍTULO: ${story.title}\nPREMISA: ${story.premise}\n" +
+                    "TÍTULO: ${story.title.take(100)}\nPREMISA: ${story.premise.take(700)}\n" +
                     "MEMORIA CANÓNICA Y CONTINUIDAD: ${continuity}\n\n" +
                     "CONVERSACIÓN RECIENTE:\n${recent}\n\nRESPUESTA DEL NARRADOR:"
                 val answer = withContext(Dispatchers.Default) { engine.generate(narratorPrompt, EngineRole.NARRATOR) }.trim()
                 check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
                 persist(updated + ChatMessage(role = "assistant", text = answer))
-                notice = "Respuesta guardada en la historia."
+                notice = "Respuesta guardada en la historia." + engine.lastMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
             } catch (error: GenerationCancelledException) {
                 val partial = error.partialText.trim()
                 if (narratorPhase && partial.isNotBlank()) {
