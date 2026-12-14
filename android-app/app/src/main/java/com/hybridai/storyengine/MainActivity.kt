@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -278,50 +279,9 @@ class MainActivity : FragmentActivity() {
                 val memoryBeforeTurn = storyMemory
                 val playerInstructions = extractParentheticalInstructions(promptText)
                 val narratorInstructions = playerInstructions.filterNot(::isPersonalityOnlyDirection)
-                val continuity = if (shouldRunOrchestrator) {
-                    runCatching {
-                        val memoryPrompt =
-                            "Eres el Orquestador y archivista de continuidad de una novela interactiva. " +
-                            "Actualiza la memoria canónica usando SOLO información explícita de la premisa, memoria previa e historial. " +
-                            "No escribas escenas ni diálogos. No inventes detalles ni conviertas hipótesis en hechos. " +
-                            "Las instrucciones explícitas del jugador entre paréntesis tienen prioridad absoluta: " +
-                            "consérvalas como hechos canónicos y nunca las contradigas ni las rebajes a hipótesis. " +
-                            "Distingue hechos confirmados, información desconocida y tramas pendientes. " +
-                            "Registra cambios importantes de personajes, relaciones, conocimientos, lugares y acontecimientos. " +
-                            "Responde ÚNICAMENTE con un objeto JSON válido, sin Markdown ni texto adicional, con esta estructura exacta: " +
-                            """{"summary":"resumen acumulativo breve","characters":["personaje: rasgos y estado actual"],"relationships":["relación confirmada"],"facts":["hecho canónico"],"locations":["lugar conocido"],"open_threads":["trama o pregunta pendiente"]}""" +
-                            "\nMantén los datos anteriores que sigan vigentes, corrige solo contradicciones explícitas y elimina duplicados. " +
-                            "Cada elemento debe ser breve y concreto. Limita cada lista a 20 elementos.\n" +
-                            "PREMISA: ${story.premise.take(700)}\nMEMORIA PREVIA:\n${memoryBeforeTurn.toPromptText()}\n" +
-                            "INSTRUCCIONES PRIORITARIAS DEL JUGADOR ENTRE PARÉNTESIS:\n" +
-                            (playerInstructions.joinToString("\n").ifBlank { "Ninguna en este turno." }) +
-                            "\nHISTORIAL RECIENTE:\n${recent}"
-                        val rawMemory = withContext(Dispatchers.Default) { engine.generate(memoryPrompt, EngineRole.ORCHESTRATOR) }
-                        val updatedMemory = StoryMemory.fromJson(rawMemory)
-                        if (updatedMemory != null) {
-                            // If a model omits a category, retain the previously confirmed records.
-                            val savedMemory = updatedMemory.copy(
-                                summary = updatedMemory.summary.ifBlank { memoryBeforeTurn.summary },
-                                characters = updatedMemory.characters.ifEmpty { memoryBeforeTurn.characters },
-                                relationships = updatedMemory.relationships.ifEmpty { memoryBeforeTurn.relationships },
-                                facts = updatedMemory.facts.ifEmpty { memoryBeforeTurn.facts },
-                                locations = updatedMemory.locations.ifEmpty { memoryBeforeTurn.locations },
-                                openThreads = updatedMemory.openThreads.ifEmpty { memoryBeforeTurn.openThreads },
-                                updatedAt = System.currentTimeMillis()
-                            )
-                            vault.writeStoryMemory(story.id, savedMemory)
-                            storyMemory = savedMemory
-                            savedMemory.toPromptText()
-                        } else {
-                            memoryBeforeTurn.toPromptText()
-                        }
-                    }.getOrElse {
-                        if (it is GenerationCancelledException) throw it
-                        memoryBeforeTurn.toPromptText()
-                    }
-                } else {
-                    memoryBeforeTurn.toPromptText()
-                }
+                // The Narrator gets first access to the device. Canonical memory
+                // maintenance is deferred until after its answer is visible.
+                val continuity = memoryBeforeTurn.toPromptText()
                 narratorPhase = true
                 notice = "El Narrador está escribiendo la respuesta…"
                 streamingText = ""
@@ -371,12 +331,80 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = ""
                 check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
                 val answerParts = splitNarrativeSegments(answer)
+                val narratorMetrics = engine.lastMetrics
                 persist(updated + answerParts.map { ChatMessage(role = "assistant", text = it) }, story)
-                notice = if (answerParts.size > 1) {
+                val responseNotice = if (answerParts.size > 1) {
                     "Escena dividida automáticamente en ${answerParts.size} mensajes."
                 } else {
                     "Respuesta guardada en la historia."
-                } + engine.lastMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                }
+
+                var memoryUpdateNotice = ""
+                if (shouldRunOrchestrator) {
+                    notice = "Respuesta guardada. Actualizando continuidad…"
+                    streamingStatus = "El Orquestador está archivando los cambios importantes…"
+                    try {
+                        val memoryHistory = (updated + answerParts.map {
+                            ChatMessage(role = "assistant", text = it)
+                        }).takeLast(10).joinToString("\n") { message ->
+                            val excerpt = if (message.role == "user") {
+                                removePersonalityOnlyParentheticalInstructions(message.text)
+                            } else {
+                                message.text
+                            }
+                            "${message.role.uppercase()}: ${excerpt}"
+                        }.takeLast(2400)
+                        val memoryPrompt =
+                            "Eres el Orquestador y archivista de continuidad de una novela interactiva. " +
+                            "Actualiza la memoria canónica usando SOLO información explícita de la premisa, memoria previa e historial. " +
+                            "No escribas escenas ni diálogos. No inventes detalles ni conviertas hipótesis en hechos. " +
+                            "Las instrucciones explícitas del jugador entre paréntesis tienen prioridad absoluta: " +
+                            "consérvalas como hechos canónicos y nunca las contradigas ni las rebajes a hipótesis. " +
+                            "Distingue hechos confirmados, información desconocida y tramas pendientes. " +
+                            "Registra cambios importantes de personajes, relaciones, conocimientos, lugares y acontecimientos. " +
+                            "Responde ÚNICAMENTE con un objeto JSON válido, sin Markdown ni texto adicional, con esta estructura exacta: " +
+                            """{"summary":"resumen acumulativo breve","characters":["personaje: rasgos y estado actual"],"relationships":["relación confirmada"],"facts":["hecho canónico"],"locations":["lugar conocido"],"open_threads":["trama o pregunta pendiente"]}""" +
+                            "\nMantén los datos anteriores que sigan vigentes, corrige solo contradicciones explícitas y elimina duplicados. " +
+                            "Cada elemento debe ser breve y concreto. Limita cada lista a 20 elementos.\n" +
+                            "PREMISA: ${story.premise.take(700)}\nMEMORIA PREVIA:\n${memoryBeforeTurn.toPromptText()}\n" +
+                            "INSTRUCCIONES PRIORITARIAS DEL JUGADOR ENTRE PARÉNTESIS:\n" +
+                            (playerInstructions.joinToString("\n").ifBlank { "Ninguna en este turno." }) +
+                            "\nHISTORIAL RECIENTE:\n${memoryHistory}"
+                        val rawMemory = withContext(Dispatchers.Default) {
+                            engine.generate(memoryPrompt, EngineRole.ORCHESTRATOR)
+                        }
+                        val updatedMemory = StoryMemory.fromJson(rawMemory)
+                        if (updatedMemory != null) {
+                            val savedMemory = updatedMemory.copy(
+                                summary = updatedMemory.summary.ifBlank { memoryBeforeTurn.summary },
+                                characters = updatedMemory.characters.ifEmpty { memoryBeforeTurn.characters },
+                                relationships = updatedMemory.relationships.ifEmpty { memoryBeforeTurn.relationships },
+                                facts = updatedMemory.facts.ifEmpty { memoryBeforeTurn.facts },
+                                locations = updatedMemory.locations.ifEmpty { memoryBeforeTurn.locations },
+                                openThreads = updatedMemory.openThreads.ifEmpty { memoryBeforeTurn.openThreads },
+                                updatedAt = System.currentTimeMillis()
+                            )
+                            vault.writeStoryMemory(story.id, savedMemory)
+                            storyMemory = savedMemory
+                            memoryUpdateNotice = " · continuidad actualizada"
+                        } else {
+                            memoryUpdateNotice = " · continuidad pendiente de revisar"
+                        }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: GenerationCancelledException) {
+                        memoryUpdateNotice = " · actualización de continuidad detenida"
+                    } catch (error: ThermalProtectionException) {
+                        memoryUpdateNotice = " · memoria pendiente por protección térmica"
+                    } catch (error: Exception) {
+                        memoryUpdateNotice = " · memoria pendiente de actualizar"
+                    } finally {
+                        streamingStatus = ""
+                    }
+                }
+                notice = responseNotice +
+                    narratorMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() +
+                    memoryUpdateNotice
             } catch (error: ThermalProtectionException) {
                 streamingText = ""
                 streamingStatus = ""
