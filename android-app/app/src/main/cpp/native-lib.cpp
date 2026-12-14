@@ -401,6 +401,24 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
 #endif
 }
 
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeModelInfo(
+    JNIEnv * env, jobject, jlong handle) {
+#ifndef HYBRID_WITH_LLAMA_CPP
+    (void)handle;
+    return to_java(env, "Motor nativo no disponible.");
+#else
+    std::lock_guard<std::mutex> lock(g_mutex);
+    auto found = g_sessions.find(handle);
+    if (found == g_sessions.end() || !found->second->context) {
+        return to_java(env, "Modelo no encontrado o contexto no inicializado.");
+    }
+    const ModelSession & session = *found->second;
+    return to_java(env, "Contexto activo: " + std::to_string(session.context_tokens) +
+        " tokens · lote máximo: " + std::to_string(llama_n_batch(session.context)) + " tokens");
+#endif
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_hybridai_storyengine_engine_NativeBridge_nativeSetThreads(
     JNIEnv *, jobject, jlong handle, jint generation_threads, jint batch_threads) {
