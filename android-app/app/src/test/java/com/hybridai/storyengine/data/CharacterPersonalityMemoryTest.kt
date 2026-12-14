@@ -112,4 +112,30 @@ class CharacterPersonalityMemoryTest {
 
         assertTrue(result.directives.isEmpty())
     }
+
+    @Test
+    fun supportsNaturalLanguagePersonalityDirections() {
+        val result = CharacterPersonalityMemory().applyParentheticalText(
+            "(Desde ahora, Hermans habla de forma más cotidiana y es menos solemne.)",
+            identities
+        )
+
+        assertEquals(1, result.directives.size)
+        assertEquals("Hermans", result.directives.single().target)
+    }
+
+    @Test
+    fun removesACharacterChangeWhenExplicitlyRequested() {
+        val initial = CharacterPersonalityMemory().applyParentheticalText(
+            "(Haz que Hermans sea más sarcástico.)",
+            identities
+        )
+
+        val result = initial.applyParentheticalText(
+            "(Elimina el cambio de Hermans.)",
+            identities
+        )
+
+        assertTrue(result.directives.isEmpty())
+    }
 }
