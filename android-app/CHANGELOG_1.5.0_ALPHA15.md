@@ -16,4 +16,5 @@
 ## Compatibility and performance
 - Preserve existing story data and encrypted message storage.
 - No changes to native inference, KV cache, CPU thread configuration, or model files.
-- Generation limit and continuation behavior remain unchanged in this first alpha.15 pass and require separate device validation.
+- Keep the generation token limit unchanged to protect device thermals; the Continue action now resumes the same scene without inserting a fake player chat message.
+- Continuation behavior still requires focused device validation, especially after a response reaches the token limit.
