@@ -14,6 +14,8 @@ class NativeBridge {
         gpuLayers: Int
     ): Long
 
+    external fun nativeModelInfo(handle: Long): String
+
     external fun nativeGenerate(handle: Long, prompt: String, maxTokens: Int, temperature: Float, callback: NativeGenerationCallback?): String
     external fun nativeSetThreads(handle: Long, generationThreads: Int, batchThreads: Int)
     external fun nativeLastMetrics(): String
