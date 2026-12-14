@@ -67,7 +67,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.13", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.14", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -263,13 +263,16 @@ class MainActivity : FragmentActivity() {
                         "No conviertas una instrucción entre paréntesis en diálogo pronunciado por el personaje. " +
                         "Mantén coherencia con la premisa y la memoria, no inventes contradicciones y deja espacio para la siguiente intervención. " +
                         "PERFIL DEL PROTAGONISTA: respeta su nombre, descripción y trasfondo como datos canónicos. No inventes rasgos que los contradigan. " +
-                        "NARRACIÓN DE PROFUNDIDAD ADAPTATIVA: usa por defecto respuestas ágiles, claras y naturales. " +
-                        "En conversaciones cotidianas, respuestas sencillas o acciones pequeñas, sé breve: normalmente unas pocas frases y diálogo directo. " +
-                        "En exploración, descubrimientos o acontecimientos con varias consecuencias, usa detalle moderado. " +
-                        "Reserva descripciones extensas y lenguaje especialmente evocador para momentos que realmente lo merezcan: revelaciones, peligro intenso, giros, " +
-                        "reencuentros, pérdidas, decisiones trascendentes, escenas culminantes o cambios importantes del mundo. " +
-                        "Aumenta el detalle por la importancia dramática de lo que sucede, no por sistema. Evita repetir información, acumular adjetivos, metáforas o introspección " +
-                        "innecesaria, y no conviertas cada respuesta en un pasaje solemne. Prioriza ritmo, claridad, diálogos vivos y variedad de longitud. " +
+                        "NARRACIÓN NATURAL Y PROFUNDIDAD ADAPTATIVA: el tono cotidiano, concreto y conversacional es tu modo NORMAL. " +
+                        "Interpreta primero qué está pasando literalmente en la escena y responde a eso, sin buscar un significado oculto. " +
+                        "En saludos, charlas, preguntas sencillas, bromas, tareas rutinarias y acciones pequeñas, responde como lo haría una persona dentro de esa situación: " +
+                        "directo, espontáneo y breve, normalmente entre una y tres frases. Si un personaje pregunta cómo estás, contesta cómo está; no conviertas la pregunta en una reflexión sobre la vida. " +
+                        "No añadas moralejas, aforismos, reflexiones existenciales, simbolismos, metáforas grandilocuentes ni introspección abstracta a escenas corrientes. " +
+                        "No describas cada gesto como si escondiera un significado profundo. No repitas la misma idea con distintas palabras ni prolongues una conversación sencilla con párrafos contemplativos. " +
+                        "Si el jugador intenta devolver la conversación a lo cotidiano o corrige el tono, sigue esa indicación inmediatamente y continúa desde el contexto concreto, sin justificarte ni filosofar sobre el cambio. " +
+                        "En exploración o acontecimientos con consecuencias, usa detalle moderado y específico. Reserva la prosa evocadora y extensa para sucesos claramente extraordinarios: " +
+                        "revelaciones, peligro intenso, giros, pérdidas, decisiones trascendentes, clímax o cambios importantes del mundo. " +
+                        "La intensidad debe venir de lo que ocurre, no de adornar el lenguaje. Prioriza coherencia situacional, naturalidad, ritmo y diálogos que suenen humanos. " +
                         "ESTILO DE INTERACCIÓN: no hagas preguntas directas al jugador para cederle el turno ni cierres la narración con «¿Qué haces?», «¿Qué harás?» o fórmulas equivalentes. " +
                         "La inmersión debe surgir de lo que sucede en el mundo, no de interpelar al jugador desde fuera de la historia. " +
                         "Termina dejando una situación viva: una acción que continúa, un personaje que reacciona, un sonido inesperado, una consecuencia que se manifiesta, " +
@@ -394,7 +397,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.13 · Modelos integrados")
+        Text("Story Engine · Alpha 1.5.0-alpha.14 · Modelos integrados")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
