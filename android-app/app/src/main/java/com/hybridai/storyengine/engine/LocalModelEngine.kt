@@ -65,6 +65,7 @@ class NativeLlamaEngine(
         mutex.withLock {
             val handle = handles[role] ?: error("No hay un modelo cargado para el rol $role.")
             val temperature = if (role == EngineRole.ORCHESTRATOR) 0.2f else 0.85f
+            bridge.nativeResetCancellation()
             val result = bridge.nativeGenerate(handle, prompt, config.maxTokens.coerceIn(1, 4096), temperature)
             if (result.startsWith("HYBRID_CANCELLED:")) {
                 throw GenerationCancelledException(result.removePrefix("HYBRID_CANCELLED:"))
