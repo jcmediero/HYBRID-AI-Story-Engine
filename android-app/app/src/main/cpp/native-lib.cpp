@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -14,6 +15,7 @@
 
 namespace {
 std::mutex g_mutex;
+std::atomic<bool> g_cancel_requested{false};
 std::string g_last_error = "llama.cpp no está incluido. Añade el código upstream revisado en app/src/main/cpp/llama.cpp.";
 #ifdef HYBRID_WITH_LLAMA_CPP
 struct ModelSession {
@@ -93,6 +95,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
     return to_java(env, "HYBRID_NATIVE_ERROR: llama.cpp no está integrado; no se puede generar texto.");
 #else
     std::lock_guard<std::mutex> lock(g_mutex);
+    g_cancel_requested.store(false);
     try {
         auto found = g_sessions.find(handle);
         if (found == g_sessions.end()) throw std::runtime_error("Handle de modelo no válido.");
@@ -164,7 +167,9 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         if (decode_status != 0) { llama_batch_free(batch); throw std::runtime_error("Error al procesar el prompt en llama_decode."); }
         std::string output;
         std::vector<char> piece(8192);
-        for (int i = 0; i < limit; ++i) {
+        bool cancelled = g_cancel_requested.load();
+        for (int i = 0; i < limit && !cancelled; ++i) {
+            if (g_cancel_requested.load()) { cancelled = true; break; }
             const llama_token token = llama_sampler_sample(s.sampler, s.context, -1);
             if (llama_vocab_is_eog(s.vocab, token)) break;
             const int n_piece = llama_token_to_piece(s.vocab, token, piece.data(), static_cast<int32_t>(piece.size()), 0, true);
@@ -179,6 +184,11 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             }
         }
         llama_batch_free(batch);
+        cancelled = cancelled || g_cancel_requested.load();
+        if (cancelled) {
+            g_last_error.clear();
+            return to_java(env, std::string("HYBRID_CANCELLED:") + output);
+        }
         if (output.empty()) throw std::runtime_error("El modelo terminó sin generar texto. Revisa la plantilla GGUF y el formato de conversación.");
         g_last_error.clear();
         return to_java(env, output);
@@ -186,6 +196,11 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         g_last_error = e.what(); return to_java(env, std::string("HYBRID_NATIVE_ERROR:") + e.what());
     }
 #endif
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeCancelGeneration(JNIEnv *, jobject) {
+    g_cancel_requested.store(true);
 }
 
 extern "C" JNIEXPORT void JNICALL
