@@ -151,12 +151,18 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    fun persist(updated: List<ChatMessage>) {
+    fun persist(updated: List<ChatMessage>, story: Story? = activeStory) {
         messages = updated
-        activeStory?.let { story -> vault.writeMessages(story.id, updated) }
+        story?.let { vault.writeMessages(it.id, updated) }
     }
 
-    fun generateReply(story: Story, sourceMessages: List<ChatMessage>, promptText: String, addUserMessage: Boolean) {
+    fun generateReply(
+        story: Story,
+        sourceMessages: List<ChatMessage>,
+        promptText: String,
+        addUserMessage: Boolean,
+        isOpening: Boolean = false
+    ) {
         if (busy) {
             notice = "Espera a que termine la generación actual."
             return
@@ -164,21 +170,21 @@ class MainActivity : FragmentActivity() {
         val updated = if (addUserMessage) sourceMessages + ChatMessage(role = "user", text = promptText) else sourceMessages
         // Persist the user's contribution even when no local Narrator has been loaded yet.
         // This keeps chat history usable during initial model setup and across app restarts.
-        persist(updated)
+        persist(updated, story)
         if (!narratorLoaded) {
             notice = "Mensaje guardado. Carga el Narrador integrado para recibir respuestas. El Orquestador puede cargarse después."
             return
         }
         scope.launch {
             busy = true
-            notice = if (orchestratorLoaded) "El Orquestador está revisando la continuidad…" else "El Narrador está preparando la escena…"
+            notice = if (orchestratorLoaded && !isOpening) "El Orquestador está revisando la continuidad…" else "El Narrador está preparando la escena…"
             streamingText = ""
             streamingStatus = "Iniciando motor nativo…"
             var narratorPhase = false
             try {
                 val recent = updated.takeLast(10).joinToString("\n") { "${it.role.uppercase()}: ${it.text}" }.takeLast(2400)
                 val memoryBeforeTurn = storyMemory
-                val continuity = if (orchestratorLoaded) {
+                val continuity = if (orchestratorLoaded && !isOpening) {
                     runCatching {
                         val memoryPrompt =
                             "Eres el Orquestador y archivista de continuidad de una novela interactiva. " +
@@ -219,13 +225,24 @@ class MainActivity : FragmentActivity() {
                 notice = "El Narrador está escribiendo la respuesta…"
                 streamingText = ""
                 streamingStatus = "Iniciando generación del Narrador…"
-                val narratorPrompt =
+                val narratorPrompt = if (isOpening) {
+                    "Eres el Narrador de una historia interactiva. Escribe la escena de apertura a partir de la premisa. " +
+                    "No resumas ni repitas la premisa: conviértela en una situación concreta, inmersiva y fácil de imaginar. " +
+                    "Extensión orientativa: 80-140 palabras. Presenta el entorno inmediato, algo que esté ocurriendo " +
+                    "y un detalle o acontecimiento que invite al jugador a intervenir. " +
+                    "No decidas quién es el personaje del jugador, ni sus pensamientos, emociones, palabras o acciones. " +
+                    "No resuelvas la trama ni impongas un camino. Termina dejando libertad para que el jugador actúe. " +
+                    "Respeta estrictamente el género y los datos de la premisa; no inventes contradicciones.\n\n" +
+                    "TÍTULO: ${story.title.take(100)}\nPREMISA: ${story.premise.take(700)}\n\n" +
+                    "INTRODUCCIÓN INICIAL DEL NARRADOR:"
+                } else {
                     "Eres el Narrador de una historia interactiva. Escribe una continuación inmersiva, " +
                     "natural y coherente. No controles las decisiones ni los diálogos del usuario. " +
                     "Mantén la personalidad de los personajes y termina dejando espacio para que el usuario actúe.\n\n" +
                     "TÍTULO: ${story.title.take(100)}\nPREMISA: ${story.premise.take(700)}\n" +
                     "MEMORIA CANÓNICA Y CONTINUIDAD: ${continuity}\n\n" +
                     "CONVERSACIÓN RECIENTE:\n${recent}\n\nRESPUESTA DEL NARRADOR:"
+                }
                 val answer = withContext(Dispatchers.Default) {
                     engine.generate(narratorPrompt, EngineRole.NARRATOR) { stage, snapshot ->
                         scope.launch(Dispatchers.Main) {
@@ -260,6 +277,22 @@ class MainActivity : FragmentActivity() {
     }
 
     val currentStory = activeStory
+    LaunchedEffect(currentStory?.id, narratorLoaded, messages.size) {
+        if (currentStory != null &&
+            messages.isEmpty() &&
+            currentStory.premise.isNotBlank() &&
+            narratorLoaded &&
+            !busy
+        ) {
+            generateReply(
+                story = currentStory,
+                sourceMessages = emptyList(),
+                promptText = "",
+                addUserMessage = false,
+                isOpening = true
+            )
+        }
+    }
     if (currentStory != null) {
         StoryChatScreen(
             story = currentStory,
@@ -372,8 +405,9 @@ class MainActivity : FragmentActivity() {
             ) {
                 Card(
                     onClick = {
+                        val savedMessages = vault.readMessages(story.id)
                         activeStory = story
-                        messages = vault.readMessages(story.id)
+                        messages = savedMessages
                         storyMemory = vault.readStoryMemory(story.id)
                     },
                     modifier = Modifier.weight(1f)
