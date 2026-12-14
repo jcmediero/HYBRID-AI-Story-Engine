@@ -22,7 +22,7 @@ data class ModelConfig(
     val contextSize: Int = 2048,
     val threadCount: Int = Runtime.getRuntime().availableProcessors().coerceIn(2, 4),
     val gpuLayers: Int = 0,
-    val maxTokens: Int = 192
+    val maxTokens: Int = 576
 )
 
 /**
