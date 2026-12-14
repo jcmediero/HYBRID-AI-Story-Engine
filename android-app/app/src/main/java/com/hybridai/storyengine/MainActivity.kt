@@ -167,7 +167,8 @@ class MainActivity : FragmentActivity() {
         sourceMessages: List<ChatMessage>,
         promptText: String,
         addUserMessage: Boolean,
-        isOpening: Boolean = false
+        isOpening: Boolean = false,
+        isContinuation: Boolean = false
     ) {
         if (busy) {
             notice = "Espera a que termine la generación actual."
@@ -191,7 +192,7 @@ class MainActivity : FragmentActivity() {
         }
         scope.launch {
             busy = true
-            val shouldRunOrchestrator = orchestratorLoaded && !isOpening &&
+            val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation &&
                 shouldUpdateContinuity(promptText, storyMemory)
             notice = if (shouldRunOrchestrator) "El Orquestador está revisando un cambio importante…" else "El Narrador está preparando la escena…"
             streamingText = ""
@@ -315,7 +316,14 @@ class MainActivity : FragmentActivity() {
                             "No resuelvas la trama ni impongas un camino.\n\nINTRODUCCIÓN INICIAL:"
                         )
                     } else {
-                        append("CONVERSACIÓN RECIENTE:\n${recent}\n\nRESPUESTA DEL NARRADOR:")
+                        append("CONVERSACIÓN RECIENTE:\n${recent}\n\n")
+                        if (isContinuation) {
+                            append("CONTINUACIÓN DE LA MISMA ESCENA: retoma exactamente desde la última frase o acción visible. ")
+                            append("No repitas, resumas ni reinicies lo ya narrado. Completa la escena con continuidad literaria y conserva todos los hechos establecidos. ")
+                            append("No trates esta instrucción técnica como diálogo del protagonista.\n\nRESPUESTA DEL NARRADOR:")
+                        } else {
+                            append("RESPUESTA DEL NARRADOR:")
+                        }
                     }
                 }
                 val answer = withContext(Dispatchers.Default) {
@@ -397,7 +405,13 @@ class MainActivity : FragmentActivity() {
                 generateReply(currentStory, messages, text, true)
             },
             onContinue = {
-                generateReply(currentStory, messages, "Continúa la escena desde el último punto, sin repetir lo ocurrido.", true)
+                generateReply(
+                    story = currentStory,
+                    sourceMessages = messages,
+                    promptText = "",
+                    addUserMessage = false,
+                    isContinuation = true
+                )
             },
             onRegenerate = {
                 val lastUserIndex = messages.indexOfLast { it.role == "user" }
