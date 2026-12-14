@@ -156,7 +156,7 @@ class MainActivity : FragmentActivity() {
             val result = withContext(Dispatchers.Default) { engine.loadModel(role, fileName) }
             result.onSuccess {
                 if (role == EngineRole.ORCHESTRATOR) orchestratorLoaded = true else narratorLoaded = true
-                notice = "Modelo cargado correctamente en memoria."
+                notice = "Modelo cargado correctamente en memoria. ${engine.lastModelInfo}"
             }.onFailure { error ->
                 if (role == EngineRole.ORCHESTRATOR) orchestratorLoaded = false else narratorLoaded = false
                 notice = error.message ?: "No se pudo cargar el modelo."
