@@ -59,6 +59,13 @@ class VaultStore(context: Context) {
         preferences.edit().putString("stories", encrypt(array.toString())).apply()
     }
 
+    fun deleteStory(storyId: String) {
+        preferences.edit()
+            .remove("messages_$storyId")
+            .remove("story_memory_$storyId")
+            .apply()
+    }
+
     fun readMessages(storyId: String): List<ChatMessage> {
         val encoded = preferences.getString("messages_$storyId", null) ?: return emptyList()
         return runCatching {
