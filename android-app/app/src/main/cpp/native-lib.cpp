@@ -249,18 +249,34 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         size_t reuse_tokens = common_prefix > 0 ? common_prefix - 1 : 0;
         llama_memory_t memory = llama_get_memory(s.context);
         const llama_pos cached_max = llama_memory_seq_pos_max(memory, 0);
-        if (!s.cache_valid || cached_max < 0 ||
-            cached_max < static_cast<llama_pos>(s.cached_prompt_tokens.size() - (s.cached_prompt_tokens.empty() ? 0 : 1))) {
+        std::string cache_diagnostic;
+        if (!s.cache_valid) {
+            cache_diagnostic = "sin prompt previo en caché";
             reuse_tokens = 0;
+        } else if (cached_max < 0) {
+            cache_diagnostic = "KV vacía";
+            reuse_tokens = 0;
+        } else if (cached_max < static_cast<llama_pos>(
+                       s.cached_prompt_tokens.size() - (s.cached_prompt_tokens.empty() ? 0 : 1))) {
+            cache_diagnostic = "KV incompleta";
+            reuse_tokens = 0;
+        } else if (reuse_tokens == 0) {
+            cache_diagnostic = "prefijo común insuficiente (" +
+                std::to_string(common_prefix) + " tokens)";
+        } else {
+            cache_diagnostic = "prefijo común " + std::to_string(common_prefix) +
+                ", KV hasta posición " + std::to_string(cached_max);
         }
         if (reuse_tokens > 0) {
             if (!llama_memory_seq_rm(memory, 0, static_cast<llama_pos>(reuse_tokens), -1)) {
+                cache_diagnostic = "falló el recorte KV; caché descartada";
                 reuse_tokens = 0;
                 llama_memory_clear(memory, true);
             }
         } else {
             llama_memory_clear(memory, true);
         }
+        cache_diagnostic += " · reutilizados " + std::to_string(reuse_tokens);
         const size_t new_token_count = tokens.size() - reuse_tokens;
         const size_t configured_batch = static_cast<size_t>(llama_n_batch(s.context));
         if (configured_batch == 0)
@@ -367,7 +383,8 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             " · hilos gen/batch " + std::to_string(s.generation_threads) + "/" + std::to_string(s.batch_threads) +
             " · bloques " + std::to_string(chunk_count_total) +
             " · bloque min/media/max " + std::to_string(chunk_min_ms) + "/" +
-            std::to_string(chunk_avg_ms) + "/" + std::to_string(chunk_max_ms) + " ms";
+            std::to_string(chunk_avg_ms) + "/" + std::to_string(chunk_max_ms) + " ms" +
+            " · diagnóstico KV: " + cache_diagnostic;
         s.cached_prompt_tokens = tokens;
         s.cache_valid = true;
         report("Prompt procesado en " + std::to_string(prefill_ms) + " ms (" +
