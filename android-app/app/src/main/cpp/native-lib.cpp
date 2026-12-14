@@ -222,7 +222,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         const int limit = std::min(
             std::clamp(static_cast<int>(max_tokens), 1, 4096),
             static_cast<int>(std::min<size_t>(available_context_tokens, 4096)));
-        constexpr int segment_token_limit = 192;
+        constexpr int segment_token_limit = 384;
         const std::string segment_marker = "\x1eHYBRID_SEGMENT\x1e";
         if (s.sampler) {
             llama_sampler_free(s.sampler);
