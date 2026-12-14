@@ -198,7 +198,15 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         report("Prompt tokenizado: " + std::to_string(tokens.size()) + " tokens en " +
                std::to_string(tokenization_ms) + " ms. Preparando el motor…", "");
         if (tokens.empty()) throw std::runtime_error("No se pudo tokenizar el prompt.");
-        const int limit = std::clamp(static_cast<int>(max_tokens), 1, 4096);
+        const size_t available_context_tokens = s.context_tokens > tokens.size() + 1
+            ? static_cast<size_t>(s.context_tokens) - tokens.size() - 1 : 0;
+        if (available_context_tokens == 0)
+            throw std::runtime_error("No queda espacio en la ventana de contexto para generar una respuesta.");
+        const int limit = std::min(
+            std::clamp(static_cast<int>(max_tokens), 1, 4096),
+            static_cast<int>(std::min<size_t>(available_context_tokens, 4096)));
+        constexpr int segment_token_limit = 192;
+        const std::string segment_marker = "\x1eHYBRID_SEGMENT\x1e";
         if (s.sampler) {
             llama_sampler_free(s.sampler);
             s.sampler = nullptr;
@@ -211,9 +219,6 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         llama_sampler_chain_add(s.sampler, llama_sampler_init_top_p(0.90f, 1));
         llama_sampler_chain_add(s.sampler, llama_sampler_init_temp(safe_temperature));
         llama_sampler_chain_add(s.sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
-        if (tokens.size() + static_cast<size_t>(limit) > s.context_tokens)
-            throw std::runtime_error("El prompt y la salida superan la ventana de contexto configurada.");
-
         // Reuse only an exact token prefix. Keep one token less than the common
         // prefix so llama_decode recomputes logits at the new prompt boundary.
         size_t common_prefix = 0;
@@ -306,11 +311,20 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             const int n_piece = llama_token_to_piece(s.vocab, token, piece.data(), static_cast<int32_t>(piece.size()), 0, true);
             if (n_piece < 0) throw std::runtime_error("No se pudo convertir un token a texto.");
             output.append(piece.data(), static_cast<size_t>(n_piece));
+            if (generated_tokens % segment_token_limit == 0 && generated_tokens < limit) {
+                output.append(segment_marker);
+            }
             if (generated_tokens == 1 || generated_tokens % 4 == 0) {
                 const auto progress_now = std::chrono::steady_clock::now();
                 const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(progress_now - generation_started).count();
                 const double tps = elapsed_ms > 0 ? static_cast<double>(generated_tokens) * 1000.0 / static_cast<double>(elapsed_ms) : 0.0;
-                report("Generando: " + std::to_string(generated_tokens) + " tokens · " + std::to_string(tps) + " tokens/s", output);
+                const size_t marker_pos = output.rfind(segment_marker);
+                const std::string live_chunk = marker_pos == std::string::npos
+                    ? output : output.substr(marker_pos + segment_marker.size());
+                const int segment_number = (generated_tokens - 1) / segment_token_limit + 1;
+                report("Generando parte " + std::to_string(segment_number) + " · " +
+                       std::to_string(generated_tokens) + " tokens · " + std::to_string(tps) + " tokens/s",
+                       live_chunk);
             }
             batch.token[0] = token; batch.pos[0] = static_cast<llama_pos>(tokens.size() + i);
             batch.n_seq_id[0] = 1; batch.seq_id[0][0] = 0; batch.logits[0] = true; batch.n_tokens = 1;
@@ -336,9 +350,12 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         const std::string finish_reason = reached_limit ? "LIMITE" : "EOS";
         g_last_metrics = make_metrics(tokens.size(), reuse_tokens, generated_tokens, tokenization_ms,
                                       prefill_ms, first_token_ms, generation_ms, finish_reason);
+        const size_t final_marker_pos = output.rfind(segment_marker);
+        const std::string final_chunk = final_marker_pos == std::string::npos
+            ? output : output.substr(final_marker_pos + segment_marker.size());
         report(reached_limit
             ? "Límite de salida alcanzado: " + std::to_string(generated_tokens) + " tokens."
-            : "Generación finalizada por EOS: " + std::to_string(generated_tokens) + " tokens.", output);
+            : "Generación finalizada por EOS: " + std::to_string(generated_tokens) + " tokens.", final_chunk);
         llama_batch_free(batch);
         cancelled = cancelled || g_cancel_requested.load();
         if (cancelled) {
