@@ -51,3 +51,14 @@ internal fun shouldUpdateContinuity(userText: String, memory: StoryMemory): Bool
 
     return mentionsKnownCharacter && relationshipOrStateChange
 }
+
+
+/**
+ * Splits a single native generation into separate chat bubbles.
+ * The separator is a non-printing control marker inserted by the native token loop,
+ * never fed back into the model context.
+ */
+internal fun splitNarrativeSegments(text: String): List<String> =
+    text.split("\u001eHYBRID_SEGMENT\u001e")
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
