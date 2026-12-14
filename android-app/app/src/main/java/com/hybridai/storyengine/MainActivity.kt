@@ -299,7 +299,7 @@ class MainActivity : FragmentActivity() {
                     append("DESCRIPCIÓN DEL PROTAGONISTA: ${story.characterDescription.ifBlank { "No especificada" }.take(700)}\n")
                     append("TRASFONDO DEL PROTAGONISTA: ${story.characterBackground.ifBlank { "No especificado" }.take(700)}\n")
                     append("MEMORIA CANÓNICA Y CONTINUIDAD: ${continuity}\n")
-                    append("MEMORIA LOCAL DE IDENTIDADES: ${identityContinuity}\\n")
+                    append("MEMORIA LOCAL DE IDENTIDADES: ${identityContinuity}\n")
                     append("INSTRUCCIONES PRIORITARIAS DEL JUGADOR ENTRE PARÉNTESIS:\n")
                     append(playerInstructions.joinToString("\n").ifBlank { "Ninguna en este turno." })
                     append("\n\n")
