@@ -64,7 +64,7 @@ internal fun shouldUpdateContinuity(userText: String, memory: StoryMemory): Bool
 }
 
 /** True only when the parenthetical text adjusts tone or personality, not story facts. */
-private fun isPersonalityOnlyDirection(instruction: String): Boolean {
+internal fun isPersonalityOnlyDirection(instruction: String): Boolean {
     val personalityTerms = Regex(
         """(?iu)personalidad|carácter|caracter|temperamento|bromist|sarcástic|sarcastic|desconfi|reservad|protector|cariños|solemn|cotidian|extrovert|introvert|frí[oa]|distante|afectuos|impacient|sentido del humor|forma de hablar|manera de hablar|confianz|tímid|impulsiv|paciente|amable|seri[oa]|voz|expresiv|direct[oa]|irónic|ironic|optimist|pesimist|educad|groser|hablador|callad|dulce|arisc|despreocupad|ansios|valiente|miedos[oa]|orgullos|humild|más\s+|menos\s+"""
     )
@@ -75,6 +75,17 @@ private fun isPersonalityOnlyDirection(instruction: String): Boolean {
     )
     return !continuityChanges.containsMatchIn(instruction)
 }
+
+/**
+ * Removes personality-only meta directions from the recent dialogue excerpt.
+ * The same directions remain available in the dedicated personality memory,
+ * avoiding repeated prompt tokens and preventing meta text from sounding like dialogue.
+ */
+internal fun removePersonalityOnlyParentheticalInstructions(text: String): String =
+    Regex("""\\([^()]*\\)""").replace(text) { match ->
+        val instruction = match.value.substring(1, match.value.length - 1).trim()
+        if (isPersonalityOnlyDirection(instruction)) "" else match.value
+    }
 
 /**
  * Splits a single native generation into separate chat bubbles.
