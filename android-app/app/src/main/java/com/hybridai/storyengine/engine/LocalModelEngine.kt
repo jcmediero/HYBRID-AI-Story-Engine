@@ -11,7 +11,7 @@ import java.io.File
 
 interface LocalModelEngine {
     val isReady: Boolean
-    suspend fun generate(prompt: String, role: EngineRole): String
+    suspend fun generate(prompt: String, role: EngineRole, onProgress: ((String, String) -> Unit)? = null): String
 }
 
 class GenerationCancelledException(val partialText: String) : Exception("Generación detenida.")
@@ -65,7 +65,7 @@ class NativeLlamaEngine(
         } }
     }
 
-    override suspend fun generate(prompt: String, role: EngineRole): String = withContext(Dispatchers.IO) {
+    override suspend fun generate(prompt: String, role: EngineRole, onProgress: ((String, String) -> Unit)?): String = withContext(Dispatchers.IO) {
         require(prompt.isNotBlank()) { "El prompt está vacío." }
         mutex.withLock {
             val handle = handles[role] ?: error("No hay un modelo cargado para el rol $role.")
@@ -73,7 +73,12 @@ class NativeLlamaEngine(
             val (generationThreads, batchThreads) = recommendedThreadCounts()
             bridge.nativeSetThreads(handle, generationThreads, batchThreads)
             bridge.nativeResetCancellation()
-            val result = bridge.nativeGenerate(handle, prompt, config.maxTokens.coerceIn(1, 4096), temperature)
+            val callback = onProgress?.let { listener ->
+                object : NativeGenerationCallback {
+                    override fun onProgress(stage: String, text: String) = listener(stage, text)
+                }
+            }
+            val result = bridge.nativeGenerate(handle, prompt, config.maxTokens.coerceIn(1, 4096), temperature, callback)
             lastMetrics = bridge.nativeLastMetrics()
             if (result.startsWith("HYBRID_CANCELLED:")) {
                 throw GenerationCancelledException(result.removePrefix("HYBRID_CANCELLED:"))
