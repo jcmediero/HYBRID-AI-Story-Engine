@@ -54,7 +54,7 @@ data class NarrativeMemory(
         if (text.isBlank()) return this
         val updated = characters.toMutableList()
         val patterns = listOf(
-            """(?iu)\b(?:se llama|llamada|llamado|es)\s+([\p{Lu}][\p{L}'-]{1,30})"""
+            Regex("""(?iu)\bmi\s+(hermana|hermano|madre|padre|hija|hijo|prima|primo|abuela|abuelo|esposa|esposo|pareja|amiga|amigo)\s+(?:se llama|llamada|llamado|es)\s+([\p{Lu}][\p{L}'-]{1,30})"""),
             Regex("""(?iu)\b([\p{Lu}][\p{L}'-]{1,30})\s+es\s+mi\s+(hermana|hermano|madre|padre|hija|hijo|prima|primo|abuela|abuelo|esposa|esposo|pareja|amiga|amigo)\b"""),
             Regex("""(?iu)\bmi\s+(hermana|hermano|madre|padre|hija|hijo|prima|primo|abuela|abuelo|esposa|esposo|pareja|amiga|amigo),?\s+([\p{Lu}][\p{L}'-]{1,30})\b""")
         )
