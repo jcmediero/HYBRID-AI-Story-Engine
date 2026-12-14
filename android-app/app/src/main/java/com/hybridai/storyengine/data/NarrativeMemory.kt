@@ -50,7 +50,7 @@ data class NarrativeMemory(
     }
 
     /** Adds only clear first-person family/social identity statements from player text. */
-    fun learnFromPlayerText(text: String): NarrativeMemory {
+    fun learnFromPlayerText(text: String, contextText: String = ""): NarrativeMemory {
         if (text.isBlank()) return this
         val updated = characters.toMutableList()
         val patterns = listOf(
@@ -83,6 +83,31 @@ data class NarrativeMemory(
                     ))
                 }
             }
+        }
+        // If the player supplies a name indirectly ("se llama Elena"), link it only
+        // when recent context contains exactly one plausible relationship category.
+        val contextualRelations = listOf(
+            "hermana", "hermano", "madre", "padre", "hija", "hijo", "prima", "primo",
+            "abuela", "abuelo", "esposa", "esposo", "pareja", "amiga", "amigo"
+        ).filter { relation ->
+            Regex("""(?iu)\\b${relation}\\b""").containsMatchIn(contextText)
+        }.distinct()
+        val contextualName = Regex(
+            """(?iu)\\b(?:se llama|llamada|llamado|es)\\s+([\\p{Lu}][\\p{L}'-]{1,30})"""
+        ).find(text)?.groupValues?.getOrNull(1)
+        if (contextualRelations.size == 1 && !contextualName.isNullOrBlank()) {
+            val relation = contextualRelations.single()
+            val name = contextualName.trim()
+            val existingIndex = updated.indexOfFirst { it.name.equals(name, ignoreCase = true) }
+            val old = updated.getOrNull(existingIndex)
+            val identity = CharacterIdentity(
+                name = name,
+                aliases = (old?.aliases.orEmpty() + listOf("mi $relation", relation)).distinct().take(8),
+                relationshipToProtagonist = relation,
+                confidence = "probable",
+                evidence = "Identidad deducida por contexto: ${text.take(100)}"
+            )
+            if (existingIndex >= 0) updated[existingIndex] = identity else updated.add(identity)
         }
         return copy(characters = updated.takeLast(24))
     }
