@@ -34,6 +34,8 @@ struct ModelSession {
     uint32_t context_tokens = 0;
     int generation_threads = 1;
     int batch_threads = 1;
+    long long warmup_ms = -1;
+    bool warmup_completed = false;
     // Prompt tokens from the last completed turn. The KV cache may also contain
     // generated tokens; those are discarded from the first changed position.
     std::vector<llama_token> cached_prompt_tokens;
@@ -126,6 +128,53 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
     } catch (const std::exception & e) {
         g_last_error = e.what(); return 0;
     }
+#endif
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeWarmup(
+    JNIEnv * env, jobject, jlong handle) {
+#ifndef HYBRID_WITH_LLAMA_CPP
+    (void)handle;
+    return to_java(env, "precalentamiento no disponible: motor nativo ausente");
+#else
+    std::lock_guard<std::mutex> lock(g_mutex);
+    auto found = g_sessions.find(handle);
+    if (found == g_sessions.end() || !found->second->context || !found->second->vocab) {
+        return to_java(env, "precalentamiento omitido: modelo no disponible");
+    }
+    ModelSession & session = *found->second;
+    const llama_token bos = llama_vocab_bos(session.vocab);
+    if (bos < 0) {
+        return to_java(env, "precalentamiento omitido: el vocabulario no declara BOS");
+    }
+    llama_batch batch = llama_batch_init(1, 0, 1);
+    if (!batch.token) {
+        return to_java(env, "precalentamiento omitido: no se pudo reservar el lote");
+    }
+    batch.n_tokens = 1;
+    batch.token[0] = bos;
+    batch.pos[0] = 0;
+    batch.n_seq_id[0] = 1;
+    batch.seq_id[0][0] = 0;
+    batch.logits[0] = true;
+    const auto started = std::chrono::steady_clock::now();
+    const int status = llama_decode(session.context, batch);
+    const auto finished = std::chrono::steady_clock::now();
+    session.warmup_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        finished - started).count();
+    session.warmup_completed = status == 0;
+    llama_batch_free(batch);
+    // Warm-up must never become part of the user's conversation or KV prefix.
+    llama_memory_clear(llama_get_memory(session.context), true);
+    session.cached_prompt_tokens.clear();
+    session.cache_valid = false;
+    if (status != 0) {
+        return to_java(env, "precalentamiento no completado (código " +
+            std::to_string(status) + ", " + std::to_string(session.warmup_ms) + " ms)");
+    }
+    return to_java(env, "precalentamiento completado: " +
+        std::to_string(session.warmup_ms) + " ms");
 #endif
 }
 
