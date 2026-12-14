@@ -27,6 +27,7 @@ import com.hybridai.storyengine.data.Story
 import com.hybridai.storyengine.data.VaultStore
 import com.hybridai.storyengine.data.StoryMemory
 import com.hybridai.storyengine.data.NarrativeMemory
+import com.hybridai.storyengine.data.CharacterPersonalityMemory
 import com.hybridai.storyengine.engine.EngineRole
 import com.hybridai.storyengine.engine.NativeLlamaEngine
 import com.hybridai.storyengine.engine.GenerationCancelledException
@@ -103,6 +104,8 @@ class MainActivity : FragmentActivity() {
     var suppressAutoOpening by remember { mutableStateOf(false) }
     var storyMemory by remember { mutableStateOf(StoryMemory()) }
     var narrativeMemory by remember { mutableStateOf(NarrativeMemory()) }
+    var personalityMemory by remember { mutableStateOf(CharacterPersonalityMemory()) }
+    var undoPersonalityMemory by remember { mutableStateOf<CharacterPersonalityMemory?>(null) }
     var testPrompt by remember { mutableStateOf("Escribe el comienzo de una historia de fantasía oscura en dos párrafos.") }
     var generatedText by remember { mutableStateOf("") }
     var streamingText by remember { mutableStateOf("") }
@@ -174,6 +177,7 @@ class MainActivity : FragmentActivity() {
         undoMessages = messages
         undoStoryMemory = storyMemory
         undoNarrativeMemory = narrativeMemory
+        undoPersonalityMemory = personalityMemory
         val updated = if (includeFollowing) messages.take(index)
             else messages.filterIndexed { messageIndex, _ -> messageIndex != index }
         persist(updated, story)
@@ -193,6 +197,12 @@ class MainActivity : FragmentActivity() {
         }
         narrativeMemory = rebuilt
         vault.writeNarrativeMemory(story.id, rebuilt)
+        var rebuiltPersonality = CharacterPersonalityMemory()
+        updated.filter { it.role == "user" }.forEach { playerMessage ->
+            rebuiltPersonality = rebuiltPersonality.applyParentheticalText(playerMessage.text, rebuilt)
+        }
+        personalityMemory = rebuiltPersonality
+        vault.writePersonalityMemory(story.id, rebuiltPersonality)
         notice = if (includeFollowing) "Mensaje y mensajes posteriores eliminados. La memoria narrativa se ha reconstruido."
             else "Mensaje eliminado. La memoria narrativa se ha reconstruido."
     }
@@ -203,9 +213,11 @@ class MainActivity : FragmentActivity() {
         persist(previousMessages, story)
         undoStoryMemory?.let { storyMemory = it; vault.writeStoryMemory(story.id, it) }
         undoNarrativeMemory?.let { narrativeMemory = it; vault.writeNarrativeMemory(story.id, it) }
+        undoPersonalityMemory?.let { personalityMemory = it; vault.writePersonalityMemory(story.id, it) }
         undoMessages = null
         undoStoryMemory = null
         undoNarrativeMemory = null
+        undoPersonalityMemory = null
         notice = "Último borrado deshecho."
     }
 
@@ -235,8 +247,11 @@ class MainActivity : FragmentActivity() {
                 sourceMessages.takeLast(8).joinToString("\n") { it.text }
             )
             vault.writeNarrativeMemory(story.id, narrativeMemory)
+            personalityMemory = personalityMemory.applyParentheticalText(promptText, narrativeMemory)
+            vault.writePersonalityMemory(story.id, personalityMemory)
         }
         val identityContinuity = narrativeMemory.toPromptText()
+        val personalityContinuity = personalityMemory.toPromptText()
         if (!narratorLoaded) {
             notice = "Mensaje guardado. Carga el Narrador integrado para recibir respuestas. El Orquestador puede cargarse después."
             return
@@ -370,6 +385,7 @@ class MainActivity : FragmentActivity() {
                     append("TRASFONDO DEL PROTAGONISTA: ${story.characterBackground.ifBlank { "No especificado" }.take(700)}\n")
                     append("MEMORIA CANÓNICA Y CONTINUIDAD: ${continuity}\n")
                     append("MEMORIA LOCAL DE IDENTIDADES: ${identityContinuity}\n")
+                    append("DIRECCIÓN MANUAL DE PERSONALIDAD: ${personalityContinuity}\n")
                     append("INSTRUCCIONES PRIORITARIAS DEL JUGADOR ENTRE PARÉNTESIS:\n")
                     append(playerInstructions.joinToString("\n").ifBlank { "Ninguna en este turno." })
                     append("\n\n")
@@ -615,6 +631,8 @@ class MainActivity : FragmentActivity() {
                         suppressAutoOpening = vault.readOpeningSuppressed(story.id)
                         storyMemory = vault.readStoryMemory(story.id)
                         narrativeMemory = vault.readNarrativeMemory(story.id)
+                        personalityMemory = vault.readPersonalityMemory(story.id)
+                        undoPersonalityMemory = null
                     },
                     modifier = Modifier.weight(1f)
                 ) {
