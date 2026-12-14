@@ -92,7 +92,15 @@ class NativeLlamaEngine(
             )
             check(handle != 0L) { bridge.nativeLastError().ifBlank { "No se pudo cargar el modelo nativo." } }
             bridge.nativeSetThreads(handle, profile.generationThreads, profile.batchThreads)
-            lastModelInfo = bridge.nativeModelInfo(handle).ifBlank { "Contexto activo no disponible" }
+            val modelInfo = bridge.nativeModelInfo(handle).ifBlank { "Contexto activo no disponible" }
+            // Warm the Narrator's CPU kernels and mapped model weights before the
+            // first user turn. The one-token pass is cleared from KV immediately.
+            val warmupInfo = if (role == EngineRole.NARRATOR) {
+                bridge.nativeWarmup(handle)
+            } else {
+                ""
+            }
+            lastModelInfo = listOf(modelInfo, warmupInfo).filter { it.isNotBlank() }.joinToString(" · ")
             handles[role] = handle
         } }
     }
