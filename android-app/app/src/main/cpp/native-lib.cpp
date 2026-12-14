@@ -7,6 +7,11 @@
 #include <stdexcept>
 #include <unordered_map>
 #include <vector>
+#include <chrono>
+#include <android/log.h>
+
+#define HYBRID_LOGI(...) __android_log_print(ANDROID_LOG_INFO, "HybridInference", __VA_ARGS__)
+#define HYBRID_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "HybridInference", __VA_ARGS__)
 
 #ifdef HYBRID_WITH_LLAMA_CPP
 #include "llama.h"
@@ -56,6 +61,8 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
     return 0;
 #else
     std::lock_guard<std::mutex> lock(g_mutex);
+    const auto load_started = std::chrono::steady_clock::now();
+    HYBRID_LOGI("MODEL_LOAD_START context=%d threads=%d gpu_layers=%d", context_size, thread_count, gpu_layers);
     try {
         const std::string path = from_java(env, model_path);
         if (path.empty()) throw std::runtime_error("Ruta de modelo vacía.");
@@ -78,9 +85,10 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
         const jlong handle = g_next_handle++;
         g_sessions.emplace(handle, std::move(session));
         g_last_error.clear();
+        HYBRID_LOGI("MODEL_LOAD_OK handle=%lld elapsed_ms=%lld", static_cast<long long>(handle), static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - load_started).count()));
         return handle;
     } catch (const std::exception & e) {
-        g_last_error = e.what(); return 0;
+        g_last_error = e.what(); HYBRID_LOGE("MODEL_LOAD_ERROR %s", e.what()); return 0;
     }
 #endif
 }
@@ -93,6 +101,8 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
     return to_java(env, "HYBRID_NATIVE_ERROR: llama.cpp no está integrado; no se puede generar texto.");
 #else
     std::lock_guard<std::mutex> lock(g_mutex);
+    const auto generation_started = std::chrono::steady_clock::now();
+    HYBRID_LOGI("GENERATION_START handle=%lld max_tokens=%d", static_cast<long long>(handle), max_tokens);
     try {
         auto found = g_sessions.find(handle);
         if (found == g_sessions.end()) throw std::runtime_error("Handle de modelo no válido.");
@@ -135,6 +145,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         if (n_prompt < 0) throw std::runtime_error("El prompt supera el límite de tokenización.");
         tokens.resize(static_cast<size_t>(n_prompt));
         if (tokens.empty()) throw std::runtime_error("No se pudo tokenizar el prompt.");
+        HYBRID_LOGI("PROMPT_TOKENIZED handle=%lld tokens=%zu context=%u", static_cast<long long>(handle), tokens.size(), s.context_tokens);
         const int limit = std::clamp(static_cast<int>(max_tokens), 1, 4096);
         if (s.sampler) {
             llama_sampler_free(s.sampler);
@@ -160,8 +171,10 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             batch.n_seq_id[i] = 1; batch.seq_id[i][0] = 0; batch.logits[i] = (i == tokens.size() - 1);
         }
         batch.n_tokens = static_cast<int32_t>(tokens.size());
+        HYBRID_LOGI("PROMPT_DECODE_START handle=%lld", static_cast<long long>(handle));
         int decode_status = llama_decode(s.context, batch);
         if (decode_status != 0) { llama_batch_free(batch); throw std::runtime_error("Error al procesar el prompt en llama_decode."); }
+        HYBRID_LOGI("PROMPT_DECODE_OK handle=%lld elapsed_ms=%lld", static_cast<long long>(handle), static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - generation_started).count()));
         std::string output;
         std::vector<char> piece(8192);
         for (int i = 0; i < limit; ++i) {
@@ -170,6 +183,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             const int n_piece = llama_token_to_piece(s.vocab, token, piece.data(), static_cast<int32_t>(piece.size()), 0, true);
             if (n_piece < 0) throw std::runtime_error("No se pudo convertir un token a texto.");
             output.append(piece.data(), static_cast<size_t>(n_piece));
+            if ((i + 1) % 16 == 0) HYBRID_LOGI("GENERATION_PROGRESS handle=%lld tokens=%d elapsed_ms=%lld", static_cast<long long>(handle), i + 1, static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - generation_started).count()));
             batch.token[0] = token; batch.pos[0] = static_cast<llama_pos>(tokens.size() + i);
             batch.n_seq_id[0] = 1; batch.seq_id[0][0] = 0; batch.logits[0] = true; batch.n_tokens = 1;
             decode_status = llama_decode(s.context, batch);
@@ -181,9 +195,10 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         llama_batch_free(batch);
         if (output.empty()) throw std::runtime_error("El modelo terminó sin generar texto. Revisa la plantilla GGUF y el formato de conversación.");
         g_last_error.clear();
+        HYBRID_LOGI("GENERATION_OK handle=%lld output_bytes=%zu elapsed_ms=%lld", static_cast<long long>(handle), output.size(), static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - generation_started).count()));
         return to_java(env, output);
     } catch (const std::exception & e) {
-        g_last_error = e.what(); return to_java(env, std::string("HYBRID_NATIVE_ERROR:") + e.what());
+        g_last_error = e.what(); HYBRID_LOGE("GENERATION_ERROR handle=%lld message=%s", static_cast<long long>(handle), e.what()); return to_java(env, std::string("HYBRID_NATIVE_ERROR:") + e.what());
     }
 #endif
 }
