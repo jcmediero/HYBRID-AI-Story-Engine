@@ -1,0 +1,113 @@
+package com.hybridai.storyengine.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Lightweight, local identity memory. It records only relationships explicitly
+ * stated by the player; ambiguous pronouns and descriptions are left unresolved.
+ */
+data class CharacterIdentity(
+    val name: String,
+    val aliases: List<String> = emptyList(),
+    val relationshipToProtagonist: String = "",
+    val confidence: String = "confirmed",
+    val evidence: String = ""
+)
+
+data class NarrativeMemory(
+    val characters: List<CharacterIdentity> = emptyList()
+) {
+    fun toJson(): String = JSONObject()
+        .put("version", 1)
+        .put("characters", JSONArray().apply {
+            characters.forEach { character ->
+                put(JSONObject()
+                    .put("name", character.name)
+                    .put("aliases", JSONArray(character.aliases))
+                    .put("relationship", character.relationshipToProtagonist)
+                    .put("confidence", character.confidence)
+                    .put("evidence", character.evidence))
+            }
+        }).toString()
+
+    fun toPromptText(): String {
+        if (characters.isEmpty()) return "No hay identidades secundarias confirmadas todavía."
+        return buildString {
+            appendLine("IDENTIDADES Y RELACIONES CONOCIDAS (memoria local):")
+            characters.take(24).forEach { character ->
+                append("- ${character.name}")
+                if (character.aliases.isNotEmpty()) append(" | referencias: ${character.aliases.joinToString(", ")}")
+                if (character.relationshipToProtagonist.isNotBlank()) {
+                    append(" | relación: ${character.relationshipToProtagonist}")
+                }
+                append(" | certeza: ${character.confidence}")
+                appendLine()
+            }
+            append("Usa estas equivalencias de forma natural. No confundas a estos personajes con el protagonista. ")
+            append("No asignes una identidad a pronombres o descripciones ambiguas si hay más de un candidato.")
+        }.take(1000)
+    }
+
+    /** Adds only clear first-person family/social identity statements from player text. */
+    fun learnFromPlayerText(text: String): NarrativeMemory {
+        if (text.isBlank()) return this
+        val updated = characters.toMutableList()
+        val patterns = listOf(
+            Regex("""(?iu)\bmi\s+(hermana|hermano|madre|padre|hija|hijo|prima|primo|abuela|abuelo|esposa|esposo|pareja|amiga|amigo)\s+(?:se llama|llamada|llamado|es)\s+([\p{Lu}][\p{L}'-]{1,30})"""),
+            Regex("""(?iu)\b([\p{Lu}][\p{L}'-]{1,30})\s+es\s+mi\s+(hermana|hermano|madre|padre|hija|hijo|prima|primo|abuela|abuelo|esposa|esposo|pareja|amiga|amigo)\b"""),
+            Regex("""(?iu)\bmi\s+(hermana|hermano|madre|padre|hija|hijo|prima|primo|abuela|abuelo|esposa|esposo|pareja|amiga|amigo),?\s+([\p{Lu}][\p{L}'-]{1,30})\b""")
+        )
+        patterns.forEachIndexed { index, regex ->
+            regex.findAll(text).forEach { match ->
+                val relation = if (index == 1) match.groupValues[2] else match.groupValues[1]
+                val name = if (index == 1) match.groupValues[1] else match.groupValues[2]
+                val normalizedName = name.trim()
+                val aliases = listOf("mi ${relation.lowercase()}", relation.lowercase())
+                val existingIndex = updated.indexOfFirst { it.name.equals(normalizedName, ignoreCase = true) }
+                if (existingIndex >= 0) {
+                    val old = updated[existingIndex]
+                    updated[existingIndex] = old.copy(
+                        aliases = (old.aliases + aliases).distinct().take(8),
+                        relationshipToProtagonist = relation.lowercase(),
+                        confidence = "confirmed",
+                        evidence = match.value.take(160)
+                    )
+                } else {
+                    updated.add(CharacterIdentity(
+                        name = normalizedName,
+                        aliases = aliases,
+                        relationshipToProtagonist = relation.lowercase(),
+                        confidence = "confirmed",
+                        evidence = match.value.take(160)
+                    ))
+                }
+            }
+        }
+        return copy(characters = updated.takeLast(24))
+    }
+
+    companion object {
+        fun fromJson(raw: String): NarrativeMemory? = runCatching {
+            val json = JSONObject(raw)
+            val array = json.optJSONArray("characters") ?: JSONArray()
+            val characters = (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val name = item.optString("name").trim()
+                if (name.isBlank()) return@mapNotNull null
+                val aliasesArray = item.optJSONArray("aliases") ?: JSONArray()
+                val aliases = (0 until aliasesArray.length())
+                    .map { aliasesArray.optString(it).trim() }
+                    .filter { it.isNotBlank() }.distinct().take(8)
+                CharacterIdentity(
+                    name = name.take(50),
+                    aliases = aliases,
+                    relationshipToProtagonist = item.optString("relationship").take(50),
+                    confidence = item.optString("confidence", "confirmed").take(20),
+                    evidence = item.optString("evidence").take(160)
+                )
+            }.take(24)
+            NarrativeMemory(characters)
+        }.getOrNull()
+    }
+}
