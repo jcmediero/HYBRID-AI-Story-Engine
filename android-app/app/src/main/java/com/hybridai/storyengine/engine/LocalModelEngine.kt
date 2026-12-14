@@ -45,6 +45,8 @@ class NativeLlamaEngine(
     private val modelsDir = File(appContext.filesDir, "models").canonicalFile.apply { mkdirs() }
     @Volatile var lastMetrics: String = ""
         private set
+    @Volatile var lastModelInfo: String = ""
+        private set
     private val handles = mutableMapOf<EngineRole, Long>()
     private val mutex = Mutex()
 
@@ -90,6 +92,7 @@ class NativeLlamaEngine(
             )
             check(handle != 0L) { bridge.nativeLastError().ifBlank { "No se pudo cargar el modelo nativo." } }
             bridge.nativeSetThreads(handle, profile.generationThreads, profile.batchThreads)
+            lastModelInfo = bridge.nativeModelInfo(handle).ifBlank { "Contexto activo no disponible" }
             handles[role] = handle
         } }
     }
@@ -155,7 +158,8 @@ class NativeLlamaEngine(
                 throw GenerationLimitException(result.removePrefix("HYBRID_LIMIT_REACHED:"))
             }
             check(!result.startsWith("HYBRID_NATIVE_ERROR:")) {
-                result.removePrefix("HYBRID_NATIVE_ERROR:").trim()
+                val detail = result.removePrefix("HYBRID_NATIVE_ERROR:").trim()
+                "Error del Narrador (${role.name}). ${lastModelInfo}. Prompt recibido: ${prompt.length} caracteres. Detalle nativo: $detail"
             }
             result
         }
