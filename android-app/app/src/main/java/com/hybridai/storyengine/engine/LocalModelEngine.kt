@@ -70,9 +70,17 @@ class NativeLlamaEngine(
                 config.batchThreadCount
             )
             unloadModelInternal(role)
+            // The Narrator carries a larger literary instruction set and story
+            // profile than the Orchestrator. Give it a 4K context window while
+            // keeping the compact Orchestrator context to limit total RAM use.
+            val roleContextSize = if (role == EngineRole.NARRATOR) {
+                maxOf(config.contextSize, 4096)
+            } else {
+                config.contextSize
+            }
             val handle = bridge.nativeLoadModel(
                 file.absolutePath,
-                config.contextSize.coerceIn(512, 32768),
+                roleContextSize.coerceIn(512, 32768),
                 config.threadCount.coerceIn(1, 16),
                 config.gpuLayers.coerceIn(0, 999)
             )
