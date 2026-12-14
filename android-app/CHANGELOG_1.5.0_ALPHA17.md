@@ -1,3 +1,10 @@
+## Protección térmica y rendimiento móvil
+- Evita una segunda inferencia del Orquestador cuando el usuario solo ajusta la personalidad de un personaje.
+- Reduce duplicación de instrucciones meta en el prompt reciente del Narrador.
+- Ajusta los hilos de CPU según el estado térmico de Android antes de cada generación.
+- Registra un listener térmico durante la inferencia y cancela la generación si Android alcanza estado crítico o superior, conservando el texto parcial.
+- Mantiene la optimización nativa `-O2` y `GGML_CPU_REPACK=OFF` ya validada en iteraciones anteriores.
+
 # HYBRID AI Story Engine 1.5.0-alpha.17
 
 ## Manual character personality direction
