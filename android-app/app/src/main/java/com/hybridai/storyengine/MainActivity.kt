@@ -266,7 +266,7 @@ class MainActivity : FragmentActivity() {
             streamingStatus = "Iniciando motor nativo…"
             var narratorPhase = false
             try {
-                val recent = updated.takeLast(10).joinToString("\\n") { message ->
+                val recent = updated.takeLast(10).joinToString("\n") { message ->
                     val excerpt = if (message.role == "user") {
                         removePersonalityOnlyParentheticalInstructions(message.text)
                     } else {
