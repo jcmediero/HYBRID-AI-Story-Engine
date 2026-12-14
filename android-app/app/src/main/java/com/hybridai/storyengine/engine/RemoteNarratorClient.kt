@@ -16,7 +16,7 @@ import kotlin.coroutines.coroutineContext
  *
  * The provider API key must remain on the gateway. The app only stores an
  * application access token supplied at runtime by a future secure settings flow.
- * This class is intentionally not wired into MainActivity yet.
+ * The Android UI owns this client during remote generation and can cancel its active request.
  */
 data class RemoteGenerationMetrics(
     val firstTokenMs: Long?,
@@ -41,6 +41,14 @@ class RemoteNarratorClient(
     @Volatile
     var lastMetrics: RemoteGenerationMetrics? = null
         private set
+
+    @Volatile
+    private var activeConnection: HttpURLConnection? = null
+
+    /** Interrupts the current network request, if any. */
+    fun cancel() {
+        activeConnection?.disconnect()
+    }
 
     /** Fetches the gateway's public provider/model allowlist without exposing provider API keys. */
     suspend fun fetchProviders(): List<RemoteProviderOption> = withContext(Dispatchers.IO) {
@@ -132,6 +140,7 @@ class RemoteNarratorClient(
             setRequestProperty("Cache-Control", "no-cache")
         }
 
+        activeConnection = connection
         try {
             val body = JSONObject()
                 .put("role", "narrator")
@@ -227,6 +236,7 @@ class RemoteNarratorClient(
             }
             output.toString()
         } finally {
+            if (activeConnection === connection) activeConnection = null
             connection.disconnect()
         }
     }

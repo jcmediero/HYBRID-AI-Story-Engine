@@ -20,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import com.hybridai.storyengine.data.ModelRepository
@@ -89,6 +91,8 @@ class MainActivity : FragmentActivity() {
     val engine = remember(context) { NativeLlamaEngine(context) }
     val remoteSettingsStore = remember(context) { RemoteNarratorSettingsStore(context) }
     val scope = rememberCoroutineScope()
+    var activeRemoteClient by remember { mutableStateOf<RemoteNarratorClient?>(null) }
+    var activeGenerationJob by remember { mutableStateOf<Job?>(null) }
     DisposableEffect(engine) { onDispose { engine.close() } }
 
     var stories by remember { mutableStateOf(vault.readStories()) }
@@ -170,7 +174,7 @@ class MainActivity : FragmentActivity() {
 
     fun load(role: EngineRole, fileName: String) {
         if (fileName.isBlank() || busy) return
-        scope.launch {
+        activeGenerationJob = scope.launch {
             busy = true
             notice = "Cargando ${if (role == EngineRole.ORCHESTRATOR) "orquestador" else "narrador"}…"
             val result = withContext(Dispatchers.Default) { engine.loadModel(role, fileName) }
@@ -390,6 +394,7 @@ class MainActivity : FragmentActivity() {
                             providerId = settings.providerId,
                             modelId = settings.modelId
                         )
+                        withContext(Dispatchers.Main) { activeRemoteClient = remoteClient }
                         runCatching {
                             remoteClient.generate(
                                 system = "Eres el motor Narrador de HYBRID AI. Sigue las instrucciones y devuelve únicamente la escena narrativa.",
@@ -408,6 +413,7 @@ class MainActivity : FragmentActivity() {
                                 }
                             }
                         }.getOrElse { remoteError ->
+                            if (remoteError is CancellationException) throw remoteError
                             if (!narratorLoaded) throw remoteError
                             withContext(Dispatchers.Main) {
                                 notice = "Falló el Narrador remoto. Continúo en local: ${remoteError.message ?: "error de conexión"}"
@@ -473,11 +479,17 @@ class MainActivity : FragmentActivity() {
                 } else {
                     notice = "Se alcanzó el límite de generación sin texto visible."
                 }
+            } catch (error: CancellationException) {
+                streamingText = ""
+                streamingStatus = ""
+                notice = "Generación detenida."
             } catch (error: Exception) {
                 streamingText = ""
                 streamingStatus = ""
                 notice = error.message ?: "No se pudo generar la respuesta."
             } finally {
+                activeRemoteClient = null
+                activeGenerationJob = null
                 busy = false
             }
         }
@@ -510,7 +522,11 @@ class MainActivity : FragmentActivity() {
             streamingText = streamingText,
             streamingStatus = streamingStatus,
             onBack = { activeStory = null },
-            onStop = { engine.cancelGeneration() },
+            onStop = {
+                activeRemoteClient?.cancel()
+                activeGenerationJob?.cancel()
+                engine.cancelGeneration()
+            },
             onSend = { text ->
                 generateReply(currentStory, messages, text, true)
             },
