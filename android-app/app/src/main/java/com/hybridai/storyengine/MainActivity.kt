@@ -220,6 +220,10 @@ class MainActivity : FragmentActivity() {
             notice = "Espera a que termine la generación actual."
             return
         }
+        // A new turn makes the previous deletion snapshot obsolete; undo must never erase newer writing.
+        undoMessages = null
+        undoStoryMemory = null
+        undoNarrativeMemory = null
         val updated = if (addUserMessage) sourceMessages + ChatMessage(role = "user", text = promptText) else sourceMessages
         // Persist the user's contribution even when no local Narrator has been loaded yet.
         // This keeps chat history usable during initial model setup and across app restarts.
