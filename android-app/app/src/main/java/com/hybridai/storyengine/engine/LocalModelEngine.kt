@@ -60,14 +60,6 @@ class NativeLlamaEngine(
             require(file.parentFile == modelsDir && file.isFile && file.length() > 0) {
                 "No se encuentra el GGUF en la carpeta privada de modelos: ${file.name}"
             }
-            unloadModelInternal(role)
-            val handle = bridge.nativeLoadModel(
-                file.absolutePath,
-                config.contextSize.coerceIn(512, 32768),
-                config.threadCount.coerceIn(1, 16),
-                config.gpuLayers.coerceIn(0, 999)
-            )
-            check(handle != 0L) { bridge.nativeLastError().ifBlank { "No se pudo cargar el modelo nativo." } }
             val thermalStatus = currentThermalStatus()
             if (isCriticalThermalStatus(thermalStatus)) {
                 throw ThermalProtectionException()
@@ -77,6 +69,14 @@ class NativeLlamaEngine(
                 config.threadCount,
                 config.batchThreadCount
             )
+            unloadModelInternal(role)
+            val handle = bridge.nativeLoadModel(
+                file.absolutePath,
+                config.contextSize.coerceIn(512, 32768),
+                config.threadCount.coerceIn(1, 16),
+                config.gpuLayers.coerceIn(0, 999)
+            )
+            check(handle != 0L) { bridge.nativeLastError().ifBlank { "No se pudo cargar el modelo nativo." } }
             bridge.nativeSetThreads(handle, profile.generationThreads, profile.batchThreads)
             handles[role] = handle
         } }
