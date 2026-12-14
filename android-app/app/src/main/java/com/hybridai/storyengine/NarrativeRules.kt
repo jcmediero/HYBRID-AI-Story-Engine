@@ -82,7 +82,7 @@ internal fun isPersonalityOnlyDirection(instruction: String): Boolean {
  * avoiding repeated prompt tokens and preventing meta text from sounding like dialogue.
  */
 internal fun removePersonalityOnlyParentheticalInstructions(text: String): String =
-    Regex("""\\([^()]*\\)""").replace(text) { match ->
+    Regex("""\([^()]*\)""").replace(text) { match ->
         val instruction = match.value.substring(1, match.value.length - 1).trim()
         if (isPersonalityOnlyDirection(instruction)) "" else match.value
     }
