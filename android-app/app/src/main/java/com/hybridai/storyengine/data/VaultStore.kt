@@ -80,6 +80,13 @@ class VaultStore(context: Context) {
             .apply()
     }
 
+    fun readOpeningSuppressed(storyId: String): Boolean =
+        preferences.getBoolean("opening_suppressed_$storyId", false)
+
+    fun writeOpeningSuppressed(storyId: String, suppressed: Boolean) {
+        preferences.edit().putBoolean("opening_suppressed_$storyId", suppressed).apply()
+    }
+
     fun readMessages(storyId: String): List<ChatMessage> {
         val encoded = preferences.getString("messages_$storyId", null) ?: return emptyList()
         return runCatching {
