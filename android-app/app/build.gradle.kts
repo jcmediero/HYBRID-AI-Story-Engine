@@ -11,8 +11,8 @@ android {
         applicationId = "com.hybridai.storyengine"
         minSdk = 28
         targetSdk = 35
-        versionCode = 33
-        versionName = "1.5.0-alpha.17"
+        versionCode = 34
+        versionName = "1.5.0-alpha.18"
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild { cmake { cppFlags += "-std=c++17" } }
     }
@@ -23,6 +23,7 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
 
+    // Alpha.18 keeps the larger Narrator context isolated to its model slot.
     // CI can provide a persistent keystore so successive APKs share the same
     // signing identity and Android can update the installed application.
     val signingStoreFile = System.getenv("ANDROID_SIGNING_STORE_FILE")

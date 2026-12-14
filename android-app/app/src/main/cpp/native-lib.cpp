@@ -100,7 +100,9 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
         if (!session->model) throw std::runtime_error("llama.cpp no pudo abrir el modelo GGUF.");
         auto context_params = llama_context_default_params();
         context_params.n_ctx = static_cast<uint32_t>(std::clamp(static_cast<int>(context_size), 512, 32768));
-        context_params.n_batch = std::min<uint32_t>(context_params.n_ctx, 2048);
+        // Match the Narrator's larger context so a full initial prompt can be
+        // evaluated in one logical batch instead of hitting the old 2048-token cap.
+        context_params.n_batch = std::min<uint32_t>(context_params.n_ctx, 4096);
         context_params.n_threads = std::clamp(static_cast<int>(thread_count), 1, 16);
         context_params.n_threads_batch = context_params.n_threads;
         // llama.cpp v1.1.1 supports aborting CPU graph execution through this callback.
@@ -204,8 +206,14 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         if (tokens.empty()) throw std::runtime_error("No se pudo tokenizar el prompt.");
         const size_t available_context_tokens = s.context_tokens > tokens.size() + 1
             ? static_cast<size_t>(s.context_tokens) - tokens.size() - 1 : 0;
-        if (available_context_tokens == 0)
-            throw std::runtime_error("No queda espacio en la ventana de contexto para generar una respuesta.");
+        if (available_context_tokens < 64) {
+            throw std::runtime_error(
+                "El prompt ocupa " + std::to_string(tokens.size()) +
+                " tokens y el contexto del modelo es de " + std::to_string(s.context_tokens) +
+                ". Quedan " + std::to_string(available_context_tokens) +
+                " tokens, insuficientes para iniciar una respuesta. Reduce la longitud de la premisa o ficha del protagonista."
+            );
+        }
         const int limit = std::min(
             std::clamp(static_cast<int>(max_tokens), 1, 4096),
             static_cast<int>(std::min<size_t>(available_context_tokens, 4096)));
