@@ -180,7 +180,7 @@ class MainActivity : FragmentActivity() {
         if (addUserMessage && promptText.isNotBlank()) {
             narrativeMemory = narrativeMemory.learnFromPlayerText(
                 promptText,
-                sourceMessages.takeLast(8).joinToString("\\n") { it.text }
+                sourceMessages.takeLast(8).joinToString("\n") { it.text }
             )
             vault.writeNarrativeMemory(story.id, narrativeMemory)
         }
