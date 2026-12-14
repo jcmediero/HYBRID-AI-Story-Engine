@@ -1,6 +1,8 @@
 package com.hybridai.storyengine.engine
 
 import android.content.Context
+import android.os.Build
+import android.os.PowerManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -20,9 +22,10 @@ enum class EngineRole { ORCHESTRATOR, NARRATOR }
 
 data class ModelConfig(
     val contextSize: Int = 2048,
-    val threadCount: Int = Runtime.getRuntime().availableProcessors().coerceIn(2, 4),
-    // Prompt prefill uses a separate, slightly wider CPU pool; generation keeps the cooler default.
-    val batchThreadCount: Int = Runtime.getRuntime().availableProcessors().coerceIn(4, 6),
+    // A balanced default for sustained mobile inference. Thermal status may
+    // lower these values before a new request if Android reports excess heat.
+    val threadCount: Int = Runtime.getRuntime().availableProcessors().coerceIn(2, 3),
+    val batchThreadCount: Int = Runtime.getRuntime().availableProcessors().coerceIn(3, 4),
     val gpuLayers: Int = 0,
     val maxTokens: Int = 576
 )
@@ -37,6 +40,7 @@ class NativeLlamaEngine(
     private val bridge: NativeBridge = NativeBridge()
 ) : LocalModelEngine, AutoCloseable {
     private val appContext = context.applicationContext
+    private val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
     private val modelsDir = File(appContext.filesDir, "models").canonicalFile.apply { mkdirs() }
     @Volatile var lastMetrics: String = ""
         private set
@@ -63,13 +67,8 @@ class NativeLlamaEngine(
                 config.gpuLayers.coerceIn(0, 999)
             )
             check(handle != 0L) { bridge.nativeLastError().ifBlank { "No se pudo cargar el modelo nativo." } }
-            // Keep token-by-token generation at the conservative thread count while
-            // allowing prompt batches to use more cores during the expensive prefill.
-            bridge.nativeSetThreads(
-                handle,
-                config.threadCount.coerceIn(1, 16),
-                config.batchThreadCount.coerceIn(1, 16)
-            )
+            val profile = selectThreadProfile()
+            bridge.nativeSetThreads(handle, profile.generationThreads, profile.batchThreads)
             handles[role] = handle
         } }
     }
@@ -78,6 +77,8 @@ class NativeLlamaEngine(
         require(prompt.isNotBlank()) { "El prompt está vacío." }
         mutex.withLock {
             val handle = handles[role] ?: error("No hay un modelo cargado para el rol $role.")
+            val profile = selectThreadProfile()
+            bridge.nativeSetThreads(handle, profile.generationThreads, profile.batchThreads)
             val temperature = if (role == EngineRole.ORCHESTRATOR) 0.2f else 0.85f
             bridge.nativeResetCancellation()
             val callback = onProgress?.let { listener ->
@@ -86,7 +87,7 @@ class NativeLlamaEngine(
                 }
             }
             val result = bridge.nativeGenerate(handle, prompt, config.maxTokens.coerceIn(1, 4096), temperature, callback)
-            lastMetrics = bridge.nativeLastMetrics()
+            lastMetrics = "${profile.label} · ${bridge.nativeLastMetrics()}"
             if (result.startsWith("HYBRID_CANCELLED:")) {
                 throw GenerationCancelledException(result.removePrefix("HYBRID_CANCELLED:"))
             }
@@ -97,6 +98,41 @@ class NativeLlamaEngine(
                 result.removePrefix("HYBRID_NATIVE_ERROR:").trim()
             }
             result
+        }
+    }
+
+    private data class ThreadProfile(
+        val generationThreads: Int,
+        val batchThreads: Int,
+        val label: String
+    )
+
+    /**
+     * Android exposes a coarse thermal state, not a reliable CPU temperature.
+     * Read it before each inference and reduce parallelism when the system
+     * reports sustained heat. Never change llama.cpp thread counts mid-decode.
+     */
+    private fun selectThreadProfile(): ThreadProfile {
+        val status = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { powerManager?.currentThermalStatus ?: -1 }.getOrDefault(-1)
+        } else {
+            -1
+        }
+        return when (status) {
+            PowerManager.THERMAL_STATUS_MODERATE ->
+                ThreadProfile(2, 3, "Perfil térmico moderado · 2/3 hilos")
+            PowerManager.THERMAL_STATUS_SEVERE ->
+                ThreadProfile(1, 2, "Perfil térmico alto · 1/2 hilos")
+            PowerManager.THERMAL_STATUS_CRITICAL,
+            PowerManager.THERMAL_STATUS_EMERGENCY,
+            PowerManager.THERMAL_STATUS_SHUTDOWN ->
+                ThreadProfile(1, 1, "Perfil térmico crítico · 1/1 hilos")
+            else ->
+                ThreadProfile(
+                    config.threadCount.coerceIn(1, 16),
+                    config.batchThreadCount.coerceIn(1, 16),
+                    "Perfil equilibrado · ${config.threadCount}/${config.batchThreadCount} hilos"
+                )
         }
     }
 
