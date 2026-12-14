@@ -95,7 +95,6 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
     return to_java(env, "HYBRID_NATIVE_ERROR: llama.cpp no está integrado; no se puede generar texto.");
 #else
     std::lock_guard<std::mutex> lock(g_mutex);
-    g_cancel_requested.store(false);
     try {
         auto found = g_sessions.find(handle);
         if (found == g_sessions.end()) throw std::runtime_error("Handle de modelo no válido.");
@@ -163,6 +162,10 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             batch.n_seq_id[i] = 1; batch.seq_id[i][0] = 0; batch.logits[i] = (i == tokens.size() - 1);
         }
         batch.n_tokens = static_cast<int32_t>(tokens.size());
+        if (g_cancel_requested.load()) {
+            llama_batch_free(batch);
+            return to_java(env, "HYBRID_CANCELLED:");
+        }
         int decode_status = llama_decode(s.context, batch);
         if (decode_status != 0) { llama_batch_free(batch); throw std::runtime_error("Error al procesar el prompt en llama_decode."); }
         std::string output;
@@ -196,6 +199,11 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         g_last_error = e.what(); return to_java(env, std::string("HYBRID_NATIVE_ERROR:") + e.what());
     }
 #endif
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeResetCancellation(JNIEnv *, jobject) {
+    g_cancel_requested.store(false);
 }
 
 extern "C" JNIEXPORT void JNICALL
