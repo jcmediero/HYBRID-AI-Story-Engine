@@ -15,18 +15,16 @@ from pydantic import BaseModel, Field
 
 load_dotenv()
 
-BASE_URL = os.getenv("REMOTE_API_BASE_URL", "").rstrip("/")
-API_KEY = os.getenv("REMOTE_API_KEY", "")
 APP_TOKEN = os.getenv("APP_ACCESS_TOKEN", "")
-NARRATOR_MODEL = os.getenv("REMOTE_NARRATOR_MODEL", "")
-ORCHESTRATOR_MODEL = os.getenv("REMOTE_ORCHESTRATOR_MODEL", "")
 TIMEOUT = float(os.getenv("REMOTE_TIMEOUT_SECONDS", "180"))
 
-app = FastAPI(title="HYBRID AI Remote Inference Experiment", version="0.1.0")
+app = FastAPI(title="HYBRID AI Remote Inference Experiment", version="0.2.0")
 
 
 class GenerateRequest(BaseModel):
     role: Literal["narrator", "orchestrator"]
+    provider_id: str = Field(default="default", min_length=1, max_length=64)
+    model_id: str | None = Field(default=None, max_length=200)
     system: str = Field(min_length=1, max_length=12000)
     prompt: str = Field(min_length=1, max_length=40000)
     temperature: float = Field(default=0.8, ge=0.0, le=2.0)
@@ -36,36 +34,78 @@ class GenerateRequest(BaseModel):
 def require_client_token(authorization: str | None = Header(default=None)) -> None:
     if not APP_TOKEN:
         raise HTTPException(503, "Gateway sin APP_ACCESS_TOKEN configurado")
-    supplied = authorization or ""
-    expected = f"Bearer {APP_TOKEN}"
-    if not hmac.compare_digest(supplied, expected):
+    if not hmac.compare_digest(authorization or "", f"Bearer {APP_TOKEN}"):
         raise HTTPException(401, "No autorizado")
 
 
-def configuration_error() -> str | None:
-    parsed = urlparse(BASE_URL)
+def load_providers() -> dict:
+    raw = os.getenv("REMOTE_PROVIDERS_JSON", "").strip()
+    if raw:
+        try:
+            providers = json.loads(raw)
+            if not isinstance(providers, dict):
+                raise ValueError("REMOTE_PROVIDERS_JSON debe ser un objeto JSON")
+            return providers
+        except (json.JSONDecodeError, ValueError):
+            return {}
+
+    # Backward-compatible single-provider configuration.
+    return {
+        "default": {
+            "name": "Proveedor predeterminado",
+            "base_url": os.getenv("REMOTE_API_BASE_URL", "").rstrip("/"),
+            "api_key": os.getenv("REMOTE_API_KEY", ""),
+            "models": {
+                "narrator": [os.getenv("REMOTE_NARRATOR_MODEL", "")],
+                "orchestrator": [os.getenv("REMOTE_ORCHESTRATOR_MODEL", "")],
+            },
+        }
+    }
+
+
+def provider_error(provider: dict) -> str | None:
+    parsed = urlparse(str(provider.get("base_url", "")))
     if parsed.scheme != "https" or not parsed.hostname:
-        return "REMOTE_API_BASE_URL debe ser una URL HTTPS válida"
-    if not API_KEY:
-        return "Falta REMOTE_API_KEY"
-    if not APP_TOKEN or len(APP_TOKEN) < 32:
-        return "APP_ACCESS_TOKEN debe tener al menos 32 caracteres"
-    if not NARRATOR_MODEL or not ORCHESTRATOR_MODEL:
-        return "Configura ambos identificadores de modelo"
+        return "El proveedor debe utilizar una URL HTTPS válida"
+    if not provider.get("api_key"):
+        return "Falta la clave API del proveedor"
+    models = provider.get("models", {})
+    if not any(models.get(role) for role in ("narrator", "orchestrator")):
+        return "El proveedor no tiene modelos configurados"
     return None
+
+
+def public_catalog() -> list[dict]:
+    catalog = []
+    for provider_id, provider in load_providers().items():
+        if not isinstance(provider, dict) or provider_error(provider):
+            continue
+        models = provider.get("models", {})
+        catalog.append({
+            "id": provider_id,
+            "name": str(provider.get("name") or provider_id),
+            "narrator_models": models.get("narrator", []),
+            "orchestrator_models": models.get("orchestrator", []),
+        })
+    return catalog
 
 
 @app.get("/health")
 def health():
-    error = configuration_error()
+    providers = public_catalog()
     return {
-        "ok": error is None,
+        "ok": bool(providers) and bool(APP_TOKEN) and len(APP_TOKEN) >= 32,
         "mode": "remote-experiment",
-        "narrator_configured": bool(NARRATOR_MODEL),
-        "orchestrator_configured": bool(ORCHESTRATOR_MODEL),
-        "provider_https": BASE_URL.startswith("https://"),
-        "configuration_error": error,
+        "providers_available": len(providers),
+        "configuration_error": None if providers and len(APP_TOKEN) >= 32 else
+            "Configura al menos un proveedor HTTPS, sus modelos y un APP_ACCESS_TOKEN de 32 caracteres.",
     }
+
+
+@app.get("/api/providers")
+def list_providers(_: None = Depends(require_client_token)):
+    # Only public model/provider identifiers are returned. API keys are never exposed.
+    return {"providers": public_catalog()}
 
 
 @app.post("/api/generate/stream")
@@ -73,12 +113,22 @@ async def generate_stream(
     request: GenerateRequest,
     _: None = Depends(require_client_token),
 ):
-    error = configuration_error()
+    providers = load_providers()
+    provider = providers.get(request.provider_id)
+    if not isinstance(provider, dict):
+        raise HTTPException(404, "Proveedor no disponible")
+
+    error = provider_error(provider)
     if error:
         raise HTTPException(503, error)
 
-    model = NARRATOR_MODEL if request.role == "narrator" else ORCHESTRATOR_MODEL
-    url = BASE_URL + "/chat/completions"
+    allowed_models = provider.get("models", {}).get(request.role, [])
+    model = request.model_id or (allowed_models[0] if allowed_models else "")
+    if not model or model not in allowed_models:
+        raise HTTPException(400, "El modelo solicitado no está habilitado para este rol")
+
+    base_url = str(provider["base_url"]).rstrip("/")
+    url = base_url + "/chat/completions"
     payload = {
         "model": model,
         "messages": [
@@ -100,14 +150,14 @@ async def generate_stream(
                     "POST",
                     url,
                     headers={
-                        "Authorization": f"Bearer {API_KEY}",
+                        "Authorization": f"Bearer {provider['api_key']}",
                         "Content-Type": "application/json",
                         "Accept": "text/event-stream",
                     },
                     json=payload,
                 ) as response:
                     if response.status_code >= 400:
-                        yield "event: error\ndata: {\"message\":\"El proveedor remoto ha rechazado la petición\"}\n\n"
+                        yield "event: error\\ndata: {\"message\":\"El proveedor remoto ha rechazado la petición\"}\\n\\n"
                         return
 
                     async for line in response.aiter_lines():
@@ -122,7 +172,7 @@ async def generate_stream(
                                 "first_token_ms": round(first_token_ms, 2) if first_token_ms is not None else None,
                                 "total_ms": round(elapsed, 2),
                             }
-                            yield "event: done\ndata: " + json.dumps(metrics) + "\n\n"
+                            yield "event: done\\ndata: " + json.dumps(metrics) + "\\n\\n"
                             return
                         try:
                             chunk = json.loads(raw)
@@ -132,7 +182,7 @@ async def generate_stream(
                             if isinstance(text, str) and text:
                                 if first_token_ms is None:
                                     first_token_ms = (time.perf_counter() - started) * 1000
-                                yield "event: token\ndata: " + json.dumps({"text": text}, ensure_ascii=False) + "\n\n"
+                                yield "event: token\\ndata: " + json.dumps({"text": text}, ensure_ascii=False) + "\\n\\n"
                         except (ValueError, TypeError, IndexError):
                             continue
 
@@ -141,11 +191,11 @@ async def generate_stream(
                 "first_token_ms": round(first_token_ms, 2) if first_token_ms is not None else None,
                 "total_ms": round(elapsed, 2),
             }
-            yield "event: done\ndata: " + json.dumps(metrics) + "\n\n"
+            yield "event: done\\ndata: " + json.dumps(metrics) + "\\n\\n"
         except httpx.TimeoutException:
-            yield "event: error\ndata: {\"message\":\"Tiempo de espera agotado en el proveedor remoto\"}\n\n"
+            yield "event: error\\ndata: {\"message\":\"Tiempo de espera agotado en el proveedor remoto\"}\\n\\n"
         except httpx.HTTPError:
-            yield "event: error\ndata: {\"message\":\"No se pudo conectar con el proveedor remoto\"}\n\n"
+            yield "event: error\\ndata: {\"message\":\"No se pudo conectar con el proveedor remoto\"}\\n\\n"
 
     return StreamingResponse(
         events(),
