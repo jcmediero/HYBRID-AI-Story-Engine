@@ -51,14 +51,18 @@ jstring to_java(JNIEnv * env, const std::string & value) {
 }
 #ifdef HYBRID_WITH_LLAMA_CPP
 std::string make_metrics(size_t prompt_tokens, size_t reused_tokens, int generated_tokens,
-                         long long prefill_ms, long long generation_ms) {
+                         long long tokenization_ms, long long prefill_ms,
+                         long long first_token_ms, long long generation_ms,
+                         const std::string & finish_reason) {
     const double tokens_per_second = generation_ms > 0
         ? static_cast<double>(generated_tokens) * 1000.0 / static_cast<double>(generation_ms)
         : 0.0;
     return "Prompt " + std::to_string(prompt_tokens) + " tokens · reutilizados " +
-        std::to_string(reused_tokens) + " · prefill " + std::to_string(prefill_ms) +
-        " ms · " + std::to_string(generated_tokens) + " tokens · " +
-        std::to_string(tokens_per_second) + " tok/s";
+        std::to_string(reused_tokens) + " · tokenización " + std::to_string(tokenization_ms) +
+        " ms · prefill " + std::to_string(prefill_ms) +
+        " ms · primer token " + std::to_string(first_token_ms) +
+        " ms · salida " + std::to_string(generated_tokens) + " tokens · " +
+        std::to_string(tokens_per_second) + " tok/s · fin " + finish_reason;
 }
 #endif
 
@@ -181,13 +185,18 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             }
         }
 
+        const auto tokenization_started = std::chrono::steady_clock::now();
         const int cap = std::max(512, static_cast<int>(formatted_input.size()) * 4 + 16);
         std::vector<llama_token> tokens(static_cast<size_t>(cap));
         const int n_prompt = llama_tokenize(s.vocab, formatted_input.c_str(), static_cast<int32_t>(formatted_input.size()),
                                              tokens.data(), static_cast<int32_t>(tokens.size()), true, true);
         if (n_prompt < 0) throw std::runtime_error("El prompt supera el límite de tokenización.");
         tokens.resize(static_cast<size_t>(n_prompt));
-        report("Prompt tokenizado: " + std::to_string(tokens.size()) + " tokens. Preparando el motor…", "");
+        const auto tokenization_finished = std::chrono::steady_clock::now();
+        const auto tokenization_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            tokenization_finished - tokenization_started).count();
+        report("Prompt tokenizado: " + std::to_string(tokens.size()) + " tokens en " +
+               std::to_string(tokenization_ms) + " ms. Preparando el motor…", "");
         if (tokens.empty()) throw std::runtime_error("No se pudo tokenizar el prompt.");
         const int limit = std::clamp(static_cast<int>(max_tokens), 1, 4096);
         if (s.sampler) {
@@ -259,7 +268,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
             prefill_finished - prefill_started).count();
         if (decode_status == 2 || g_cancel_requested.load()) {
-            g_last_metrics = make_metrics(tokens.size(), reuse_tokens, 0, prefill_ms, 0);
+            g_last_metrics = make_metrics(tokens.size(), reuse_tokens, 0, tokenization_ms, prefill_ms, 0, 0, "CANCEL");
             llama_batch_free(batch);
             llama_memory_clear(memory, true);
             s.cache_valid = false;
@@ -277,17 +286,27 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         std::string output;
         std::vector<char> piece(8192);
         int generated_tokens = 0;
+        long long first_token_ms = -1;
+        bool reached_limit = true;
         const auto generation_started = std::chrono::steady_clock::now();
         bool cancelled = g_cancel_requested.load();
         for (int i = 0; i < limit && !cancelled; ++i) {
             if (g_cancel_requested.load()) { cancelled = true; break; }
             const llama_token token = llama_sampler_sample(s.sampler, s.context, -1);
-            if (llama_vocab_is_eog(s.vocab, token)) break;
+            if (llama_vocab_is_eog(s.vocab, token)) {
+                reached_limit = false;
+                break;
+            }
             ++generated_tokens;
+            if (first_token_ms < 0) {
+                const auto first_token_at = std::chrono::steady_clock::now();
+                first_token_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    first_token_at - generation_started).count();
+            }
             const int n_piece = llama_token_to_piece(s.vocab, token, piece.data(), static_cast<int32_t>(piece.size()), 0, true);
             if (n_piece < 0) throw std::runtime_error("No se pudo convertir un token a texto.");
             output.append(piece.data(), static_cast<size_t>(n_piece));
-            if (generated_tokens % 4 == 0) {
+            if (generated_tokens == 1 || generated_tokens % 4 == 0) {
                 const auto progress_now = std::chrono::steady_clock::now();
                 const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(progress_now - generation_started).count();
                 const double tps = elapsed_ms > 0 ? static_cast<double>(generated_tokens) * 1000.0 / static_cast<double>(elapsed_ms) : 0.0;
@@ -300,7 +319,8 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
                 const auto generation_finished = std::chrono::steady_clock::now();
                 const auto generation_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                     generation_finished - generation_started).count();
-                g_last_metrics = make_metrics(tokens.size(), reuse_tokens, generated_tokens, prefill_ms, generation_ms);
+                g_last_metrics = make_metrics(tokens.size(), reuse_tokens, generated_tokens, tokenization_ms,
+                                              prefill_ms, first_token_ms, generation_ms, "CANCEL");
                 llama_batch_free(batch);
                 g_last_error.clear();
                 return to_java(env, std::string("HYBRID_CANCELLED:") + output);
@@ -313,8 +333,12 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         const auto generation_finished = std::chrono::steady_clock::now();
         const auto generation_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
             generation_finished - generation_started).count();
-        g_last_metrics = make_metrics(tokens.size(), reuse_tokens, generated_tokens, prefill_ms, generation_ms);
-        report("Generación finalizada: " + std::to_string(generated_tokens) + " tokens.", output);
+        const std::string finish_reason = reached_limit ? "LIMITE" : "EOS";
+        g_last_metrics = make_metrics(tokens.size(), reuse_tokens, generated_tokens, tokenization_ms,
+                                      prefill_ms, first_token_ms, generation_ms, finish_reason);
+        report(reached_limit
+            ? "Límite de salida alcanzado: " + std::to_string(generated_tokens) + " tokens."
+            : "Generación finalizada por EOS: " + std::to_string(generated_tokens) + " tokens.", output);
         llama_batch_free(batch);
         cancelled = cancelled || g_cancel_requested.load();
         if (cancelled) {
@@ -323,6 +347,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         }
         if (output.empty()) throw std::runtime_error("El modelo terminó sin generar texto. Revisa la plantilla GGUF y el formato de conversación.");
         g_last_error.clear();
+        if (reached_limit) return to_java(env, std::string("HYBRID_LIMIT_REACHED:") + output);
         return to_java(env, output);
     } catch (const std::exception & e) {
         if (active_session) {
