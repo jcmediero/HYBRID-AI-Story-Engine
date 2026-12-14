@@ -35,7 +35,7 @@ data class StoryMemory(
         appendList("LUGARES", locations)
         appendList("TRAMAS PENDIENTES", openThreads)
         if (isBlank()) append("Todavía no existe memoria consolidada para esta historia.")
-    }.take(3000)
+    }.take(1200)
 
     private fun StringBuilder.appendList(label: String, values: List<String>) {
         if (values.isNotEmpty()) {
