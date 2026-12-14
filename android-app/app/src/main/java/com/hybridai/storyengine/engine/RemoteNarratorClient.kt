@@ -26,6 +26,8 @@ data class RemoteGenerationMetrics(
 class RemoteNarratorClient(
     private val gatewayBaseUrl: String,
     private val appAccessToken: String,
+    private val providerId: String = "default",
+    private val modelId: String? = null,
     private val connectTimeoutMs: Int = 15_000,
     private val readTimeoutMs: Int = 180_000
 ) {
@@ -72,6 +74,8 @@ class RemoteNarratorClient(
         try {
             val body = JSONObject()
                 .put("role", "narrator")
+                .put("provider_id", providerId)
+                .putOpt("model_id", modelId)
                 .put("system", system)
                 .put("prompt", prompt)
                 .put("temperature", temperature.coerceIn(0f, 2f).toDouble())
