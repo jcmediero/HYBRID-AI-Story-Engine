@@ -30,6 +30,7 @@ import com.hybridai.storyengine.data.NarrativeMemory
 import com.hybridai.storyengine.data.CharacterPersonalityMemory
 import com.hybridai.storyengine.engine.EngineRole
 import com.hybridai.storyengine.engine.NativeLlamaEngine
+import com.hybridai.storyengine.engine.ThermalProtectionException
 import com.hybridai.storyengine.engine.GenerationCancelledException
 import com.hybridai.storyengine.engine.GenerationLimitException
 
@@ -435,6 +436,16 @@ class MainActivity : FragmentActivity() {
                 } else {
                     "Respuesta guardada en la historia."
                 } + engine.lastMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+            } catch (error: ThermalProtectionException) {
+                streamingText = ""
+                streamingStatus = ""
+                val partialParts = splitNarrativeSegments(error.partialText)
+                if (narratorPhase && partialParts.isNotEmpty()) {
+                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it, isIncomplete = true) }, story)
+                    notice = "Se detuvo la generación por temperatura elevada. Se han guardado ${partialParts.size} mensajes parciales. Espera a que el móvil se enfríe antes de continuar."
+                } else {
+                    notice = error.message ?: "Generación detenida para proteger el móvil del calor."
+                }
             } catch (error: GenerationCancelledException) {
                 streamingText = ""
                 streamingStatus = ""
