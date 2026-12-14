@@ -284,8 +284,11 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
 
         // Process long prompts in bounded chunks. This limits peak working memory
         // and gives the UI regular progress updates during the prefill phase.
-        constexpr size_t prefill_chunk_limit = 512;
-        const size_t prefill_chunk_size = std::min(prefill_chunk_limit, configured_batch);
+        // Submit the complete pending prompt as one logical llama_decode call.
+        // llama.cpp still splits the work internally according to n_ubatch (512
+        // on the current profile), avoiding a second outer decode call for the
+        // tail of short prompts without increasing the internal micro-batch.
+        const size_t prefill_chunk_size = configured_batch;
         s.cache_valid = false;
         llama_batch batch = llama_batch_init(static_cast<int32_t>(prefill_chunk_size), 0, 1);
         if (!batch.token) throw std::runtime_error("No se pudo reservar el lote de tokens.");
