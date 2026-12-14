@@ -95,7 +95,8 @@ data class NarrativeMemory(
         val contextualName = Regex(
             """(?iu)\b(?:se llama|llamada|llamado|es)\s+([\p{Lu}][\p{L}'-]{1,30})"""
         ).find(text)?.groupValues?.getOrNull(1)
-        if (contextualRelations.size == 1 && !contextualName.isNullOrBlank()) {
+        if (contextualRelations.size == 1 && !contextualName.isNullOrBlank() &&
+            updated.none { it.name.equals(contextualName, ignoreCase = true) && it.confidence == "confirmed" }) {
             val relation = contextualRelations.single()
             val name = contextualName.trim()
             val existingIndex = updated.indexOfFirst { it.name.equals(name, ignoreCase = true) }
