@@ -178,7 +178,10 @@ class MainActivity : FragmentActivity() {
         // This keeps chat history usable during initial model setup and across app restarts.
         persist(updated, story)
         if (addUserMessage && promptText.isNotBlank()) {
-            narrativeMemory = narrativeMemory.learnFromPlayerText(promptText)
+            narrativeMemory = narrativeMemory.learnFromPlayerText(
+                promptText,
+                sourceMessages.takeLast(8).joinToString("\\n") { it.text }
+            )
             vault.writeNarrativeMemory(story.id, narrativeMemory)
         }
         val identityContinuity = narrativeMemory.toPromptText()
