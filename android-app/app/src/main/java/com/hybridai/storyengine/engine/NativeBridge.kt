@@ -10,6 +10,7 @@ class NativeBridge {
     ): Long
 
     external fun nativeGenerate(handle: Long, prompt: String, maxTokens: Int, temperature: Float): String
+    external fun nativeCancelGeneration()
     external fun nativeUnloadModel(handle: Long)
     external fun nativeLastError(): String
 
