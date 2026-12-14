@@ -17,7 +17,10 @@ import java.security.KeyStore
 data class Story(
     val title: String,
     val premise: String,
-    val id: String = UUID.randomUUID().toString()
+    val id: String = UUID.randomUUID().toString(),
+    val characterName: String = "",
+    val characterDescription: String = "",
+    val characterBackground: String = ""
 )
 
 data class ChatMessage(
@@ -41,7 +44,10 @@ class VaultStore(context: Context) {
                 Story(
                     title = item.getString("title"),
                     premise = item.optString("premise", ""),
-                    id = item.optString("id").ifBlank { UUID.randomUUID().toString() }
+                    id = item.optString("id").ifBlank { UUID.randomUUID().toString() },
+                    characterName = item.optString("characterName", ""),
+                    characterDescription = item.optString("characterDescription", ""),
+                    characterBackground = item.optString("characterBackground", "")
                 )
             }
             if ((0 until array.length()).any { array.getJSONObject(it).optString("id").isBlank() }) {
@@ -54,7 +60,13 @@ class VaultStore(context: Context) {
     fun writeStories(stories: List<Story>) {
         val array = JSONArray()
         stories.forEach { story ->
-            array.put(JSONObject().put("id", story.id).put("title", story.title).put("premise", story.premise))
+            array.put(JSONObject()
+                .put("id", story.id)
+                .put("title", story.title)
+                .put("premise", story.premise)
+                .put("characterName", story.characterName)
+                .put("characterDescription", story.characterDescription)
+                .put("characterBackground", story.characterBackground))
         }
         preferences.edit().putString("stories", encrypt(array.toString())).apply()
     }
