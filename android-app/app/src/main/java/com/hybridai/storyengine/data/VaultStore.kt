@@ -75,6 +75,7 @@ class VaultStore(context: Context) {
         preferences.edit()
             .remove("messages_$storyId")
             .remove("story_memory_$storyId")
+            .remove("narrative_memory_$storyId")
             .apply()
     }
 
@@ -114,6 +115,16 @@ class VaultStore(context: Context) {
 
     fun writeStoryMemory(storyId: String, memory: StoryMemory) {
         preferences.edit().putString("story_memory_$storyId", encrypt(memory.toJson())).apply()
+    }
+
+    fun readNarrativeMemory(storyId: String): NarrativeMemory {
+        val encoded = preferences.getString("narrative_memory_$storyId", null) ?: return NarrativeMemory()
+        return runCatching { NarrativeMemory.fromJson(decrypt(encoded)) ?: NarrativeMemory() }
+            .getOrElse { NarrativeMemory() }
+    }
+
+    fun writeNarrativeMemory(storyId: String, memory: NarrativeMemory) {
+        preferences.edit().putString("narrative_memory_$storyId", encrypt(memory.toJson())).apply()
     }
 
     private fun encrypt(value: String): String {

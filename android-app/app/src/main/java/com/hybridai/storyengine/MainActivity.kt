@@ -26,6 +26,7 @@ import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.Story
 import com.hybridai.storyengine.data.VaultStore
 import com.hybridai.storyengine.data.StoryMemory
+import com.hybridai.storyengine.data.NarrativeMemory
 import com.hybridai.storyengine.engine.EngineRole
 import com.hybridai.storyengine.engine.NativeLlamaEngine
 import com.hybridai.storyengine.engine.GenerationCancelledException
@@ -67,7 +68,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.14", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.15", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -97,6 +98,7 @@ class MainActivity : FragmentActivity() {
     var storyToDelete by remember { mutableStateOf<Story?>(null) }
     var messages by remember { mutableStateOf(emptyList<ChatMessage>()) }
     var storyMemory by remember { mutableStateOf(StoryMemory()) }
+    var narrativeMemory by remember { mutableStateOf(NarrativeMemory()) }
     var testPrompt by remember { mutableStateOf("Escribe el comienzo de una historia de fantasía oscura en dos párrafos.") }
     var generatedText by remember { mutableStateOf("") }
     var streamingText by remember { mutableStateOf("") }
@@ -165,7 +167,8 @@ class MainActivity : FragmentActivity() {
         sourceMessages: List<ChatMessage>,
         promptText: String,
         addUserMessage: Boolean,
-        isOpening: Boolean = false
+        isOpening: Boolean = false,
+        isContinuation: Boolean = false
     ) {
         if (busy) {
             notice = "Espera a que termine la generación actual."
@@ -175,13 +178,21 @@ class MainActivity : FragmentActivity() {
         // Persist the user's contribution even when no local Narrator has been loaded yet.
         // This keeps chat history usable during initial model setup and across app restarts.
         persist(updated, story)
+        if (addUserMessage && promptText.isNotBlank()) {
+            narrativeMemory = narrativeMemory.learnFromPlayerText(
+                promptText,
+                sourceMessages.takeLast(8).joinToString("\n") { it.text }
+            )
+            vault.writeNarrativeMemory(story.id, narrativeMemory)
+        }
+        val identityContinuity = narrativeMemory.toPromptText()
         if (!narratorLoaded) {
             notice = "Mensaje guardado. Carga el Narrador integrado para recibir respuestas. El Orquestador puede cargarse después."
             return
         }
         scope.launch {
             busy = true
-            val shouldRunOrchestrator = orchestratorLoaded && !isOpening &&
+            val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation &&
                 shouldUpdateContinuity(promptText, storyMemory)
             notice = if (shouldRunOrchestrator) "El Orquestador está revisando un cambio importante…" else "El Narrador está preparando la escena…"
             streamingText = ""
@@ -263,16 +274,21 @@ class MainActivity : FragmentActivity() {
                         "No conviertas una instrucción entre paréntesis en diálogo pronunciado por el personaje. " +
                         "Mantén coherencia con la premisa y la memoria, no inventes contradicciones y deja espacio para la siguiente intervención. " +
                         "PERFIL DEL PROTAGONISTA: respeta su nombre, descripción y trasfondo como datos canónicos. No inventes rasgos que los contradigan. " +
-                        "NARRACIÓN NATURAL Y PROFUNDIDAD ADAPTATIVA: el tono cotidiano, concreto y conversacional es tu modo NORMAL. " +
-                        "Interpreta primero qué está pasando literalmente en la escena y responde a eso, sin buscar un significado oculto. " +
-                        "En saludos, charlas, preguntas sencillas, bromas, tareas rutinarias y acciones pequeñas, responde como lo haría una persona dentro de esa situación: " +
-                        "directo, espontáneo y breve, normalmente entre una y tres frases. Si un personaje pregunta cómo estás, contesta cómo está; no conviertas la pregunta en una reflexión sobre la vida. " +
-                        "No añadas moralejas, aforismos, reflexiones existenciales, simbolismos, metáforas grandilocuentes ni introspección abstracta a escenas corrientes. " +
-                        "No describas cada gesto como si escondiera un significado profundo. No repitas la misma idea con distintas palabras ni prolongues una conversación sencilla con párrafos contemplativos. " +
-                        "Si el jugador intenta devolver la conversación a lo cotidiano o corrige el tono, sigue esa indicación inmediatamente y continúa desde el contexto concreto, sin justificarte ni filosofar sobre el cambio. " +
-                        "En exploración o acontecimientos con consecuencias, usa detalle moderado y específico. Reserva la prosa evocadora y extensa para sucesos claramente extraordinarios: " +
-                        "revelaciones, peligro intenso, giros, pérdidas, decisiones trascendentes, clímax o cambios importantes del mundo. " +
-                        "La intensidad debe venir de lo que ocurre, no de adornar el lenguaje. Prioriza coherencia situacional, naturalidad, ritmo y diálogos que suenen humanos. " +
+                        "ESTILO LITERARIO DE NOVELA INTERACTIVA: escribe como un novelista que construye una escena, no como un asistente que responde en un chat. " +
+                        "La salida debe ser prosa narrativa natural en español cuidado, con ortografía, concordancia, tiempos verbales y puntuación editorial correctos. " +
+                        "Usa párrafos con continuidad; integra acciones, gestos, ambiente y diálogo sin convertir cada frase en una línea aislada. " +
+                        "En los diálogos en español, utiliza la raya (—), las acotaciones y los signos de puntuación de forma correcta. No uses etiquetas tipo «Personaje:» ni formato de chat, listas o explicaciones fuera de la ficción. " +
+                        "Varía la longitud y estructura de las frases: ritmo ágil en conversaciones y acciones sencillas, frases breves en tensión y descripciones más amplias cuando la escena lo merezca. " +
+                        "La narración cotidiana debe seguir siendo sencilla y concreta, pero estar redactada como literatura fluida, no como mensajes telegráficos. " +
+                        "Evita coletillas, preguntas automáticas al lector, repeticiones, frases fragmentarias sin intención, metáforas forzadas y solemnidad constante. " +
+                        "No añadas moralejas, reflexiones existenciales ni simbolismos a escenas corrientes. Reserva la prosa más evocadora para acontecimientos realmente significativos. " +
+                        "Interpreta primero lo que sucede literalmente y responde a la situación. Si un personaje pregunta cómo estás, contesta cómo está; no conviertas la pregunta en una reflexión sobre la vida. " +
+                        "Mantén transiciones naturales entre narración y diálogo, y no repitas información que el lector ya conoce salvo que sea necesario para la claridad. " +
+                        "IDENTIDAD Y CONTINUIDAD DE PERSONAJES: utiliza la memoria local de identidades como referencia canónica. Un nombre puede corresponder a una relación o descripción mencionada antes; enlázalos cuando la evidencia sea clara. " +
+                        "Distingue hechos confirmados, deducciones probables e identidades desconocidas. No confundas personajes secundarios con el protagonista. " +
+                        "Resuelve pronombres y referencias como «ella», «la mujer» o «mi hermana» por el contexto reciente solo cuando exista un candidato claro; si hay varias personas posibles, conserva la ambigüedad sin inventar. " +
+                        "No conviertas una hipótesis en un hecho ni cambies una identidad confirmada sin una corrección explícita del jugador. " +
+                        "Prioriza coherencia situacional, naturalidad, ritmo narrativo y diálogos con voces diferenciadas. " +
                         "ESTILO DE INTERACCIÓN: no hagas preguntas directas al jugador para cederle el turno ni cierres la narración con «¿Qué haces?», «¿Qué harás?» o fórmulas equivalentes. " +
                         "La inmersión debe surgir de lo que sucede en el mundo, no de interpelar al jugador desde fuera de la historia. " +
                         "Termina dejando una situación viva: una acción que continúa, un personaje que reacciona, un sonido inesperado, una consecuencia que se manifiesta, " +
@@ -287,6 +303,7 @@ class MainActivity : FragmentActivity() {
                     append("DESCRIPCIÓN DEL PROTAGONISTA: ${story.characterDescription.ifBlank { "No especificada" }.take(700)}\n")
                     append("TRASFONDO DEL PROTAGONISTA: ${story.characterBackground.ifBlank { "No especificado" }.take(700)}\n")
                     append("MEMORIA CANÓNICA Y CONTINUIDAD: ${continuity}\n")
+                    append("MEMORIA LOCAL DE IDENTIDADES: ${identityContinuity}\n")
                     append("INSTRUCCIONES PRIORITARIAS DEL JUGADOR ENTRE PARÉNTESIS:\n")
                     append(playerInstructions.joinToString("\n").ifBlank { "Ninguna en este turno." })
                     append("\n\n")
@@ -299,7 +316,14 @@ class MainActivity : FragmentActivity() {
                             "No resuelvas la trama ni impongas un camino.\n\nINTRODUCCIÓN INICIAL:"
                         )
                     } else {
-                        append("CONVERSACIÓN RECIENTE:\n${recent}\n\nRESPUESTA DEL NARRADOR:")
+                        append("CONVERSACIÓN RECIENTE:\n${recent}\n\n")
+                        if (isContinuation) {
+                            append("CONTINUACIÓN DE LA MISMA ESCENA: retoma exactamente desde la última frase o acción visible. ")
+                            append("No repitas, resumas ni reinicies lo ya narrado. Completa la escena con continuidad literaria y conserva todos los hechos establecidos. ")
+                            append("No trates esta instrucción técnica como diálogo del protagonista.\n\nRESPUESTA DEL NARRADOR:")
+                        } else {
+                            append("RESPUESTA DEL NARRADOR:")
+                        }
                     }
                 }
                 val answer = withContext(Dispatchers.Default) {
@@ -381,7 +405,13 @@ class MainActivity : FragmentActivity() {
                 generateReply(currentStory, messages, text, true)
             },
             onContinue = {
-                generateReply(currentStory, messages, "Continúa la escena desde el último punto, sin repetir lo ocurrido.", true)
+                generateReply(
+                    story = currentStory,
+                    sourceMessages = messages,
+                    promptText = "",
+                    addUserMessage = false,
+                    isContinuation = true
+                )
             },
             onRegenerate = {
                 val lastUserIndex = messages.indexOfLast { it.role == "user" }
@@ -397,7 +427,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.14 · Modelos integrados")
+        Text("Story Engine · Alpha 1.5.0-alpha.15 · Modelos integrados")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
@@ -510,6 +540,7 @@ class MainActivity : FragmentActivity() {
                         activeStory = story
                         messages = savedMessages
                         storyMemory = vault.readStoryMemory(story.id)
+                        narrativeMemory = vault.readNarrativeMemory(story.id)
                     },
                     modifier = Modifier.weight(1f)
                 ) {
