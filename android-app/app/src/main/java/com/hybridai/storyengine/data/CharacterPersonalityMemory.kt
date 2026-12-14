@@ -86,13 +86,14 @@ data class CharacterPersonalityMemory(
     private fun removeTargetPrefix(instruction: String, isReset: Boolean): String {
         val prefixes = if (isReset) {
             listOf(
-                Regex("""(?iu)^recupera\s+(?:la\s+personalidad\s+(?:original|anterior)\s+de\s+)?"""),
-                Regex("""(?iu)^restablece\s+(?:la\s+personalidad\s+(?:original|anterior)\s+de\s+)?"""),
-                Regex("""(?iu)^vuelve\s+a\s+(?:la\s+personalidad\s+(?:original|anterior)\s+de\s+)?"""),
-                Regex("""(?iu)^recobra\s+(?:la\s+personalidad\s+(?:original|anterior)\s+de\s+)?"""),
+                Regex("""(?iu)^(?:recupera|restablece|recobra)\s+la\s+personalidad\s+(?:original|anterior)(?:\s+de\s+)?"""),
+                Regex("""(?iu)^vuelve\s+a\s+la\s+personalidad\s+(?:original|anterior)(?:\s+de\s+)?"""),
+                Regex("""(?iu)^recupera\s+"""),
+                Regex("""(?iu)^restablece\s+"""),
+                Regex("""(?iu)^vuelve\s+a\s+"""),
+                Regex("""(?iu)^recobra\s+"""),
                 Regex("""(?iu)^(?:elimina|quita)\s+(?:el\s+)?(?:cambio|modificación)\s+(?:de\s+)?""")
-            )
-        } else {
+            )        } else {
             listOf(
                 Regex("""(?iu)^haz\s+que\s+"""),
                 Regex("""(?iu)^quiero\s+que\s+"""),
