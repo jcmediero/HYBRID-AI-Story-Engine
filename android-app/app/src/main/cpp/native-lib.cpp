@@ -414,8 +414,11 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeModelInfo(
         return to_java(env, "Modelo no encontrado o contexto no inicializado.");
     }
     const ModelSession & session = *found->second;
+    const int32_t trained_context = llama_model_n_ctx_train(session.model);
     return to_java(env, "Contexto activo: " + std::to_string(session.context_tokens) +
-        " tokens · lote máximo: " + std::to_string(llama_n_batch(session.context)) + " tokens");
+        " tokens · contexto de entrenamiento GGUF: " + std::to_string(trained_context) +
+        " tokens · lote: " + std::to_string(llama_n_batch(session.context)) +
+        " · micro-lote: " + std::to_string(llama_n_ubatch(session.context)));
 #endif
 }
 
