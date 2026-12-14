@@ -40,38 +40,100 @@ data class CharacterPersonalityMemory(
         }.take(1800)
     }
 
+    /**
+     * Reads only explicit parenthetical directions. Character resolution prefers
+     * known names and aliases, longest first, so "mi hermana" cannot be mistaken
+     * for the target "mi" and ambiguous resets never guess a character.
+     */
     fun applyParentheticalText(text: String, identities: NarrativeMemory): CharacterPersonalityMemory {
         val updated = directives.toMutableList()
-        val parenthetical = Regex("""\(([^()]{3,500})\)""").findAll(text).map { it.groupValues[1].trim() }
+        val parenthetical = Regex("""\(([^()]{3,500})\)""")
+            .findAll(text)
+            .map { it.groupValues[1].trim() }
+
         val personalityTerms = Regex(
-            """(?iu)personalidad|carácter|caracter|temperamento|bromista|sarcas|desconfi|reservad|protector|cariños|solemn|cotidian|extrovert|introvert|frío|fria|distante|afectuos|impacient|sentido del humor|forma de hablar|manera de hablar|confianz|tímid|impulsiv|paciente|amable|serio|seria|voz|expresiv|directo|seca|seco|menos\s+|más\s+"""
+            """(?iu)personalidad|carácter|caracter|temperamento|bromist|sarcástic|sarcastic|desconfi|reservad|protector|cariños|solemn|cotidian|extrovert|introvert|frí[oa]|distante|afectuos|impacient|sentido del humor|forma de hablar|manera de hablar|confianz|tímid|impulsiv|paciente|amable|seri[oa]|voz|expresiv|direct[oa]|seca|seco|irónic|ironic|optimist|pesimist|educad|groser|hablador|callad|dulce|arisc|despreocupad|ansios|valiente|miedos[oa]|orgullos|humild"""
         )
-        val targetPattern = Regex(
-            """(?iu)^(?:recupera(?:\s+la\s+personalidad\s+(?:original|anterior)\s+de)?\s+|restablece(?:\s+la\s+personalidad\s+(?:original|anterior)\s+de)?\s+|haz que|quiero que|a partir de ahora[, ]*|desde ahora[, ]*|modifica(?:\s+la\s+personalidad\s+de)?\s*)(?:mi\s+)?([\p{L}][\p{L}'-]{1,35}|(?:mi\s+)?(?:hermana|hermano|madre|padre|pareja|amiga|amigo|personaje))\b"""
+        val resetTerms = Regex(
+            """(?iu)recupera|restablece|vuelve\s+a|recobra|elimina.{0,30}(?:cambio|modificación)|quita.{0,30}(?:cambio|modificación)"""
         )
+
         for (instruction in parenthetical) {
-            val isReset = Regex("""(?iu)(recupera|restablece|vuelve a|recobra).{0,45}(personalidad|carácter|caracter|como era antes|original|anterior)|elimina.{0,30}(cambio|modificación)""")
-                .containsMatchIn(instruction)
-            val targetMatch = targetPattern.find(instruction)
-            var rawTarget = targetMatch?.groupValues?.getOrNull(1)?.trim().orEmpty()
-            if (rawTarget.isBlank() && isReset) {
+            val isReset = resetTerms.containsMatchIn(instruction)
+            val targetText = removeTargetPrefix(instruction, isReset)
+            var target = resolveTarget(targetText, identities)
+
+            if (target.isBlank() && isReset) {
                 val knownTargets = updated.map { it.target }.distinct()
-                if (knownTargets.size == 1) rawTarget = knownTargets.single()
+                if (knownTargets.size == 1) target = knownTargets.single()
             }
-            if (rawTarget.isBlank()) continue
-            val known = identities.characters.firstOrNull { character ->
-                character.name.equals(rawTarget, true) ||
-                    character.aliases.any { it.equals(rawTarget, true) || it.equals("mi $rawTarget", true) }
-            }
-            val target = known?.name ?: rawTarget
+            if (target.isBlank()) continue
+
             if (isReset) {
-                updated.removeAll { it.target.equals(target, true) }
+                updated.removeAll { it.target.equals(target, ignoreCase = true) }
                 continue
             }
             if (!personalityTerms.containsMatchIn(instruction)) continue
-            updated += CharacterPersonalityDirective(target = target, instruction = instruction.take(500))
+
+            updated += CharacterPersonalityDirective(
+                target = target,
+                instruction = instruction.take(500)
+            )
         }
         return copy(directives = updated.takeLast(24))
+    }
+
+    private fun removeTargetPrefix(instruction: String, isReset: Boolean): String {
+        val prefixes = if (isReset) {
+            listOf(
+                Regex("""(?iu)^recupera\s+(?:la\s+personalidad\s+(?:original|anterior)\s+de\s+)?"""),
+                Regex("""(?iu)^restablece\s+(?:la\s+personalidad\s+(?:original|anterior)\s+de\s+)?"""),
+                Regex("""(?iu)^vuelve\s+a\s+(?:la\s+personalidad\s+(?:original|anterior)\s+de\s+)?"""),
+                Regex("""(?iu)^recobra\s+(?:la\s+personalidad\s+(?:original|anterior)\s+de\s+)?"""),
+                Regex("""(?iu)^(?:elimina|quita)\s+(?:el\s+)?(?:cambio|modificación)\s+(?:de\s+)?""")
+            )
+        } else {
+            listOf(
+                Regex("""(?iu)^haz\s+que\s+"""),
+                Regex("""(?iu)^quiero\s+que\s+"""),
+                Regex("""(?iu)^a\s+partir\s+de\s+ahora[, ]*"""),
+                Regex("""(?iu)^desde\s+ahora[, ]*"""),
+                Regex("""(?iu)^modifica\s+(?:la\s+personalidad\s+de\s+)?"""),
+                Regex("""(?iu)^cambia\s+(?:la\s+personalidad\s+de\s+)?""")
+            )
+        }
+        var remainder = instruction.trim()
+        for (prefix in prefixes) {
+            if (prefix.containsMatchIn(remainder)) {
+                remainder = prefix.replaceFirst(remainder, "").trim()
+                break
+            }
+        }
+        return remainder.trimStart(',', ':', ' ')
+    }
+
+    private fun resolveTarget(targetText: String, identities: NarrativeMemory): String {
+        val candidate = targetText.trim().trimStart(',', ':')
+        if (candidate.isBlank()) return ""
+
+        val knownReferences = identities.characters.flatMap { character ->
+            (listOf(character.name) + character.aliases).map { reference ->
+                reference.trim() to character.name
+            }
+        }.filter { it.first.isNotBlank() }
+            .sortedByDescending { it.first.length }
+
+        for ((reference, canonicalName) in knownReferences) {
+            if (candidate.startsWith(reference, ignoreCase = true)) {
+                val next = candidate.getOrNull(reference.length)
+                if (next == null || !next.isLetterOrDigit()) return canonicalName
+            }
+        }
+
+        val firstToken = Regex("""^[\p{L}][\p{L}'-]{0,35}""")
+            .find(candidate)?.value.orEmpty()
+        if (firstToken.equals("mi", ignoreCase = true)) return ""
+        return firstToken
     }
 
     companion object {
