@@ -5,6 +5,10 @@ project(hybrid_inference LANGUAGES C CXX)
 # commit. The build itself never downloads source or dependencies.
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+# Runtime-dispatched ARM kernels for mobile CPUs. KleidiAI includes Q4_K
+# kernels used by the Qwen3 Q4_K_M narrator, with safe feature detection.
+set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
+set(GGML_CPU_REPACK ON CACHE BOOL "" FORCE)
 set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
 set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
