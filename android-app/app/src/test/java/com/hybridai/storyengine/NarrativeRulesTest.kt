@@ -55,4 +55,24 @@ class NarrativeRulesTest {
             )
         )
     }
+
+    @Test
+    fun removesPersonalityOnlyMetaTextFromRecentDialogue() {
+        val result = removePersonalityOnlyParentheticalInstructions(
+            "Hermans (Haz que sea más bromista.) se acerca."
+        )
+
+        assertFalse(result.contains("Haz que sea más bromista"))
+        assertTrue(result.contains("Hermans"))
+        assertTrue(result.contains("se acerca"))
+    }
+
+    @Test
+    fun preservesNonPersonalityMetaInstructionsInRecentDialogue() {
+        val instruction = "(Recuerda que la llave está en el sótano.)"
+
+        assertTrue(
+            removePersonalityOnlyParentheticalInstructions(instruction).contains("Recuerda")
+        )
+    }
 }
