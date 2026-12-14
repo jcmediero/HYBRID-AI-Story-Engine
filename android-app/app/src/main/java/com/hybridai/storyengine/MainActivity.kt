@@ -266,9 +266,17 @@ class MainActivity : FragmentActivity() {
             streamingStatus = "Iniciando motor nativo…"
             var narratorPhase = false
             try {
-                val recent = updated.takeLast(10).joinToString("\n") { "${it.role.uppercase()}: ${it.text}" }.takeLast(2400)
+                val recent = updated.takeLast(10).joinToString("\\n") { message ->
+                    val excerpt = if (message.role == "user") {
+                        removePersonalityOnlyParentheticalInstructions(message.text)
+                    } else {
+                        message.text
+                    }
+                    "${message.role.uppercase()}: ${excerpt}"
+                }.takeLast(2400)
                 val memoryBeforeTurn = storyMemory
                 val playerInstructions = extractParentheticalInstructions(promptText)
+                val narratorInstructions = playerInstructions.filterNot(::isPersonalityOnlyDirection)
                 val continuity = if (shouldRunOrchestrator) {
                     runCatching {
                         val memoryPrompt =
@@ -388,7 +396,7 @@ class MainActivity : FragmentActivity() {
                     append("MEMORIA LOCAL DE IDENTIDADES: ${identityContinuity}\n")
                     append("DIRECCIÓN MANUAL DE PERSONALIDAD: ${personalityContinuity}\n")
                     append("INSTRUCCIONES PRIORITARIAS DEL JUGADOR ENTRE PARÉNTESIS:\n")
-                    append(playerInstructions.joinToString("\n").ifBlank { "Ninguna en este turno." })
+                    append(narratorInstructions.joinToString("\n").ifBlank { "Ninguna en este turno." })
                     append("\n\n")
                     if (isOpening) {
                         append(
