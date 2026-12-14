@@ -85,6 +85,12 @@ Cabecera obligatoria: `Authorization: Bearer <APP_ACCESS_TOKEN>`.
 6. Registrar coste estimado por turno y calidad narrativa.
 7. No enviar historias privadas reales durante la primera prueba.
 
+## Cliente Android experimental
+
+Se ha añadido `RemoteNarratorClient.kt` al paquete Android. Envía únicamente peticiones con rol `narrator` al gateway, consume eventos SSE y devuelve cada fragmento mediante un callback. Recoge las métricas de primer token y duración total.
+
+El cliente exige HTTPS y un token de aplicación de al menos 32 caracteres. No contiene ni recibe la clave del proveedor. **Todavía no está conectado a la pantalla de historias ni al selector de motores**: falta diseñar la configuración segura del gateway/token y el enrutamiento del rol Narrador. El Orquestador seguirá usando `NativeLlamaEngine`.
+
 ## Límites actuales
 
 - Es un gateway experimental, no una integración Android terminada.
