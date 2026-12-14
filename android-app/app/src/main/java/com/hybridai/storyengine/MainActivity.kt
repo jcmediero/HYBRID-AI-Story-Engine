@@ -382,10 +382,50 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 val answer = withContext(Dispatchers.Default) {
-                    engine.generate(narratorPrompt, EngineRole.NARRATOR) { stage, snapshot ->
-                        scope.launch(Dispatchers.Main) {
-                            streamingStatus = stage
-                            streamingText = snapshot
+                    if (remoteNarratorEnabled) {
+                        val settings = requireNotNull(savedRemoteSettings)
+                        val remoteClient = RemoteNarratorClient(
+                            gatewayBaseUrl = settings.gatewayUrl,
+                            appAccessToken = settings.accessToken,
+                            providerId = settings.providerId,
+                            modelId = settings.modelId
+                        )
+                        runCatching {
+                            remoteClient.generate(
+                                system = "Eres el motor Narrador de HYBRID AI. Sigue las instrucciones y devuelve únicamente la escena narrativa.",
+                                prompt = narratorPrompt,
+                                temperature = 0.85f,
+                                maxTokens = 576
+                            ) { fragment ->
+                                scope.launch(Dispatchers.Main) {
+                                    streamingStatus = "Generando con \${settings.providerId} · \${settings.modelId}"
+                                    streamingText += fragment
+                                }
+                            }.also {
+                                val metrics = remoteClient.lastMetrics
+                                withContext(Dispatchers.Main) {
+                                    notice = "Respuesta remota · primer texto \${metrics?.firstTokenMs ?: "?"} ms · total \${metrics?.totalMs ?: "?"} ms"
+                                }
+                            }
+                        }.getOrElse { remoteError ->
+                            if (!narratorLoaded) throw remoteError
+                            withContext(Dispatchers.Main) {
+                                notice = "Falló el Narrador remoto. Continúo en local: \${remoteError.message ?: "error de conexión"}"
+                                streamingText = ""
+                            }
+                            engine.generate(narratorPrompt, EngineRole.NARRATOR) { stage, snapshot ->
+                                scope.launch(Dispatchers.Main) {
+                                    streamingStatus = stage
+                                    streamingText = snapshot
+                                }
+                            }
+                        }
+                    } else {
+                        engine.generate(narratorPrompt, EngineRole.NARRATOR) { stage, snapshot ->
+                            scope.launch(Dispatchers.Main) {
+                                streamingStatus = stage
+                                streamingText = snapshot
+                            }
                         }
                     }
                 }.trim()
@@ -398,7 +438,11 @@ class MainActivity : FragmentActivity() {
                     "Escena dividida automáticamente en ${answerParts.size} mensajes."
                 } else {
                     "Respuesta guardada en la historia."
-                } + engine.lastMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                } + if (remoteNarratorEnabled) {
+                    remoteSettingsStore.read()?.let { " · remoto \${it.providerId}/\${it.modelId}" }.orEmpty()
+                } else {
+                    engine.lastMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                }
             } catch (error: ThermalProtectionException) {
                 streamingText = ""
                 streamingStatus = ""
