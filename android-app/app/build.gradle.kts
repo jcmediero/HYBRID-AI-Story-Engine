@@ -23,6 +23,7 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
 
+    // Alpha.18 keeps the larger Narrator context isolated to its model slot.
     // CI can provide a persistent keystore so successive APKs share the same
     // signing identity and Android can update the installed application.
     val signingStoreFile = System.getenv("ANDROID_SIGNING_STORE_FILE")
