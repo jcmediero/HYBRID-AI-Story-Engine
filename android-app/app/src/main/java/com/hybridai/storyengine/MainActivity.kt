@@ -398,19 +398,19 @@ class MainActivity : FragmentActivity() {
                                 maxTokens = 576
                             ) { fragment ->
                                 scope.launch(Dispatchers.Main) {
-                                    streamingStatus = "Generando con \${settings.providerId} · \${settings.modelId}"
+                                    streamingStatus = "Generando con ${settings.providerId} · ${settings.modelId}"
                                     streamingText += fragment
                                 }
                             }.also {
                                 val metrics = remoteClient.lastMetrics
                                 withContext(Dispatchers.Main) {
-                                    notice = "Respuesta remota · primer texto \${metrics?.firstTokenMs ?: "?"} ms · total \${metrics?.totalMs ?: "?"} ms"
+                                    notice = "Respuesta remota · primer texto ${metrics?.firstTokenMs ?: "?"} ms · total ${metrics?.totalMs ?: "?"} ms"
                                 }
                             }
                         }.getOrElse { remoteError ->
                             if (!narratorLoaded) throw remoteError
                             withContext(Dispatchers.Main) {
-                                notice = "Falló el Narrador remoto. Continúo en local: \${remoteError.message ?: "error de conexión"}"
+                                notice = "Falló el Narrador remoto. Continúo en local: ${remoteError.message ?: "error de conexión"}"
                                 streamingText = ""
                             }
                             engine.generate(narratorPrompt, EngineRole.NARRATOR) { stage, snapshot ->
@@ -439,7 +439,7 @@ class MainActivity : FragmentActivity() {
                 } else {
                     "Respuesta guardada en la historia."
                 } + if (remoteNarratorEnabled) {
-                    remoteSettingsStore.read()?.let { " · remoto \${it.providerId}/\${it.modelId}" }.orEmpty()
+                    remoteSettingsStore.read()?.let { " · remoto ${it.providerId}/${it.modelId}" }.orEmpty()
                 } else {
                     engine.lastMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
                 }
@@ -614,7 +614,7 @@ class MainActivity : FragmentActivity() {
                                     remoteModelId = selected?.narratorModels?.firstOrNull().orEmpty()
                                 }
                                 notice = if (options.isEmpty()) "El gateway no ofrece modelos configurados para el Narrador."
-                                    else "Catálogo remoto actualizado: \${options.size} proveedor(es)."
+                                    else "Catálogo remoto actualizado: ${options.size} proveedor(es)."
                             }.onFailure { notice = it.message ?: "No se pudo consultar el catálogo remoto." }
                         remoteCatalogLoading = false
                     }
