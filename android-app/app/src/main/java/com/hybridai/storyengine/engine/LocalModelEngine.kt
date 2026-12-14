@@ -108,7 +108,7 @@ class NativeLlamaEngine(
             } else {
                 null
             }
-            if (thermalListener != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && thermalListener != null) {
                 powerManager?.addThermalStatusListener(appContext.mainExecutor, thermalListener)
             }
             val result = try {
@@ -120,7 +120,7 @@ class NativeLlamaEngine(
                     callback
                 )
             } finally {
-                if (thermalListener != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && thermalListener != null) {
                     powerManager?.removeThermalStatusListener(thermalListener)
                 }
             }
