@@ -16,6 +16,11 @@
 namespace {
 std::mutex g_mutex;
 std::atomic<bool> g_cancel_requested{false};
+#ifdef HYBRID_WITH_LLAMA_CPP
+bool hybrid_abort_callback(void *) {
+    return g_cancel_requested.load(std::memory_order_relaxed);
+}
+#endif
 std::string g_last_error = "llama.cpp no está incluido. Añade el código upstream revisado en app/src/main/cpp/llama.cpp.";
 #ifdef HYBRID_WITH_LLAMA_CPP
 struct ModelSession {
@@ -72,6 +77,10 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
         context_params.n_batch = std::min<uint32_t>(context_params.n_ctx, 2048);
         context_params.n_threads = std::clamp(static_cast<int>(thread_count), 1, 16);
         context_params.n_threads_batch = context_params.n_threads;
+        // llama.cpp v1.1.1 supports aborting CPU graph execution through this callback.
+        // This lets the Stop button interrupt long prompt-prefill/decode operations.
+        context_params.abort_callback = hybrid_abort_callback;
+        context_params.abort_callback_data = nullptr;
         session->context = llama_init_from_model(session->model, context_params);
         if (!session->context) throw std::runtime_error("No se pudo crear el contexto de inferencia.");
         session->context_tokens = llama_n_ctx(session->context);
@@ -167,7 +176,15 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             return to_java(env, "HYBRID_CANCELLED:");
         }
         int decode_status = llama_decode(s.context, batch);
-        if (decode_status != 0) { llama_batch_free(batch); throw std::runtime_error("Error al procesar el prompt en llama_decode."); }
+        if (decode_status == 2 || g_cancel_requested.load()) {
+            llama_batch_free(batch);
+            g_last_error.clear();
+            return to_java(env, "HYBRID_CANCELLED:");
+        }
+        if (decode_status != 0) {
+            llama_batch_free(batch);
+            throw std::runtime_error("Error al procesar el prompt en llama_decode (código " + std::to_string(decode_status) + ").");
+        }
         std::string output;
         std::vector<char> piece(8192);
         bool cancelled = g_cancel_requested.load();
@@ -181,6 +198,11 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             batch.token[0] = token; batch.pos[0] = static_cast<llama_pos>(tokens.size() + i);
             batch.n_seq_id[0] = 1; batch.seq_id[0][0] = 0; batch.logits[0] = true; batch.n_tokens = 1;
             decode_status = llama_decode(s.context, batch);
+            if (decode_status == 2 || g_cancel_requested.load()) {
+                llama_batch_free(batch);
+                g_last_error.clear();
+                return to_java(env, std::string("HYBRID_CANCELLED:") + output);
+            }
             if (decode_status != 0) {
                 llama_batch_free(batch);
                 throw std::runtime_error("llama_decode falló durante la generación (código " + std::to_string(decode_status) + ").");
