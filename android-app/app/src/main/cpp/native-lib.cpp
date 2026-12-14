@@ -256,50 +256,89 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         } else {
             llama_memory_clear(memory, true);
         }
-        if (tokens.size() - reuse_tokens > static_cast<size_t>(llama_n_batch(s.context)))
-            throw std::runtime_error("La parte nueva del prompt supera el lote máximo configurado para este modelo.");
+        const size_t new_token_count = tokens.size() - reuse_tokens;
+        const size_t configured_batch = static_cast<size_t>(llama_n_batch(s.context));
+        if (configured_batch == 0)
+            throw std::runtime_error("El motor informó de un lote máximo igual a cero.");
 
-        // Until this turn finishes cleanly, do not advertise the cache as reusable.
+        // Process long prompts in bounded chunks. This limits peak working memory
+        // and gives the UI regular progress updates during the prefill phase.
+        constexpr size_t prefill_chunk_limit = 256;
+        const size_t prefill_chunk_size = std::min(prefill_chunk_limit, configured_batch);
         s.cache_valid = false;
-        llama_batch batch = llama_batch_init(static_cast<int32_t>(tokens.size() - reuse_tokens + 1), 0, 1);
+        llama_batch batch = llama_batch_init(static_cast<int32_t>(prefill_chunk_size), 0, 1);
         if (!batch.token) throw std::runtime_error("No se pudo reservar el lote de tokens.");
-        for (size_t i = reuse_tokens; i < tokens.size(); ++i) {
-            const size_t batch_index = i - reuse_tokens;
-            batch.token[batch_index] = tokens[i];
-            batch.pos[batch_index] = static_cast<llama_pos>(i);
-            batch.n_seq_id[batch_index] = 1; batch.seq_id[batch_index][0] = 0;
-            batch.logits[batch_index] = (i == tokens.size() - 1);
-        }
-        batch.n_tokens = static_cast<int32_t>(tokens.size() - reuse_tokens);
         if (g_cancel_requested.load()) {
             llama_batch_free(batch);
             llama_memory_clear(memory, true);
             s.cache_valid = false;
             return to_java(env, "HYBRID_CANCELLED:");
         }
-        report("Procesando prompt (" + std::to_string(tokens.size() - reuse_tokens) +
-               " tokens nuevos, " + std::to_string(reuse_tokens) + " reutilizados)…", "");
+
+        report("Preparando procesamiento por bloques: " + std::to_string(new_token_count) +
+               " tokens nuevos, " + std::to_string(reuse_tokens) + " reutilizados…", "");
         const auto prefill_started = std::chrono::steady_clock::now();
-        int decode_status = llama_decode(s.context, batch);
+        int decode_status = 0;
+        size_t processed_tokens = 0;
+        while (processed_tokens < new_token_count) {
+            if (g_cancel_requested.load()) {
+                const auto prefill_finished = std::chrono::steady_clock::now();
+                const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    prefill_finished - prefill_started).count();
+                const auto total_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    prefill_finished - request_started).count();
+                g_last_metrics = make_metrics(tokens.size(), reuse_tokens, 0, tokenization_ms, prefill_ms,
+                                              -1, -1, 0, total_ms, "CANCEL");
+                llama_batch_free(batch);
+                llama_memory_clear(memory, true);
+                s.cache_valid = false;
+                g_last_error.clear();
+                return to_java(env, "HYBRID_CANCELLED:");
+            }
+
+            const size_t chunk_count = std::min(prefill_chunk_size, new_token_count - processed_tokens);
+            batch.n_tokens = static_cast<int32_t>(chunk_count);
+            for (size_t j = 0; j < chunk_count; ++j) {
+                const size_t token_index = reuse_tokens + processed_tokens + j;
+                batch.token[j] = tokens[token_index];
+                batch.pos[j] = static_cast<llama_pos>(token_index);
+                batch.n_seq_id[j] = 1;
+                batch.seq_id[j][0] = 0;
+                batch.logits[j] = (token_index == tokens.size() - 1);
+            }
+
+            decode_status = llama_decode(s.context, batch);
+            processed_tokens += chunk_count;
+            if (decode_status == 2 || g_cancel_requested.load()) {
+                const auto prefill_finished = std::chrono::steady_clock::now();
+                const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    prefill_finished - prefill_started).count();
+                const auto total_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    prefill_finished - request_started).count();
+                g_last_metrics = make_metrics(tokens.size(), reuse_tokens, 0, tokenization_ms, prefill_ms,
+                                              -1, -1, 0, total_ms, "CANCEL");
+                llama_batch_free(batch);
+                llama_memory_clear(memory, true);
+                s.cache_valid = false;
+                g_last_error.clear();
+                return to_java(env, "HYBRID_CANCELLED:");
+            }
+            if (decode_status != 0) {
+                llama_batch_free(batch);
+                throw std::runtime_error("Error al procesar el prompt en llama_decode (código " +
+                                         std::to_string(decode_status) + ") tras " +
+                                         std::to_string(processed_tokens) + " de " +
+                                         std::to_string(new_token_count) + " tokens.");
+            }
+
+            report("Procesando prompt (" + std::to_string(processed_tokens) + "/" +
+                   std::to_string(new_token_count) + " tokens nuevos, " +
+                   std::to_string(reuse_tokens) + " reutilizados)…", "");
+        }
         const auto prefill_finished = std::chrono::steady_clock::now();
         const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
             prefill_finished - prefill_started).count();
-        if (decode_status == 2 || g_cancel_requested.load()) {
-            const auto total_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now() - request_started).count();
-            g_last_metrics = make_metrics(tokens.size(), reuse_tokens, 0, tokenization_ms, prefill_ms,
-                                          -1, -1, 0, total_ms, "CANCEL");
-            llama_batch_free(batch);
-            llama_memory_clear(memory, true);
-            s.cache_valid = false;
-            g_last_error.clear();
-            return to_java(env, "HYBRID_CANCELLED:");
-        }
-        if (decode_status != 0) {
-            llama_batch_free(batch);
-            throw std::runtime_error("Error al procesar el prompt en llama_decode (código " + std::to_string(decode_status) + ").");
-        }
-        s.cached_prompt_tokens = tokens;
+                s.cached_prompt_tokens = tokens;
         s.cache_valid = true;
         report("Prompt procesado en " + std::to_string(prefill_ms) + " ms (" +
                std::to_string(reuse_tokens) + " tokens reutilizados). Generando respuesta…", "");
