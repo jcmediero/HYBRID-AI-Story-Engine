@@ -54,7 +54,7 @@ data class NarrativeMemory(
         if (text.isBlank()) return this
         val updated = characters.toMutableList()
         val patterns = listOf(
-            Regex("""(?iu)\bmi\s+(hermana|hermano|madre|padre|hija|hijo|prima|primo|abuela|abuelo|esposa|esposo|pareja|amiga|amigo)\s+(?:se llama|llamada|llamado|es)\s+([\p{Lu}][\p{L}'-]{1,30})"""),
+            """(?iu)\b(?:se llama|llamada|llamado|es)\s+([\p{Lu}][\p{L}'-]{1,30})"""
             Regex("""(?iu)\b([\p{Lu}][\p{L}'-]{1,30})\s+es\s+mi\s+(hermana|hermano|madre|padre|hija|hijo|prima|primo|abuela|abuelo|esposa|esposo|pareja|amiga|amigo)\b"""),
             Regex("""(?iu)\bmi\s+(hermana|hermano|madre|padre|hija|hijo|prima|primo|abuela|abuelo|esposa|esposo|pareja|amiga|amigo),?\s+([\p{Lu}][\p{L}'-]{1,30})\b""")
         )
@@ -90,10 +90,10 @@ data class NarrativeMemory(
             "hermana", "hermano", "madre", "padre", "hija", "hijo", "prima", "primo",
             "abuela", "abuelo", "esposa", "esposo", "pareja", "amiga", "amigo"
         ).filter { relation ->
-            Regex("""(?iu)\\b${relation}\\b""").containsMatchIn(contextText)
+            Regex("""(?iu)\b${relation}\b""").containsMatchIn(contextText)
         }.distinct()
         val contextualName = Regex(
-            """(?iu)\\b(?:se llama|llamada|llamado|es)\\s+([\\p{Lu}][\\p{L}'-]{1,30})"""
+            """(?iu)\b(?:se llama|llamada|llamado|es)\s+([\p{Lu}][\p{L}'-]{1,30})"""
         ).find(text)?.groupValues?.getOrNull(1)
         if (contextualRelations.size == 1 && !contextualName.isNullOrBlank()) {
             val relation = contextualRelations.single()
