@@ -288,35 +288,36 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = "Iniciando generación del Narrador…"
                 val narratorPrompt = buildString {
                     append(
-                        "Eres el Narrador de una historia interactiva. Narra el mundo y da voz a todos los personajes secundarios. " +
-                        "Escribe prosa natural en español, con diálogos directos y voces diferenciadas. " +
-                        "Respeta la premisa, la continuidad y las personalidades establecidas. " +
-                        "Nunca decidas, inventes ni repitas las palabras, pensamientos, emociones o acciones del protagonista: " +
-                        "sus mensajes ya son sus acciones. Narra las respuestas del mundo y de los demás personajes. " +
-                        "Las instrucciones del jugador entre paréntesis son órdenes meta prioritarias; aplícalas sin convertirlas en diálogo. " +
-                        "No inventes hechos canónicos ni conocimientos que los personajes no tengan. " +
-                        "Haz avanzar ligeramente la escena con reacciones e iniciativas creíbles, sin imponer giros ni cerrar el turno con preguntas automáticas. " +
-                        "Mantén el tono y el ritmo adecuados; evita repeticiones, explicaciones externas y solemnidad innecesaria. " +
-                        "Deja la situación abierta para que el protagonista pueda intervenir.\n\n"
+                        "Eres el Narrador de una historia interactiva. Escribe en español natural y da voz al mundo y a los personajes secundarios. " +
+                        "Nunca decidas ni atribuyas al protagonista palabras, pensamientos, emociones o acciones: el jugador controla al protagonista. " +
+                        "Las instrucciones entre paréntesis son órdenes meta prioritarias; aplícalas sin convertirlas en diálogo. " +
+                        "Respeta premisa, hechos, conocimientos, continuidad y personalidades. " +
+                        "Usa diálogos naturales y voces diferenciadas; evita repeticiones y explicaciones fuera de la ficción. " +
+                        "Haz avanzar la escena con reacciones plausibles, sin imponer giros. Deja espacio para que el jugador intervenga.\\n\\n"
                     )
-                    append("TÍTULO: ${story.title.take(100)}\nPREMISA: ${story.premise.take(700)}\n")
-                    append("PROTAGONISTA: ${story.characterName.ifBlank { "Sin nombre definido" }}\n")
-                    append("DESCRIPCIÓN: ${story.characterDescription.ifBlank { "No especificada" }.take(700)}\n")
-                    append("TRASFONDO: ${story.characterBackground.ifBlank { "No especificado" }.take(700)}\n")
-                    append("CONTINUIDAD: ${continuity}\n")
-                    append("IDENTIDADES: ${identityContinuity}\n")
-                    append("PERSONALIDAD: ${personalityContinuity}\n")
+                    append("TÍTULO: ${story.title.take(100)}\\n")
+                    if (story.premise.isNotBlank()) append("PREMISA: ${story.premise.take(700)}\\n")
+                    if (story.characterName.isNotBlank()) append("PROTAGONISTA: ${story.characterName}\\n")
+                    if (story.characterDescription.isNotBlank()) append("DESCRIPCIÓN: ${story.characterDescription.take(700)}\\n")
+                    if (story.characterBackground.isNotBlank()) append("TRASFONDO: ${story.characterBackground.take(700)}\\n")
+                    val hasCanonicalContinuity = memoryBeforeTurn.summary.isNotBlank() ||
+                        memoryBeforeTurn.characters.isNotEmpty() || memoryBeforeTurn.relationships.isNotEmpty() ||
+                        memoryBeforeTurn.facts.isNotEmpty() || memoryBeforeTurn.locations.isNotEmpty() ||
+                        memoryBeforeTurn.openThreads.isNotEmpty()
+                    if (hasCanonicalContinuity) append("CONTINUIDAD:\\n${continuity}\\n")
+                    if (narrativeMemory.characters.isNotEmpty()) append("IDENTIDADES:\\n${identityContinuity}\\n")
+                    if (personalityMemory.directives.isNotEmpty()) append("PERSONALIDAD:\\n${personalityContinuity}\\n")
                     if (narratorInstructions.isNotEmpty()) {
-                        append("INSTRUCCIONES DEL JUGADOR: ${narratorInstructions.joinToString("\n")}\n")
+                        append("INSTRUCCIONES DEL JUGADOR:\\n${narratorInstructions.joinToString("\\n")}\\n")
                     }
                     if (isOpening) {
-                        append("Escribe una apertura concreta e inmersiva de 80-140 palabras. Presenta el entorno y algo que esté ocurriendo, sin decidir acciones del protagonista.\n\nINTRODUCCIÓN:")
+                        append("Escribe una apertura inmersiva de 80-140 palabras. Presenta el entorno y algo que ocurre, sin decidir acciones del protagonista.\\n\\nINTRODUCCIÓN:")
                     } else {
-                        append("ESCENA RECIENTE:\n${recent}\n")
+                        append("ESCENA RECIENTE:\\n${recent}\\n")
                         if (isContinuation) {
-                            append("Continúa exactamente desde la última acción o frase. No repitas ni resumas lo anterior.\n")
+                            append("Continúa desde la última acción o frase. No repitas ni resumas lo anterior.\\n")
                         }
-                        append("\nRESPUESTA DEL NARRADOR:")
+                        append("\\nRESPUESTA DEL NARRADOR:")
                     }
                 }
                 val answer = withContext(Dispatchers.Default) {
