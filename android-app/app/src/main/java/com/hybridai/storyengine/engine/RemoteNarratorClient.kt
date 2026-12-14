@@ -53,11 +53,13 @@ class RemoteNarratorClient(
             "La dirección del gateway no es válida."
         }
 
+        lastMetrics = null
         val started = SystemClock.elapsedRealtime()
         var firstTokenMs: Long? = null
         val output = StringBuilder()
         val connection = (URL("$base/api/generate/stream").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
+            instanceFollowRedirects = false
             connectTimeout = connectTimeoutMs
             readTimeout = readTimeoutMs
             doOutput = true
@@ -83,16 +85,13 @@ class RemoteNarratorClient(
 
             val status = connection.responseCode
             if (status !in 200..299) {
-                val detail = runCatching {
-                    connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                }.getOrNull().orEmpty()
                 throw IllegalStateException(
                     when (status) {
                         401, 403 -> "El gateway remoto ha rechazado la autenticación."
                         429 -> "El proveedor remoto ha alcanzado su límite de solicitudes."
                         in 500..599 -> "El servicio remoto no está disponible (HTTP $status)."
                         else -> "El gateway remoto ha rechazado la petición (HTTP $status)."
-                    } + if (detail.isBlank()) "" else " $detail"
+                    }
                 )
             }
 
