@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 interface LocalModelEngine {
     val isReady: Boolean
@@ -77,7 +78,15 @@ class NativeLlamaEngine(
         require(prompt.isNotBlank()) { "El prompt está vacío." }
         mutex.withLock {
             val handle = handles[role] ?: error("No hay un modelo cargado para el rol $role.")
-            val profile = selectThreadProfile()
+            val thermalStatus = currentThermalStatus()
+            if (isCriticalThermalStatus(thermalStatus)) {
+                throw ThermalProtectionException()
+            }
+            val profile = resolveThermalThreadProfile(
+                thermalStatus,
+                config.threadCount,
+                config.batchThreadCount
+            )
             bridge.nativeSetThreads(handle, profile.generationThreads, profile.batchThreads)
             val temperature = if (role == EngineRole.ORCHESTRATOR) 0.2f else 0.85f
             bridge.nativeResetCancellation()
@@ -86,7 +95,38 @@ class NativeLlamaEngine(
                     override fun onProgress(stage: String, text: String) = listener(stage, text)
                 }
             }
-            val result = bridge.nativeGenerate(handle, prompt, config.maxTokens.coerceIn(1, 4096), temperature, callback)
+            val thermalAbort = AtomicBoolean(false)
+            val thermalListener = if (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && powerManager != null
+            ) {
+                PowerManager.OnThermalStatusChangedListener { status ->
+                    if (isCriticalThermalStatus(status)) {
+                        thermalAbort.set(true)
+                        bridge.nativeCancelGeneration()
+                    }
+                }
+            } else {
+                null
+            }
+            if (thermalListener != null) {
+                powerManager?.addThermalStatusListener(appContext.mainExecutor, thermalListener)
+            }
+            val result = try {
+                bridge.nativeGenerate(
+                    handle,
+                    prompt,
+                    config.maxTokens.coerceIn(1, 4096),
+                    temperature,
+                    callback
+                )
+            } finally {
+                if (thermalListener != null) {
+                    powerManager?.removeThermalStatusListener(thermalListener)
+                }
+            }
+            if (thermalAbort.get() && result.startsWith("HYBRID_CANCELLED:")) {
+                throw ThermalProtectionException(result.removePrefix("HYBRID_CANCELLED:"))
+            }
             lastMetrics = "${profile.label} · ${bridge.nativeLastMetrics()}"
             if (result.startsWith("HYBRID_CANCELLED:")) {
                 throw GenerationCancelledException(result.removePrefix("HYBRID_CANCELLED:"))
@@ -101,40 +141,12 @@ class NativeLlamaEngine(
         }
     }
 
-    private data class ThreadProfile(
-        val generationThreads: Int,
-        val batchThreads: Int,
-        val label: String
-    )
-
-    /**
-     * Android exposes a coarse thermal state, not a reliable CPU temperature.
-     * Read it before each inference and reduce parallelism when the system
-     * reports sustained heat. Never change llama.cpp thread counts mid-decode.
-     */
-    private fun selectThreadProfile(): ThreadProfile {
-        val status = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+    private fun currentThermalStatus(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             runCatching { powerManager?.currentThermalStatus ?: -1 }.getOrDefault(-1)
         } else {
             -1
         }
-        return when (status) {
-            PowerManager.THERMAL_STATUS_MODERATE ->
-                ThreadProfile(2, 3, "Perfil térmico moderado · 2/3 hilos")
-            PowerManager.THERMAL_STATUS_SEVERE ->
-                ThreadProfile(1, 2, "Perfil térmico alto · 1/2 hilos")
-            PowerManager.THERMAL_STATUS_CRITICAL,
-            PowerManager.THERMAL_STATUS_EMERGENCY,
-            PowerManager.THERMAL_STATUS_SHUTDOWN ->
-                ThreadProfile(1, 1, "Perfil térmico crítico · 1/1 hilos")
-            else ->
-                ThreadProfile(
-                    config.threadCount.coerceIn(1, 16),
-                    config.batchThreadCount.coerceIn(1, 16),
-                    "Perfil equilibrado · ${config.threadCount}/${config.batchThreadCount} hilos"
-                )
-        }
-    }
 
     fun cancelGeneration() {
         bridge.nativeCancelGeneration()
