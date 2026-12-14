@@ -1,11 +1,14 @@
 package com.hybridai.storyengine.engine
 
 import android.content.Context
+import android.os.Build
+import android.os.PowerManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 
 interface LocalModelEngine {
     val isReady: Boolean
@@ -20,9 +23,10 @@ enum class EngineRole { ORCHESTRATOR, NARRATOR }
 
 data class ModelConfig(
     val contextSize: Int = 2048,
-    val threadCount: Int = Runtime.getRuntime().availableProcessors().coerceIn(2, 4),
-    // Prompt prefill uses a separate, slightly wider CPU pool; generation keeps the cooler default.
-    val batchThreadCount: Int = Runtime.getRuntime().availableProcessors().coerceIn(4, 6),
+    // A balanced default for sustained mobile inference. Thermal status may
+    // lower these values before a new request if Android reports excess heat.
+    val threadCount: Int = Runtime.getRuntime().availableProcessors().coerceIn(2, 3),
+    val batchThreadCount: Int = Runtime.getRuntime().availableProcessors().coerceIn(3, 4),
     val gpuLayers: Int = 0,
     val maxTokens: Int = 576
 )
@@ -37,6 +41,7 @@ class NativeLlamaEngine(
     private val bridge: NativeBridge = NativeBridge()
 ) : LocalModelEngine, AutoCloseable {
     private val appContext = context.applicationContext
+    private val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
     private val modelsDir = File(appContext.filesDir, "models").canonicalFile.apply { mkdirs() }
     @Volatile var lastMetrics: String = ""
         private set
@@ -55,6 +60,15 @@ class NativeLlamaEngine(
             require(file.parentFile == modelsDir && file.isFile && file.length() > 0) {
                 "No se encuentra el GGUF en la carpeta privada de modelos: ${file.name}"
             }
+            val thermalStatus = currentThermalStatus()
+            if (isCriticalThermalStatus(thermalStatus)) {
+                throw ThermalProtectionException()
+            }
+            val profile = resolveThermalThreadProfile(
+                thermalStatus,
+                config.threadCount,
+                config.batchThreadCount
+            )
             unloadModelInternal(role)
             val handle = bridge.nativeLoadModel(
                 file.absolutePath,
@@ -63,13 +77,7 @@ class NativeLlamaEngine(
                 config.gpuLayers.coerceIn(0, 999)
             )
             check(handle != 0L) { bridge.nativeLastError().ifBlank { "No se pudo cargar el modelo nativo." } }
-            // Keep token-by-token generation at the conservative thread count while
-            // allowing prompt batches to use more cores during the expensive prefill.
-            bridge.nativeSetThreads(
-                handle,
-                config.threadCount.coerceIn(1, 16),
-                config.batchThreadCount.coerceIn(1, 16)
-            )
+            bridge.nativeSetThreads(handle, profile.generationThreads, profile.batchThreads)
             handles[role] = handle
         } }
     }
@@ -78,6 +86,16 @@ class NativeLlamaEngine(
         require(prompt.isNotBlank()) { "El prompt está vacío." }
         mutex.withLock {
             val handle = handles[role] ?: error("No hay un modelo cargado para el rol $role.")
+            val thermalStatus = currentThermalStatus()
+            if (isCriticalThermalStatus(thermalStatus)) {
+                throw ThermalProtectionException()
+            }
+            val profile = resolveThermalThreadProfile(
+                thermalStatus,
+                config.threadCount,
+                config.batchThreadCount
+            )
+            bridge.nativeSetThreads(handle, profile.generationThreads, profile.batchThreads)
             val temperature = if (role == EngineRole.ORCHESTRATOR) 0.2f else 0.85f
             bridge.nativeResetCancellation()
             val callback = onProgress?.let { listener ->
@@ -85,8 +103,39 @@ class NativeLlamaEngine(
                     override fun onProgress(stage: String, text: String) = listener(stage, text)
                 }
             }
-            val result = bridge.nativeGenerate(handle, prompt, config.maxTokens.coerceIn(1, 4096), temperature, callback)
-            lastMetrics = bridge.nativeLastMetrics()
+            val thermalAbort = AtomicBoolean(false)
+            val thermalListener = if (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && powerManager != null
+            ) {
+                PowerManager.OnThermalStatusChangedListener { status ->
+                    if (isCriticalThermalStatus(status)) {
+                        thermalAbort.set(true)
+                        bridge.nativeCancelGeneration()
+                    }
+                }
+            } else {
+                null
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && thermalListener != null) {
+                powerManager?.addThermalStatusListener(appContext.mainExecutor, thermalListener)
+            }
+            val result = try {
+                bridge.nativeGenerate(
+                    handle,
+                    prompt,
+                    config.maxTokens.coerceIn(1, 4096),
+                    temperature,
+                    callback
+                )
+            } finally {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && thermalListener != null) {
+                    powerManager?.removeThermalStatusListener(thermalListener)
+                }
+            }
+            if (thermalAbort.get() && result.startsWith("HYBRID_CANCELLED:")) {
+                throw ThermalProtectionException(result.removePrefix("HYBRID_CANCELLED:"))
+            }
+            lastMetrics = "${profile.label} · ${bridge.nativeLastMetrics()}"
             if (result.startsWith("HYBRID_CANCELLED:")) {
                 throw GenerationCancelledException(result.removePrefix("HYBRID_CANCELLED:"))
             }
@@ -99,6 +148,13 @@ class NativeLlamaEngine(
             result
         }
     }
+
+    private fun currentThermalStatus(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching { powerManager?.currentThermalStatus ?: -1 }.getOrDefault(-1)
+        } else {
+            -1
+        }
 
     fun cancelGeneration() {
         bridge.nativeCancelGeneration()

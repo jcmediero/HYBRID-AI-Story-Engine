@@ -27,8 +27,10 @@ import com.hybridai.storyengine.data.Story
 import com.hybridai.storyengine.data.VaultStore
 import com.hybridai.storyengine.data.StoryMemory
 import com.hybridai.storyengine.data.NarrativeMemory
+import com.hybridai.storyengine.data.CharacterPersonalityMemory
 import com.hybridai.storyengine.engine.EngineRole
 import com.hybridai.storyengine.engine.NativeLlamaEngine
+import com.hybridai.storyengine.engine.ThermalProtectionException
 import com.hybridai.storyengine.engine.GenerationCancelledException
 import com.hybridai.storyengine.engine.GenerationLimitException
 
@@ -68,7 +70,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.16", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.17", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -103,6 +105,8 @@ class MainActivity : FragmentActivity() {
     var suppressAutoOpening by remember { mutableStateOf(false) }
     var storyMemory by remember { mutableStateOf(StoryMemory()) }
     var narrativeMemory by remember { mutableStateOf(NarrativeMemory()) }
+    var personalityMemory by remember { mutableStateOf(CharacterPersonalityMemory()) }
+    var undoPersonalityMemory by remember { mutableStateOf<CharacterPersonalityMemory?>(null) }
     var testPrompt by remember { mutableStateOf("Escribe el comienzo de una historia de fantasía oscura en dos párrafos.") }
     var generatedText by remember { mutableStateOf("") }
     var streamingText by remember { mutableStateOf("") }
@@ -174,6 +178,7 @@ class MainActivity : FragmentActivity() {
         undoMessages = messages
         undoStoryMemory = storyMemory
         undoNarrativeMemory = narrativeMemory
+        undoPersonalityMemory = personalityMemory
         val updated = if (includeFollowing) messages.take(index)
             else messages.filterIndexed { messageIndex, _ -> messageIndex != index }
         persist(updated, story)
@@ -193,6 +198,12 @@ class MainActivity : FragmentActivity() {
         }
         narrativeMemory = rebuilt
         vault.writeNarrativeMemory(story.id, rebuilt)
+        var rebuiltPersonality = CharacterPersonalityMemory()
+        updated.filter { it.role == "user" }.forEach { playerMessage ->
+            rebuiltPersonality = rebuiltPersonality.applyParentheticalText(playerMessage.text, rebuilt)
+        }
+        personalityMemory = rebuiltPersonality
+        vault.writePersonalityMemory(story.id, rebuiltPersonality)
         notice = if (includeFollowing) "Mensaje y mensajes posteriores eliminados. La memoria narrativa se ha reconstruido."
             else "Mensaje eliminado. La memoria narrativa se ha reconstruido."
     }
@@ -203,9 +214,11 @@ class MainActivity : FragmentActivity() {
         persist(previousMessages, story)
         undoStoryMemory?.let { storyMemory = it; vault.writeStoryMemory(story.id, it) }
         undoNarrativeMemory?.let { narrativeMemory = it; vault.writeNarrativeMemory(story.id, it) }
+        undoPersonalityMemory?.let { personalityMemory = it; vault.writePersonalityMemory(story.id, it) }
         undoMessages = null
         undoStoryMemory = null
         undoNarrativeMemory = null
+        undoPersonalityMemory = null
         notice = "Último borrado deshecho."
     }
 
@@ -225,6 +238,7 @@ class MainActivity : FragmentActivity() {
         undoMessages = null
         undoStoryMemory = null
         undoNarrativeMemory = null
+        undoPersonalityMemory = null
         val updated = if (addUserMessage) sourceMessages + ChatMessage(role = "user", text = promptText) else sourceMessages
         // Persist the user's contribution even when no local Narrator has been loaded yet.
         // This keeps chat history usable during initial model setup and across app restarts.
@@ -235,8 +249,11 @@ class MainActivity : FragmentActivity() {
                 sourceMessages.takeLast(8).joinToString("\n") { it.text }
             )
             vault.writeNarrativeMemory(story.id, narrativeMemory)
+            personalityMemory = personalityMemory.applyParentheticalText(promptText, narrativeMemory)
+            vault.writePersonalityMemory(story.id, personalityMemory)
         }
         val identityContinuity = narrativeMemory.toPromptText()
+        val personalityContinuity = personalityMemory.toPromptText()
         if (!narratorLoaded) {
             notice = "Mensaje guardado. Carga el Narrador integrado para recibir respuestas. El Orquestador puede cargarse después."
             return
@@ -250,9 +267,17 @@ class MainActivity : FragmentActivity() {
             streamingStatus = "Iniciando motor nativo…"
             var narratorPhase = false
             try {
-                val recent = updated.takeLast(10).joinToString("\n") { "${it.role.uppercase()}: ${it.text}" }.takeLast(2400)
+                val recent = updated.takeLast(10).joinToString("\n") { message ->
+                    val excerpt = if (message.role == "user") {
+                        removePersonalityOnlyParentheticalInstructions(message.text)
+                    } else {
+                        message.text
+                    }
+                    "${message.role.uppercase()}: ${excerpt}"
+                }.takeLast(2400)
                 val memoryBeforeTurn = storyMemory
                 val playerInstructions = extractParentheticalInstructions(promptText)
+                val narratorInstructions = playerInstructions.filterNot(::isPersonalityOnlyDirection)
                 val continuity = if (shouldRunOrchestrator) {
                     runCatching {
                         val memoryPrompt =
@@ -370,8 +395,9 @@ class MainActivity : FragmentActivity() {
                     append("TRASFONDO DEL PROTAGONISTA: ${story.characterBackground.ifBlank { "No especificado" }.take(700)}\n")
                     append("MEMORIA CANÓNICA Y CONTINUIDAD: ${continuity}\n")
                     append("MEMORIA LOCAL DE IDENTIDADES: ${identityContinuity}\n")
+                    append("DIRECCIÓN MANUAL DE PERSONALIDAD: ${personalityContinuity}\n")
                     append("INSTRUCCIONES PRIORITARIAS DEL JUGADOR ENTRE PARÉNTESIS:\n")
-                    append(playerInstructions.joinToString("\n").ifBlank { "Ninguna en este turno." })
+                    append(narratorInstructions.joinToString("\n").ifBlank { "Ninguna en este turno." })
                     append("\n\n")
                     if (isOpening) {
                         append(
@@ -410,6 +436,16 @@ class MainActivity : FragmentActivity() {
                 } else {
                     "Respuesta guardada en la historia."
                 } + engine.lastMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+            } catch (error: ThermalProtectionException) {
+                streamingText = ""
+                streamingStatus = ""
+                val partialParts = splitNarrativeSegments(error.partialText)
+                if (narratorPhase && partialParts.isNotEmpty()) {
+                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it, isIncomplete = true) }, story)
+                    notice = "Se detuvo la generación por temperatura elevada. Se han guardado ${partialParts.size} mensajes parciales. Espera a que el móvil se enfríe antes de continuar."
+                } else {
+                    notice = error.message ?: "Generación detenida para proteger el móvil del calor."
+                }
             } catch (error: GenerationCancelledException) {
                 streamingText = ""
                 streamingStatus = ""
@@ -497,7 +533,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.16 · Modelos integrados")
+        Text("Story Engine · Alpha 1.5.0-alpha.17 · Modelos integrados")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
@@ -612,9 +648,12 @@ class MainActivity : FragmentActivity() {
                         undoMessages = null
                         undoStoryMemory = null
                         undoNarrativeMemory = null
+                        undoPersonalityMemory = null
                         suppressAutoOpening = vault.readOpeningSuppressed(story.id)
                         storyMemory = vault.readStoryMemory(story.id)
                         narrativeMemory = vault.readNarrativeMemory(story.id)
+                        personalityMemory = vault.readPersonalityMemory(story.id)
+                        undoPersonalityMemory = null
                     },
                     modifier = Modifier.weight(1f)
                 ) {

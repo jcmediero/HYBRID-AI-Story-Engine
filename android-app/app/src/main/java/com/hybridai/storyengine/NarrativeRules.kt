@@ -14,14 +14,25 @@ internal fun extractParentheticalInstructions(text: String): List<String> =
         .toList()
 
 /**
- * The Orchestrator is deliberately not called for ordinary dialogue or small talk.
- * It runs for explicit meta-instructions or messages likely to change canonical story state.
+ * The Orchestrator is deliberately not called for ordinary dialogue, small talk,
+ * or directions that only adjust a character's personality. Those directions
+ * are already stored in the dedicated local personality memory and sent directly
+ * to the Narrator, so a second model pass would duplicate work and heat the device.
  */
 internal fun shouldUpdateContinuity(userText: String, memory: StoryMemory): Boolean {
     if (userText.isBlank()) return false
-    if (extractParentheticalInstructions(userText).isNotEmpty()) return true
 
-    val normalized = userText.lowercase()
+    val parenthetical = extractParentheticalInstructions(userText)
+    if (parenthetical.any { !isPersonalityOnlyDirection(it) }) return true
+
+    // Do not let character names or personality words inside an already handled
+    // parenthetical direction accidentally trigger continuity processing below.
+    val narrativeText = Regex("""\([^()]*\)""")
+        .replace(userText, " ")
+        .trim()
+    if (narrativeText.isBlank()) return false
+
+    val normalized = narrativeText.lowercase()
     val meaningfulChanges = listOf(
         "he derrotado", "lo he derrotado", "la he derrotado", "he vencido", "hemos vencido",
         "he matado", "ha muerto", "he salvado", "he rescatado", "he capturado",
@@ -52,6 +63,29 @@ internal fun shouldUpdateContinuity(userText: String, memory: StoryMemory): Bool
     return mentionsKnownCharacter && relationshipOrStateChange
 }
 
+/** True only when the parenthetical text adjusts tone or personality, not story facts. */
+internal fun isPersonalityOnlyDirection(instruction: String): Boolean {
+    val personalityTerms = Regex(
+        """(?iu)personalidad|carácter|caracter|temperamento|bromist|sarcástic|sarcastic|desconfi|reservad|protector|cariños|solemn|cotidian|extrovert|introvert|frí[oa]|distante|afectuos|impacient|sentido del humor|forma de hablar|manera de hablar|confianz|tímid|impulsiv|paciente|amable|seri[oa]|voz|expresiv|direct[oa]|irónic|ironic|optimist|pesimist|educad|groser|hablador|callad|dulce|arisc|despreocupad|ansios|valiente|miedos[oa]|orgullos|humild|más\s+|menos\s+"""
+    )
+    if (!personalityTerms.containsMatchIn(instruction)) return false
+
+    val continuityChanges = Regex(
+        """(?iu)derrot|vencid|matad|muert|salvad|rescatad|capturad|liberad|encontrad|descubiert|revelad|perdid|destruid|roto|quemad|entregad|robado|aceptad|rechazad|prometid|aliad|discutid|reconciliad|casad|terminad|llegad|entrad|salid|viajad|abandonad|cambiado\s+de\s+bando|ahora\s+sabe|ahora\s+conoce|confesad|traicionad|perdonad|se\s+une|se\s+separa|se\s+convierte|recuerda\s+que|olvida\s+que|queda\s+establecido|sucedid|acontecid"""
+    )
+    return !continuityChanges.containsMatchIn(instruction)
+}
+
+/**
+ * Removes personality-only meta directions from the recent dialogue excerpt.
+ * The same directions remain available in the dedicated personality memory,
+ * avoiding repeated prompt tokens and preventing meta text from sounding like dialogue.
+ */
+internal fun removePersonalityOnlyParentheticalInstructions(text: String): String =
+    Regex("""\([^()]*\)""").replace(text) { match ->
+        val instruction = match.value.substring(1, match.value.length - 1).trim()
+        if (isPersonalityOnlyDirection(instruction)) "" else match.value
+    }
 
 /**
  * Splits a single native generation into separate chat bubbles.
