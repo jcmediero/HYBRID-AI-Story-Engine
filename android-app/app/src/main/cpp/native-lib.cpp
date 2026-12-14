@@ -100,7 +100,9 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
         if (!session->model) throw std::runtime_error("llama.cpp no pudo abrir el modelo GGUF.");
         auto context_params = llama_context_default_params();
         context_params.n_ctx = static_cast<uint32_t>(std::clamp(static_cast<int>(context_size), 512, 32768));
-        context_params.n_batch = std::min<uint32_t>(context_params.n_ctx, 2048);
+        // Match the Narrator's larger context so a full initial prompt can be
+        // evaluated in one logical batch instead of hitting the old 2048-token cap.
+        context_params.n_batch = std::min<uint32_t>(context_params.n_ctx, 4096);
         context_params.n_threads = std::clamp(static_cast<int>(thread_count), 1, 16);
         context_params.n_threads_batch = context_params.n_threads;
         // llama.cpp v1.1.1 supports aborting CPU graph execution through this callback.
