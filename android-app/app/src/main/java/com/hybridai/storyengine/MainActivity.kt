@@ -472,14 +472,18 @@ class MainActivity : FragmentActivity() {
                 }
                 val structuredNarratorPayload = encodeStructuredChatPrompt(narratorSystemPrompt, chatMessages)
                 val rawAnswer = withContext(Dispatchers.Default) {
-                    engine.generate(structuredNarratorPayload, EngineRole.NARRATOR) { stage, snapshot ->
-                        scope.launch(Dispatchers.Main) {
-                            streamingStatus = stage
-                            streamingText = snapshot
-                                .replace(Regex("""(?is)<think>.*?(?:</think>|$)"""), "")
-                                .replace(Regex("""(?i)</?think>"""), "")
+                    engine.generate(
+                        structuredNarratorPayload,
+                        EngineRole.NARRATOR,
+                        onProgress = { stage, snapshot ->
+                            scope.launch(Dispatchers.Main) {
+                                streamingStatus = stage
+                                streamingText = snapshot
+                                    .replace(Regex("""(?is)<think>.*?(?:</think>|$)"""), "")
+                                    .replace(Regex("""(?i)</?think>"""), "")
+                            }
                         }
-                    }
+                    )
                 }
                 // Never expose internal reasoning tags, including empty or unfinished blocks.
                 val answer = rawAnswer
