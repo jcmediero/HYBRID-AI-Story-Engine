@@ -344,7 +344,7 @@ class MainActivity : FragmentActivity() {
                 val repeatedPhrase = findRepeatedNarrativePhrase(answer)
                 val promptAudit = buildString {
                     append("AUDITORÍA DEL TURNO\n")
-                    append("Prompt Narrador: ${narratorPrompt.length} caracteres; saltos reales=${narratorPrompt.count { it == '\n' }}; marcadores \\\n literales=${countLiteralNewlineMarkers(narratorPrompt)}.\n")
+                    append("Prompt Narrador: ${narratorPrompt.length} caracteres; saltos reales=${narratorPrompt.count { it == '\n' }}; marcadores \\n literales=${countLiteralNewlineMarkers(narratorPrompt)}.\n")
                     append("Historial: ${updated.size} mensajes totales; ${recentMessages.size} incluidos; duplicados exactos entre los últimos diez=${duplicateRecentMessages}.\n")
                     append("Fragmento repetido en la respuesta (6+ palabras): ${repeatedPhrase}.")
                 }
@@ -939,7 +939,7 @@ private fun countLiteralNewlineMarkers(text: String): Int =
     Regex("""\\n""").findAll(text).count()
 
 private fun findRepeatedNarrativePhrase(text: String): String {
-    val words = Regex("""[\\p{L}\\p{N}]+""")
+    val words = Regex("""[\p{L}\p{N}]+""")
         .findAll(text.lowercase())
         .map { it.value }
         .toList()
