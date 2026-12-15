@@ -13,6 +13,18 @@ internal data class ThermalThreadProfile(
 
 internal fun isCriticalThermalStatus(status: Int): Boolean = status >= 4
 
+internal fun thermalStatusLabel(status: Int): String = when (status) {
+    -1 -> "no disponible"
+    0 -> "normal"
+    1 -> "ligero"
+    2 -> "moderado"
+    3 -> "severo"
+    4 -> "crítico"
+    5 -> "emergencia"
+    6 -> "apagado"
+    else -> "desconocido($status)"
+}
+
 /** Background maintenance yields as soon as Android reports moderate thermal pressure. */
 internal fun shouldDeferBackgroundWork(status: Int): Boolean = status >= 2
 
