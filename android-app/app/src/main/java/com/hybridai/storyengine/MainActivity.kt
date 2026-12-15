@@ -36,6 +36,8 @@ import com.hybridai.storyengine.data.StoryMemory
 import com.hybridai.storyengine.data.NarrativeMemory
 import com.hybridai.storyengine.data.CharacterPersonalityMemory
 import com.hybridai.storyengine.data.SegmentedStoryMemory
+import com.hybridai.storyengine.data.OrchestratorRecoveryPlanner
+import com.hybridai.storyengine.data.RecoveryMessage
 import com.hybridai.storyengine.engine.EngineRole
 import com.hybridai.storyengine.engine.NativeLlamaEngine
 import com.hybridai.storyengine.engine.ThermalProtectionException
@@ -230,7 +232,7 @@ class MainActivity : FragmentActivity() {
             else messages.filterIndexed { messageIndex, _ -> messageIndex != index }
         persist(updated, story)
         // The derived memory is rebuilt below, so any previous recovery position is invalid.
-        vault.resetOrchestratorRecoveryCursor(story.id)
+        vault.invalidateMemoryUpdateForHistoryMutation(story.id)
 
         // A deletion invalidates the Orchestrator's accumulated summary. Reset it
         // rather than allowing facts from erased turns to leak into future prompts.
