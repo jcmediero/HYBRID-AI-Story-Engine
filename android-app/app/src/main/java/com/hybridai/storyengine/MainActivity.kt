@@ -477,14 +477,19 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 val structuredNarratorPayload = encodeStructuredChatPrompt(narratorSystemPrompt, chatMessages)
-                val answer = withContext(Dispatchers.Default) {
+                val rawAnswer = withContext(Dispatchers.Default) {
                     engine.generate(structuredNarratorPayload, EngineRole.NARRATOR) { stage, snapshot ->
                         scope.launch(Dispatchers.Main) {
                             streamingStatus = stage
                             streamingText = snapshot
                         }
                     }
-                }.trim()
+                }
+                // Never expose internal reasoning tags, including empty or unfinished blocks.
+                val answer = rawAnswer
+                    .replace(Regex("""(?is)<think>.*?(?:</think>|$)"""), "")
+                    .replace(Regex("""(?i)</?think>"""), "")
+                    .trim()
                 val narratorRevealsBackstory = !isOpening && orchestratorLoaded &&
                     Regex("""(?iu)\b(recuerdo|recordó|recordaba|infancia|niñez|de pequeño|de pequeña|años atrás|cuando era niño|cuando era niña|su madre|su padre|su familia|antes de llegar|en el pasado)\b""")
                         .containsMatchIn(answer)
