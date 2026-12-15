@@ -667,6 +667,7 @@ class MainActivity : FragmentActivity() {
             diagnosticReport = diagnosticReport,
             streamingText = streamingText,
             streamingStatus = streamingStatus,
+            storyMemory = storyMemory,
             onBack = { activeStory = null },
             onStop = { engine.cancelGeneration() },
             onSend = { text ->
@@ -880,6 +881,7 @@ private fun StoryChatScreen(
     diagnosticReport: String,
     streamingText: String,
     streamingStatus: String,
+    storyMemory: StoryMemory,
     onBack: () -> Unit,
     onStop: () -> Unit,
     onSend: (String) -> Unit,
@@ -892,6 +894,7 @@ private fun StoryChatScreen(
     var deleteTarget by remember(story.id) { mutableStateOf<Pair<Int, ChatMessage>?>(null) }
     var draft by remember(story.id) { mutableStateOf("") }
     var diagnosticsDialogOpen by remember(story.id) { mutableStateOf(false) }
+    var backgroundDialogOpen by remember(story.id) { mutableStateOf(false) }
     val context = LocalContext.current
     fun copyToClipboard(label: String, content: String) {
         if (content.isBlank()) {
@@ -916,6 +919,7 @@ private fun StoryChatScreen(
                 Text(story.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                 Text("Conversación local cifrada", style = MaterialTheme.typography.labelSmall)
             }
+            TextButton(onClick = { backgroundDialogOpen = true }) { Text("Trasfondo") }
             TextButton(
                 onClick = {
                     val transcript = messages.joinToString("\n\n") { message ->
@@ -1041,6 +1045,42 @@ private fun StoryChatScreen(
             onClick = { diagnosticsDialogOpen = true },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)
         ) { Text("Ver diagnóstico completo") }
+    }
+    if (backgroundDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { backgroundDialogOpen = false },
+            title = { Text("Origen y trasfondo del protagonista") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    if (story.characterBackground.isNotBlank()) {
+                        Text("APORTADO POR TI", style = MaterialTheme.typography.labelMedium)
+                        Text(story.characterBackground)
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    if (storyMemory.protagonistBackground.isNotBlank()) {
+                        Text("TRASFONDO DESCUBIERTO", style = MaterialTheme.typography.labelMedium)
+                        Text(storyMemory.protagonistBackground)
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    if (storyMemory.protagonistBackgroundUnknowns.isNotEmpty()) {
+                        Text("AÚN DESCONOCIDO", style = MaterialTheme.typography.labelMedium)
+                        storyMemory.protagonistBackgroundUnknowns.forEach { Text("• $it") }
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    if (storyMemory.protagonistBackgroundHypotheses.isNotEmpty()) {
+                        Text("HIPÓTESIS NO CONFIRMADAS", style = MaterialTheme.typography.labelMedium)
+                        storyMemory.protagonistBackgroundHypotheses.forEach { Text("• $it") }
+                    }
+                    if (story.characterBackground.isBlank() && storyMemory.protagonistBackground.isBlank() &&
+                        storyMemory.protagonistBackgroundUnknowns.isEmpty() && storyMemory.protagonistBackgroundHypotheses.isEmpty()) {
+                        Text("El trasfondo todavía no se ha descubierto. El Narrador podrá desarrollarlo gradualmente durante la historia. Para archivar los cambios automáticamente, carga el Orquestador.")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { backgroundDialogOpen = false }) { Text("Cerrar") }
+            }
+        )
     }
     if (diagnosticsDialogOpen) {
         AlertDialog(
