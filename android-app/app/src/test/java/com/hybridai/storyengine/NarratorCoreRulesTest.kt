@@ -7,6 +7,7 @@ class NarratorCoreRulesTest {
     @Test
     fun narratorMustPreservePlayerAgencyAndCanonicalNames() {
         val prompt = NarratorCoreRules.toPromptText()
+        assertTrue(prompt.contains("NÚCLEO v3"))
         assertTrue(prompt.contains("nunca decidas ni inventes"))
         assertTrue(prompt.contains("grafía canónica exacta de nombres propios"))
         assertTrue(prompt.contains("alias solo si están establecidos"))
