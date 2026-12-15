@@ -124,7 +124,7 @@ class MainActivity : FragmentActivity() {
     var streamingStatus by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var orchestratorActive by remember { mutableStateOf(false) }
-    var turnSequence by remember { mutableStateOf(0L) }
+    val turnGate = remember { TurnSequenceGate() }
     var downloadingModel by remember { mutableStateOf("") }
     var downloadProgress by remember { mutableStateOf(0f) }
     var notice by remember { mutableStateOf("Preparando los modelos integrados. Las conversaciones se guardan cifradas en este dispositivo.") }
@@ -278,15 +278,17 @@ class MainActivity : FragmentActivity() {
         isOpening: Boolean = false,
         isContinuation: Boolean = false
     ) {
-        // A player turn always pre-empts background memory work. The native engine
-        // serializes model access, so cancellation releases its slot before Narrator starts.
-        if (orchestratorActive) engine.cancelGeneration()
+        // Never send a native cancellation while the Narrator is active.
+        // Invalidate the previous turn before cancelling background inference,
+        // so the Orchestrator cannot commit stale memory during the handoff.
         if (busy) {
             notice = "El Narrador todavía está escribiendo."
             return
         }
-        turnSequence += 1L
-        val thisTurnId = turnSequence
+        val thisTurnId = turnGate.beginTurn()
+        if (shouldCancelBackgroundForPlayerTurn(busy, orchestratorActive)) {
+            engine.cancelGeneration()
+        }
         // A new turn makes the previous deletion snapshot obsolete; undo must never erase newer writing.
         undoMessages = null
         undoStoryMemory = null
@@ -572,7 +574,7 @@ class MainActivity : FragmentActivity() {
                     // Give the player a short head start. If another turn arrives,
                     // its entry point cancels this work and leaves the memory pending.
                     delay(1200)
-                    if (thisTurnId != turnSequence) {
+                    if (!turnGate.isCurrent(thisTurnId)) {
                         memoryUpdateNotice = " · memoria pendiente: prioridad a la nueva intervención"
                     } else {
                     val orchestratorModelBeforeRun = engine.modelInfo(EngineRole.ORCHESTRATOR)
@@ -614,11 +616,11 @@ class MainActivity : FragmentActivity() {
                             engine.generate(
                                 memoryPrompt,
                                 EngineRole.ORCHESTRATOR,
-                                shouldContinue = { thisTurnId == turnSequence }
+                                shouldContinue = { turnGate.isCurrent(thisTurnId) }
                             )
                         }
                         orchestratorActive = false
-                        if (thisTurnId != turnSequence) {
+                        if (!turnGate.isCurrent(thisTurnId)) {
                             memoryUpdateNotice = " · memoria pendiente: se priorizó una nueva intervención"
                             vault.writeMemoryUpdatePending(story.id, true)
                         } else {
@@ -695,13 +697,13 @@ class MainActivity : FragmentActivity() {
                         memoryUpdateNotice = " · memoria pendiente de actualizar"
                     } finally {
                         orchestratorActive = false
-                        if (thisTurnId == turnSequence) streamingStatus = ""
+                        if (turnGate.isCurrent(thisTurnId)) streamingStatus = ""
                     }
                     }
                 } else {
                     orchestratorDiagnostics = " · Orquestador NO EJECUTADO: $orchestratorSkipReason"
                 }
-                if (thisTurnId == turnSequence) {
+                if (turnGate.isCurrent(thisTurnId)) {
                     diagnosticReport = responseNotice +
                         " · Narrador [$narratorModelInfo]" +
                         narratorMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() +
@@ -746,7 +748,7 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = ""
                 notice = error.message ?: "No se pudo generar la respuesta."
             } finally {
-                if (thisTurnId == turnSequence) busy = false
+                if (turnGate.isCurrent(thisTurnId)) busy = false
             }
         }
     }
