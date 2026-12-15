@@ -33,6 +33,11 @@ data class ChatMessage(
     val sequence: Long = 0L
 )
 
+data class HistoryMutationResult(
+    val messages: List<ChatMessage>,
+    val persisted: Boolean
+)
+
 class VaultStore(context: Context) {
     private val preferences = context.getSharedPreferences("hybrid_vault", Context.MODE_PRIVATE)
     private val alias = "hybrid_story_vault_key"
@@ -422,7 +427,7 @@ class VaultStore(context: Context) {
         segmentedMemory: SegmentedStoryMemory,
         narrativeMemory: NarrativeMemory,
         personalityMemory: CharacterPersonalityMemory
-    ): List<ChatMessage>? = synchronized(memoryUpdateLock) {
+    ): HistoryMutationResult = synchronized(memoryUpdateLock) {
         val encoded = preferences.getString("messages_$storyId", null)
         val existing = encoded?.let { runCatching { JSONArray(decrypt(it)) }.getOrNull() }
         val knownSequences = mutableMapOf<String, Long>()
@@ -466,19 +471,34 @@ class VaultStore(context: Context) {
                 .put("sequence", message.sequence))
         }
         val generation = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId)).first.generation
+        val encodedMessages = encrypt(messageArray.toString())
+        val encodedStoryMemory = encrypt(storyMemory.toJson())
+        val encodedSegmentedMemory = encrypt(segmentedMemory.toJson())
+        val encodedNarrativeMemory = encrypt(narrativeMemory.toJson())
+        val encodedPersonalityMemory = encrypt(personalityMemory.toJson())
+        fun applyTransaction(editor: android.content.SharedPreferences.Editor) {
+            editor.putString("messages_$storyId", encodedMessages)
+                .putLong("message_sequence_counter_$storyId", maxOf(next, assigned.maxOfOrNull { it.sequence } ?: 0L))
+                .putInt("message_sequence_schema_$storyId", 1)
+                .putLong("memory_update_generation_$storyId", generation)
+                .putBoolean("memory_update_pending_$storyId", true)
+                .putLong("orchestrator_recovery_cursor_$storyId", 0L)
+                .putBoolean("opening_suppressed_$storyId", true)
+                .putString("story_memory_$storyId", encodedStoryMemory)
+                .putString("segmented_memory_$storyId", encodedSegmentedMemory)
+                .putString("narrative_memory_$storyId", encodedNarrativeMemory)
+                .putString("personality_memory_$storyId", encodedPersonalityMemory)
+        }
         val editor = preferences.edit()
-            .putString("messages_$storyId", encrypt(messageArray.toString()))
-            .putLong("message_sequence_counter_$storyId", maxOf(next, assigned.maxOfOrNull { it.sequence } ?: 0L))
-            .putInt("message_sequence_schema_$storyId", 1)
-            .putLong("memory_update_generation_$storyId", generation)
-            .putBoolean("memory_update_pending_$storyId", true)
-            .putLong("orchestrator_recovery_cursor_$storyId", 0L)
-            .putBoolean("opening_suppressed_$storyId", true)
-            .putString("story_memory_$storyId", encrypt(storyMemory.toJson()))
-            .putString("segmented_memory_$storyId", encrypt(segmentedMemory.toJson()))
-            .putString("narrative_memory_$storyId", encrypt(narrativeMemory.toJson()))
-            .putString("personality_memory_$storyId", encrypt(personalityMemory.toJson()))
-        if (editor.commit()) assigned else null
+        applyTransaction(editor)
+        val persisted = editor.commit()
+        if (!persisted) {
+            // commit() updates the in-memory map even if disk I/O fails. Retry the
+            // exact same complete transaction asynchronously so UI and VaultStore
+            // remain aligned without ever scheduling a partial set of keys.
+            applyTransaction(preferences.edit()).apply()
+        }
+        HistoryMutationResult(assigned, persisted)
     }
 
     fun readDiagnosticReport(storyId: String): String {
