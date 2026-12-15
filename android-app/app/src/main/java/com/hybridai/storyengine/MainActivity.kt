@@ -577,8 +577,8 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 val structuredNarratorPayload = encodeStructuredChatPrompt(narratorSystemPrompt, chatMessages)
-                val rawAnswer = withContext(Dispatchers.Default) {
-                    engine.generate(
+                val narratorResult = withContext(Dispatchers.Default) {
+                    engine.generateWithMetrics(
                         structuredNarratorPayload,
                         EngineRole.NARRATOR,
                         onProgress = { stage, snapshot ->
@@ -591,6 +591,7 @@ class MainActivity : FragmentActivity() {
                         }
                     )
                 }
+                val rawAnswer = narratorResult.text
                 // Never expose internal reasoning tags, including empty or unfinished blocks.
                 val answer = rawAnswer
                     .replace(Regex("""(?is)<think>.*?(?:</think>|$)"""), "")
@@ -658,7 +659,7 @@ class MainActivity : FragmentActivity() {
                     append("Novedad léxica aproximada frente a narraciones anteriores (8-gramas nuevos): $narrativeNoveltyPercent%.")
                 }
                 val answerParts = splitNarrativeSegments(answer)
-                val narratorMetrics = engine.lastMetrics
+                val narratorMetrics = narratorResult.diagnostics
                 val narratorModelInfo = engine.modelInfo(EngineRole.NARRATOR)
                 val persistedHistory = persist(updated + answerParts.map { ChatMessage(role = "assistant", text = it) }, story)
                 // Unlock the composer as soon as the Narrator's answer is durable.
@@ -746,8 +747,8 @@ class MainActivity : FragmentActivity() {
                             "EVENTOS PENDIENTES PARA PROCESAR (única fuente para extraer cambios y avanzar el cursor): ${pendingHistory.ifBlank { "Ninguno." }}\n" +
                             "CONTEXTO RECIENTE (solo para desambiguar; no extraigas novedades fuera de los eventos pendientes): ${recentHistory.ifBlank { "Ninguno." }}"
                         orchestratorActive = true
-                        val rawMemory = withContext(Dispatchers.Default) {
-                            engine.generate(
+                        val orchestratorResult = withContext(Dispatchers.Default) {
+                            engine.generateWithMetrics(
                                 memoryPrompt,
                                 EngineRole.ORCHESTRATOR,
                                 shouldContinue = { turnGate.isCurrent(thisTurnId) }
@@ -757,7 +758,8 @@ class MainActivity : FragmentActivity() {
                         if (!turnGate.isCurrent(thisTurnId)) {
                             memoryUpdateNotice = " · memoria pendiente: se priorizó una nueva intervención"
                         } else {
-                        val orchestratorMetrics = engine.lastMetrics
+                        val rawMemory = orchestratorResult.text
+                        val orchestratorMetrics = orchestratorResult.diagnostics
                         val orchestratorModelInfo = engine.modelInfo(EngineRole.ORCHESTRATOR)
                         orchestratorDiagnostics = " · Orquestador COMPLETADO [$orchestratorModelInfo] · $orchestratorMetrics"
                         val updatedMemory = StoryMemory.fromOrchestratorJson(rawMemory)
