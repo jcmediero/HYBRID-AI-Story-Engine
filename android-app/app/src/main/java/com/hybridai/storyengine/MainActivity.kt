@@ -852,8 +852,8 @@ class MainActivity : FragmentActivity() {
                         memoryUpdateNotice = " · actualización de continuidad pendiente; se priorizó la conversación"
                     } catch (error: BackgroundWorkDeferredException) {
                         orchestratorActive = false
-                        orchestratorDiagnostics = " · Orquestador APLAZADO POR TEMPERATURA [$orchestratorModelBeforeRun] · ${engine.lastMetrics}"
-                        memoryUpdateNotice = " · actualización de memoria aplazada para reducir la carga térmica"
+                        orchestratorDiagnostics = " · Orquestador APLAZADO POR POLÍTICA TÉRMICA [$orchestratorModelBeforeRun] · ${engine.lastMetrics}"
+                        memoryUpdateNotice = " · actualización de memoria aplazada por la política preventiva de carga térmica"
                     } catch (error: ThermalProtectionException) {
                         orchestratorActive = false
                         orchestratorDiagnostics = " · Orquestador INTERRUMPIDO POR TEMPERATURA [$orchestratorModelBeforeRun] · ${engine.lastMetrics}"

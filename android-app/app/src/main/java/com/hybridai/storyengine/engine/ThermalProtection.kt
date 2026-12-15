@@ -25,6 +25,10 @@ internal fun thermalStatusLabel(status: Int): String = when (status) {
     else -> "desconocido($status)"
 }
 
+/** Describes a pre-inference outcome without reusing metrics from another engine role. */
+internal fun preflightMetricsLabel(role: String, reason: String, thermalStatus: Int): String =
+    role + " · " + reason + " · térmica=" + thermalStatusLabel(thermalStatus)
+
 /** Background maintenance yields as soon as Android reports moderate thermal pressure. */
 internal fun shouldDeferBackgroundWork(status: Int): Boolean = status >= 2
 

@@ -42,4 +42,20 @@ class ThermalProtectionTest {
         assertTrue(isCriticalThermalStatus(4))
         assertTrue(isCriticalThermalStatus(5))
     }
+
+    @Test
+    fun preflightMetricsIdentifyTheCorrectEngineAndThermalReason() {
+        assertTrue(
+            preflightMetricsLabel("ORCHESTRATOR", "aplazada antes de inferencia", 2) ==
+                "ORCHESTRATOR · aplazada antes de inferencia · térmica=moderado"
+        )
+        assertTrue(
+            preflightMetricsLabel("NARRATOR", "bloqueada antes de inferencia", 4) ==
+                "NARRATOR · bloqueada antes de inferencia · térmica=crítico"
+        )
+        assertTrue(
+            preflightMetricsLabel("ORCHESTRATOR", "cancelada antes de inferencia", -1)
+                .contains("térmica=no disponible")
+        )
+    }
 }
