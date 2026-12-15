@@ -1,6 +1,7 @@
 # HYBRID AI Story Engine — Proyecto local-first
 
 > **Dirección de producto aprobada:** arquitectura híbrida local-first con generación visual manual y sugerencias automáticas que siempre requieren aprobación. Consulta [Arquitectura híbrida y sistema visual](docs/ARQUITECTURA_HIBRIDA_Y_SISTEMA_VISUAL.md) para los requisitos y criterios de aceptación.
+> **Hoja de ruta del producto:** visión local-first, etapas de implementación, memoria narrativa, personajes, rendimiento, privacidad y criterios de aceptación: [Dirección de producto y hoja de ruta](docs/DIRECCION_PRODUCTO_Y_HOJA_DE_RUTA.md).
 
 **Versión Android más reciente de este paquete: Beta 1.0.0-beta.1.** Consulta `README_ALPHA_1.0_BETA.md` y `android-app/RELEASE_1.0_BETA.md` para las funciones y limitaciones actuales. Esta sección documenta el backend web histórico Alpha 0.5, que se conserva como componente de desarrollo.
 
