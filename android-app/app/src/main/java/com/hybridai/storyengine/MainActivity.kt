@@ -391,13 +391,19 @@ class MainActivity : FragmentActivity() {
                         if (shared > 0) "$left/$right=$shared" else null
                     }
                 }
+                val previousNarration = updated.filter { it.role == "assistant" }.joinToString("\n") { it.text }
+                val historicalNgramOverlap = countSharedNgrams(previousNarration, answer, 8)
+                val historicalSentenceRepeats = countSharedSentences(previousNarration, answer)
+                val narrativeNoveltyPercent = calculateNgramNoveltyPercent(answer, previousNarration, 8)
                 val promptAudit = buildString {
                     append("AUDITORÍA DEL TURNO\n")
                     append("Prompt Narrador: ${narratorPrompt.length} caracteres; saltos reales=${narratorPrompt.count { it == '\n' }}; marcadores \\n literales=${countLiteralNewlineMarkers(narratorPrompt)}.\n")
                     append("Historial: ${updated.size} mensajes totales; ${recentMessages.size} incluidos; duplicados exactos entre los últimos diez=${duplicateRecentMessages}.\n")
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, answer, 8)}; por sección=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre secciones (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
-                    append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(answer)}.")
+                    append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(answer)}.\\n")
+                    append("Reutilización frente a narraciones anteriores (8-gramas compartidos): $historicalNgramOverlap; frases completas coincidentes: $historicalSentenceRepeats.\\n")
+                    append("Novedad léxica aproximada frente a narraciones anteriores (8-gramas nuevos): $narrativeNoveltyPercent%.")
                 }
                 val answerParts = splitNarrativeSegments(answer)
                 val narratorMetrics = engine.lastMetrics
@@ -1063,7 +1069,7 @@ private fun findRepeatedNgramPositions(text: String): String {
     return summaries.joinToString("; ").ifBlank { "ninguna detectada" }
 }
 
-private fun formatBytes(bytes: Long): String = when {
+private fun countSharedSentences(previous: String, current: String): Int {\n    fun sentences(value: String): Set<String> = value\n        .split(Regex("[.!?\\n]+"))\n        .map { it.lowercase().replace(Regex("""[^\\p{L}\\p{N}]+"""), " ").trim() }\n        .filter { it.length >= 24 }\n        .toSet()\n    val previousSentences = sentences(previous)\n    if (previousSentences.isEmpty()) return 0\n    return sentences(current).count { it in previousSentences }\n}\n\nprivate fun calculateNgramNoveltyPercent(current: String, previous: String, size: Int): Int {\n    fun ngrams(value: String): Set<String> {\n        val words = Regex("""[\\p{L}\\p{N}]+""").findAll(value.lowercase()).map { it.value }.toList()\n        if (words.size < size) return emptySet()\n        return (0..(words.size - size)).map { words.subList(it, it + size).joinToString(" ") }.toSet()\n    }\n    val currentNgrams = ngrams(current)\n    if (currentNgrams.isEmpty()) return 100\n    val previousNgrams = ngrams(previous)\n    val newCount = currentNgrams.count { it !in previousNgrams }\n    return ((newCount * 100.0) / currentNgrams.size).toInt()\n}\nprivate fun formatBytes(bytes: Long): String = when {
     bytes >= 1024L * 1024L * 1024L -> "%.2f GB".format(bytes / (1024.0 * 1024.0 * 1024.0))
     bytes >= 1024L * 1024L -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
     else -> "$bytes bytes"
