@@ -315,14 +315,26 @@ class MainActivity : FragmentActivity() {
                 val duplicateRecentMessages = recentMessages
                     .groupBy { "${it.role}:${it.text.trim().replace(Regex("""\s+"""), " ")}" }
                     .values.sumOf { (it.size - 1).coerceAtLeast(0) }
-                val recent = recentMessages.joinToString("\n") { message ->
+                // Send the current player action once, separately from prior history.
+                val promptHistoryMessages = (if (addUserMessage && updated.isNotEmpty()) {
+                    updated.dropLast(1)
+                } else {
+                    updated
+                }).takeLast(8)
+                val recent = promptHistoryMessages.joinToString("\n") { message ->
                     val excerpt = if (message.role == "user") {
                         removePersonalityOnlyParentheticalInstructions(message.text)
                     } else {
                         message.text
                     }
                     "${message.role.uppercase()}: ${excerpt}"
-                }.takeLast(2400)
+                }.takeLast(1800)
+                val latestPlayerAction = if (addUserMessage) {
+                    Regex("""\([^()]*\)""").replace(promptText, " ")
+                        .replace(Regex("""\s+"""), " ").trim().take(900)
+                } else {
+                    ""
+                }
                 val memoryBeforeTurn = storyMemory
                 val playerInstructions = extractParentheticalInstructions(promptText)
                 val narratorInstructions = playerInstructions.filterNot(::isPersonalityOnlyDirection)
@@ -339,9 +351,10 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = "Iniciando generación del Narrador…"
                 val narratorPrompt = buildString {
                     append(
-                        "Narra en español natural el mundo y los secundarios. El jugador controla al protagonista: no escribas ni decidas sus palabras, pensamientos, emociones o acciones. " +
-                        "Trata los paréntesis como órdenes meta prioritarias, nunca como diálogo. Respeta premisa, hechos, conocimientos, continuidad y personalidades. " +
-                        "Diferencia voces, evita repeticiones y comentarios ajenos a la ficción. Haz avanzar la escena sin imponer giros; deja decidir al jugador.\n\n"
+                        "Narra en español natural el mundo y los personajes secundarios. El jugador controla al protagonista: nunca decidas sus palabras, pensamientos, emociones ni acciones. " +
+                        "Trata el historial como contexto, no como texto que debas reescribir. Responde a la última intervención del jugador; no recapitules ni repitas frases, descripciones o advertencias ya narradas, salvo petición expresa o necesidad real. " +
+                        "Haz avanzar la escena con una reacción, consecuencia o cambio coherente, sin forzar giros. Respeta hechos, conocimientos, continuidad y personalidad. " +
+                        "Los paréntesis son instrucciones meta, no diálogo.\n\n"
                     )
                     append("TÍTULO: ${story.title.take(100)}\n")
                     if (story.premise.isNotBlank()) append("PREMISA: ${story.premise.take(700)}\n")
@@ -357,9 +370,11 @@ class MainActivity : FragmentActivity() {
                     if (isOpening) {
                         append("Escribe una apertura inmersiva de 80-140 palabras. Presenta el entorno y algo que ocurre, sin decidir acciones del protagonista.\n\nINTRODUCCIÓN:")
                     } else {
-                        append("ESCENA RECIENTE:\n${recent}\n")
-                        if (isContinuation) {
-                            append("Continúa desde la última acción o frase. No repitas ni resumas lo anterior.\n")
+                        if (recent.isNotBlank()) append("CONTEXTO RECIENTE (solo referencia):\n${recent}\n")
+                        if (latestPlayerAction.isNotBlank()) {
+                            append("ÚLTIMA INTERVENCIÓN DEL JUGADOR:\n${latestPlayerAction}\n")
+                        } else if (isContinuation) {
+                            append("Continúa desde el punto exacto donde quedó la escena, sin recapitular.\n")
                         }
                         append("\nRESPUESTA DEL NARRADOR:")
                     }
@@ -390,6 +405,9 @@ class MainActivity : FragmentActivity() {
                     promptSections["INSTRUCCIONES"] = narratorInstructions.joinToString("\n")
                 }
                 promptSections["ESCENA_RECIENTE"] = recent
+                if (latestPlayerAction.isNotBlank()) {
+                    promptSections["ULTIMA_INTERVENCION"] = latestPlayerAction
+                }
                 val sectionOutputOverlap = promptSections.mapValues { (_, section) ->
                     countSharedNgrams(section, answer, 8)
                 }.filterValues { it > 0 }
@@ -415,7 +433,7 @@ class MainActivity : FragmentActivity() {
                 val promptAudit = buildString {
                     append("AUDITORÍA DEL TURNO\n")
                     append("Prompt Narrador: ${narratorPrompt.length} caracteres; saltos reales=${narratorPrompt.count { it == '\n' }}; marcadores \\n literales=${countLiteralNewlineMarkers(narratorPrompt)}.\n")
-                    append("Historial: ${updated.size} mensajes totales; ${recentMessages.size} incluidos; duplicados exactos entre los últimos diez=${duplicateRecentMessages}.\n")
+                    append("Historial: ${updated.size} mensajes totales; ${promptHistoryMessages.size} mensajes previos incluidos + ${if (latestPlayerAction.isNotBlank()) "última intervención separada" else "sin intervención nueva"}; duplicados exactos entre los últimos diez=${duplicateRecentMessages}.\\n")
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, answer, 8)}; por sección=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre secciones (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
                     append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(answer)}.\n")
