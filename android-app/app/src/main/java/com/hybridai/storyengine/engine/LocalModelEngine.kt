@@ -30,7 +30,9 @@ interface LocalModelEngine {
 
 class GenerationCancelledException(val partialText: String, val diagnostics: String = "") : Exception("Generación detenida.")
 
-class GenerationLimitException(val partialText: String) : Exception("La respuesta alcanzó el límite de generación.")
+class GenerationLimitException(val partialText: String, val diagnostics: String = "") : Exception("La respuesta alcanzó el límite de generación.")
+
+class EngineGenerationException(message: String, val diagnostics: String) : Exception(message)
 
 enum class EngineRole { ORCHESTRATOR, NARRATOR }
 
@@ -249,11 +251,14 @@ class NativeLlamaEngine(
                 throw GenerationCancelledException(result.removePrefix("HYBRID_CANCELLED:"), lastMetrics)
             }
             if (result.startsWith("HYBRID_LIMIT_REACHED:")) {
-                throw GenerationLimitException(result.removePrefix("HYBRID_LIMIT_REACHED:"))
+                throw GenerationLimitException(result.removePrefix("HYBRID_LIMIT_REACHED:"), lastMetrics)
             }
-            check(!result.startsWith("HYBRID_NATIVE_ERROR:")) {
+            if (result.startsWith("HYBRID_NATIVE_ERROR:")) {
                 val detail = result.removePrefix("HYBRID_NATIVE_ERROR:").trim()
-                "Error del motor (${role.name}). ${modelInfo(role)}. Prompt recibido: ${prompt.length} caracteres. Detalle nativo: $detail"
+                throw EngineGenerationException(
+                    "Error del motor (${role.name}). ${modelInfo(role)}. Prompt recibido: ${prompt.length} caracteres. Detalle nativo: $detail",
+                    lastMetrics
+                )
             }
             EngineGenerationResult(result, lastMetrics)
         }
