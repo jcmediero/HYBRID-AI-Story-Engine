@@ -47,9 +47,9 @@ internal fun resolveThermalThreadProfile(
 }
 
 /** Raised when inference is blocked or interrupted to protect an overheated device. */
-class ThermalProtectionException(val partialText: String = "") :
+class ThermalProtectionException(val partialText: String = "", val diagnostics: String = "") :
     Exception("El móvil ha alcanzado una temperatura elevada. La generación se ha detenido para proteger el dispositivo. Espera a que se enfríe antes de continuar.")
 
 /** Background maintenance is postponed without treating the player's scene as failed. */
-class BackgroundWorkDeferredException :
+class BackgroundWorkDeferredException(val diagnostics: String = "") :
     Exception("El Orquestador ha aplazado la actualización para reducir la carga térmica del dispositivo.")
