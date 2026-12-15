@@ -22,6 +22,23 @@ class SegmentedStoryMemoryTest {
     }
 
     @Test
+    fun shortFirstPersonCueStillActivatesProtagonistMemory() {
+        val protagonist = StoryMemoryBlock(
+            id = "protagonist", category = "protagonist", title = "Historia personal",
+            content = "Su origen está ligado a una antigua ciudad.", importance = 3
+        )
+        val world = StoryMemoryBlock(
+            id = "world", category = "world", title = "Vida del reino",
+            content = "La vida cotidiana transcurre junto al río.", importance = 3
+        )
+
+        val result = SegmentedStoryMemory(listOf(world, protagonist))
+            .selectForScene("mi vida cambió aquella noche.", maxChars = 1000)
+
+        assertTrue(result.indexOf("Historia personal") < result.indexOf("Vida del reino"))
+    }
+
+    @Test
     fun retrievesRelevantDetailsBeyondTheFirstEighteenHundredCharacters() {
         val longContent = "relleno ".repeat(300) + "El mapa secreto se llama Zafiro."
         val relevant = StoryMemoryBlock(
