@@ -39,4 +39,12 @@ class SceneMemoryContextBuilderTest {
     fun rejectsNonPositiveCharacterBudget() {
         SceneMemoryContextBuilder.build("acción", "", maxChars = 0)
     }
+    @Test
+    fun oversizedCurrentActionPreservesItsBeginning() {
+        val action = "Ana entra en la biblioteca y busca el mapa secreto. " + "detalle ".repeat(900)
+        val result = SceneMemoryContextBuilder.build(action, "respuesta anterior", maxChars = 40)
+        assertEquals(action.take(40), result)
+        assertTrue(result.startsWith("Ana entra"))
+    }
+
 }
