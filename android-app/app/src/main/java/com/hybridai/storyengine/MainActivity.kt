@@ -159,7 +159,7 @@ class MainActivity : FragmentActivity() {
             val result = withContext(Dispatchers.Default) { engine.loadModel(role, fileName) }
             result.onSuccess {
                 if (role == EngineRole.ORCHESTRATOR) orchestratorLoaded = true else narratorLoaded = true
-                notice = "Modelo cargado correctamente en memoria. ${engine.lastModelInfo}"
+                notice = "Modelo cargado correctamente en memoria. ${engine.modelInfo(role)}"
             }.onFailure { error ->
                 if (role == EngineRole.ORCHESTRATOR) orchestratorLoaded = false else narratorLoaded = false
                 notice = error.message ?: "No se pudo cargar el modelo."
@@ -332,7 +332,7 @@ class MainActivity : FragmentActivity() {
                 check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
                 val answerParts = splitNarrativeSegments(answer)
                 val narratorMetrics = engine.lastMetrics
-                val narratorModelInfo = engine.lastModelInfo
+                val narratorModelInfo = engine.modelInfo(EngineRole.NARRATOR)
                 persist(updated + answerParts.map { ChatMessage(role = "assistant", text = it) }, story)
                 val responseNotice = if (answerParts.size > 1) {
                     "Escena dividida automáticamente en ${answerParts.size} mensajes."
@@ -376,7 +376,7 @@ class MainActivity : FragmentActivity() {
                             engine.generate(memoryPrompt, EngineRole.ORCHESTRATOR)
                         }
                         val orchestratorMetrics = engine.lastMetrics
-                        val orchestratorModelInfo = engine.lastModelInfo
+                        val orchestratorModelInfo = engine.modelInfo(EngineRole.ORCHESTRATOR)
                         orchestratorDiagnostics = " · Orquestador [$orchestratorModelInfo] · $orchestratorMetrics"
                         val updatedMemory = StoryMemory.fromJson(rawMemory)
                         if (updatedMemory != null) {
