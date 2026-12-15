@@ -39,3 +39,31 @@ Esta entrega introduce y prueba el planificador puro, todavía sin conectarlo a 
 - Ticket antiguo que no puede avanzar cursor de una generación nueva.
 - Lote antiguo más contexto reciente: el turno actual debe estar presente siempre.
 - Suite JVM, build arm64 y revisión estática completa.
+
+## Hallazgos de la revisión del modelo de mensajes (Alpha60)
+
+El modelo actual `ChatMessage` ya tiene `id` UUID y `timestamp`, pero no una secuencia monotónica. `VaultStore.readMessages()` reconstruye los mensajes desde JSON y `writeMessages()` serializa los campos actuales. Por tanto, el cursor no debe implementarse usando el índice de lista ni el timestamp existente.
+
+La integración deberá añadir un campo `sequence` con migración compatible:
+- Los mensajes existentes sin secuencia reciben números deterministas siguiendo el orden almacenado.
+- El contador de secuencia por historia se guarda junto al historial y nunca retrocede cuando se borran mensajes o se ejecuta undo.
+- Los mensajes nuevos reciben una secuencia superior al contador persistido.
+- Los huecos son válidos; las duplicaciones y secuencias cero no lo son.
+- La eliminación de mensajes invalida la memoria derivada y reinicia el cursor confirmado a cero, pero no reinicia el contador de secuencia. Undo conserva las secuencias de los mensajes restaurados y tampoco reduce el contador.
+- La migración no debe depender de IDs recién generados en cada lectura ni de timestamps potencialmente repetidos.
+
+## Contrato de persistencia atómica
+
+El cursor confirmado debe guardarse en la misma transacción de SharedPreferences que los documentos de memoria y el estado `pending=false`. La escritura se autoriza únicamente si el ticket latest-wins y el turno siguen vigentes. Si falla el commit, se restaura `pending=true` y el cursor anterior permanece intacto.
+
+El cursor solo puede avanzar hasta la última secuencia del lote realmente incluido en el prompt del Orquestador. No se avanza al final de todo el historial cuando solo se procesó un lote parcial.
+
+El Orquestador necesita dos entradas diferenciadas: el lote pendiente más antiguo y el contexto reciente. Así se preserva el orden histórico sin perder la última intervención. El lote y el contexto no deben duplicar innecesariamente mensajes; si se solapan, el ensamblador debe deduplicar por secuencia manteniendo el orden cronológico.
+
+## Riesgos de integración que deben resolverse antes de activar
+
+- La lista usada para el prompt del Orquestador debe contener las mismas secuencias que se han persistido. No crear copias de `ChatMessage` con secuencia cero para el análisis.
+- Las escrituras de historial, asignación de secuencias y actualización del contador deben ser coherentes frente a dos operaciones concurrentes de la misma historia.
+- Las operaciones de borrado y undo deben invalidar de forma segura el cursor, sin permitir que una tarea Orquestador antigua lo restaure.
+- Si el Narrador produce respuesta parcial/incompleta, debe definirse si ese mensaje entra en el cursor de memoria; por defecto no debe archivarse como canon completo sin una regla explícita.
+- No ejecutar recuperación automáticamente al abrir la app. Se reanuda en un turno posterior cuando el Orquestador esté disponible, respetando la prioridad térmica.
