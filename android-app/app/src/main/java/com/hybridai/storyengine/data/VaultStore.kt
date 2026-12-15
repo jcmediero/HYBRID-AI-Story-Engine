@@ -75,7 +75,12 @@ class VaultStore(context: Context) {
     }
 
     fun deleteStory(storyId: String) = synchronized(memoryUpdateLock) {
+        // Retain a monotonically increasing tombstone generation so a late task
+        // from a deleted story can never match a newly created story with the same ID.
+        val invalidatedGeneration = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId)).first.generation
         preferences.edit()
+            .putLong("memory_update_generation_$storyId", invalidatedGeneration)
+            .putBoolean("memory_update_pending_$storyId", false)
             .remove("messages_$storyId")
             .remove("story_memory_$storyId")
             .remove("segmented_memory_$storyId")
@@ -83,7 +88,6 @@ class VaultStore(context: Context) {
             .remove("personality_memory_$storyId")
             .remove("diagnostic_report_$storyId")
             .remove("memory_update_pending_$storyId")
-            .remove("memory_update_generation_$storyId")
             .remove("orchestrator_recovery_cursor_$storyId")
             .remove("message_sequence_counter_$storyId")
             .remove("message_sequence_schema_$storyId")
@@ -256,7 +260,8 @@ class VaultStore(context: Context) {
                 }
             }
             val nextCounter = maxOf(counter, migrated.maxOfOrNull { it.sequence } ?: 0L)
-            if (schema < 1 || repairedMissingIds || migrated != raw || nextCounter != counter) {
+            val historyIdentityChanged = schema < 1 || repairedMissingIds || migrated != raw
+            if (historyIdentityChanged || nextCounter != counter) {
                 val serialized = JSONArray()
                 migrated.forEach { message ->
                     serialized.put(JSONObject()
@@ -267,12 +272,19 @@ class VaultStore(context: Context) {
                         .put("isIncomplete", message.isIncomplete)
                         .put("sequence", message.sequence))
                 }
-                preferences.edit()
+                val editor = preferences.edit()
                     .putString("messages_$storyId", encrypt(serialized.toString()))
                     .putLong("message_sequence_counter_$storyId", nextCounter)
                     .putInt("message_sequence_schema_$storyId", 1)
-                    .putLong("orchestrator_recovery_cursor_$storyId", 0L)
-                    .apply()
+                if (historyIdentityChanged) {
+                    // A migration or identity repair invalidates any in-flight
+                    // Orchestrator result and schedules canonical replay.
+                    val (nextState, _) = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId))
+                    editor.putLong("memory_update_generation_$storyId", nextState.generation)
+                        .putBoolean("memory_update_pending_$storyId", true)
+                        .putLong("orchestrator_recovery_cursor_$storyId", 0L)
+                }
+                editor.apply()
             }
             migrated
         }.getOrElse { emptyList() }
@@ -356,6 +368,9 @@ class VaultStore(context: Context) {
             if (!editor.commit()) {
                 // Preserve retryability if the atomic disk write fails.
                 preferences.edit()
+                    .putString("messages_$storyId", encrypt(array.toString()))
+                    .putLong("message_sequence_counter_$storyId", maxOf(next, assigned.maxOfOrNull { it.sequence } ?: 0L))
+                    .putInt("message_sequence_schema_$storyId", 1)
                     .putLong("memory_update_generation_$storyId", nextState.generation)
                     .putBoolean("memory_update_pending_$storyId", true)
                     .putLong("orchestrator_recovery_cursor_$storyId", 0L)
