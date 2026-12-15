@@ -1,0 +1,59 @@
+package com.hybridai.storyengine
+
+/**
+ * Keeps turn-specific context at the end of the structured conversation.
+ *
+ * The system prompt can therefore remain stable between turns, allowing the
+ * native engine to reuse a longer exact KV prefix when prior messages match.
+ */
+internal fun buildNarratorTurnMessage(
+    continuity: String,
+    selectedMemoryBlocks: String,
+    identities: String,
+    personality: String,
+    playerInstructions: List<String>,
+    turnDirective: String,
+    playerAction: String
+): String = buildString {
+    val hasReferenceContext = listOf(
+        continuity,
+        selectedMemoryBlocks,
+        identities,
+        personality
+    ).any { it.isNotBlank() } || playerInstructions.any { it.isNotBlank() }
+
+    if (hasReferenceContext) {
+        appendLine("CONTEXTO DE REFERENCIA PARA ESTA ESCENA (no es diálogo ni una acción nueva):")
+        if (continuity.isNotBlank()) {
+            appendLine("CONTINUIDAD CANÓNICA:")
+            appendLine(continuity.trim())
+        }
+        if (selectedMemoryBlocks.isNotBlank()) {
+            appendLine("MEMORIA SEGMENTADA RECUPERADA:")
+            appendLine(selectedMemoryBlocks.trim())
+        }
+        if (identities.isNotBlank()) {
+            appendLine("IDENTIDADES:")
+            appendLine(identities.trim())
+        }
+        if (personality.isNotBlank()) {
+            appendLine("PERSONALIDAD:")
+            appendLine(personality.trim())
+        }
+        val instructions = playerInstructions.filter { it.isNotBlank() }
+        if (instructions.isNotEmpty()) {
+            appendLine("INSTRUCCIONES META DEL JUGADOR (no son diálogo):")
+            instructions.forEach(::appendLine)
+        }
+    }
+
+    if (turnDirective.isNotBlank()) {
+        appendLine(turnDirective.trim())
+    }
+    if (playerAction.isNotBlank()) {
+        appendLine("ACCIÓN DEL JUGADOR (responde a esta intervención sin inventar acciones adicionales del protagonista):")
+        append(playerAction.trim())
+    } else if (turnDirective.isBlank()) {
+        append("Continúa desde el último acontecimiento, sin resumir lo anterior.")
+    }
+}.trim()
