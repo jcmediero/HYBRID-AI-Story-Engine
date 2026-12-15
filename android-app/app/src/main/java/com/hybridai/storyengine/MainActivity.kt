@@ -366,7 +366,7 @@ class MainActivity : FragmentActivity() {
                 val narratorInstructions = playerInstructions.filterNot(::isPersonalityOnlyDirection)
                 // The Narrator gets first access to the device. Canonical memory
                 // maintenance is deferred until after its answer is visible.
-                val continuity = memoryBeforeTurn.toPromptText()
+                val continuity = if (segmentedMemory.blocks.isEmpty()) memoryBeforeTurn.toPromptText() else "La memoria canónica está organizada en bloques semánticos; consulta únicamente los bloques recuperados para esta escena."
                 val hasCanonicalContinuity = memoryBeforeTurn.summary.isNotBlank() ||
                     memoryBeforeTurn.characters.isNotEmpty() || memoryBeforeTurn.relationships.isNotEmpty() ||
                     memoryBeforeTurn.facts.isNotEmpty() || memoryBeforeTurn.locations.isNotEmpty() ||
@@ -561,12 +561,12 @@ class MainActivity : FragmentActivity() {
                             "${message.role.uppercase()}: ${excerpt}"
                         }.takeLast(2400)
                         val memoryPrompt =
-                            "Eres el Orquestador y archivista de continuidad de una novela interactiva. " +
+                            "Eres el cerebro y archivista de continuidad de una novela interactiva. Gestionas el mundo y la memoria individual de cada personaje, como si cada uno tuviera recuerdos y conocimientos propios. " +
                             "Actualiza la memoria canónica usando SOLO información explícita de la premisa, memoria previa e historial. " +
                             "No escribas escenas ni diálogos. No inventes detalles ni conviertas hipótesis en hechos. " +
                             "Las instrucciones explícitas del jugador entre paréntesis tienen prioridad absoluta: " +
                             "consérvalas como hechos canónicos y nunca las contradigas ni las rebajes a hipótesis. " +
-                            "Distingue hechos confirmados, información desconocida y tramas pendientes. " +
+                            "Distingue hechos confirmados, información desconocida y tramas pendientes. Separa los recuerdos y conocimientos por personaje: nadie conoce automáticamente lo que otro sabe. Organiza el canon en bloques semánticos autónomos por personaje, mundo, acontecimiento, cronología, relación, protagonista, lugar o trama. Los bloques pueden superar 1.000 palabras cuando el tema lo requiera; no los reduzcas a microresúmenes si se pierde información útil. " +
                             "Registra cambios importantes de personajes, relaciones, conocimientos, lugares y acontecimientos. " +
                             "Responde ÚNICAMENTE con un objeto JSON válido, sin Markdown ni texto adicional, con esta estructura exacta: " +
                             """{"summary":"resumen acumulativo breve","characters":["personaje: rasgos y estado actual"],"relationships":["relación confirmada"],"facts":["hecho canónico"],"locations":["lugar conocido"],"open_threads":["trama o pregunta pendiente"],"protagonist_background":"trasfondo confirmado y acumulativo del protagonista","protagonist_background_unknowns":["aspecto del pasado aún desconocido"],"protagonist_background_hypotheses":["hipótesis no confirmada"],"memory_blocks":[{"category":"character|world|event|chronology|relationship|protagonist|location|plot","owner":"nombre del personaje o vacío","title":"tema concreto","content":"bloque de memoria autónomo, puede superar 1.000 palabras","tags":["etiqueta"],"confidence":"confirmed|hypothesis|unknown","importance":1}]}""" +
