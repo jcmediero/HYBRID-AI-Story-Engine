@@ -484,4 +484,18 @@ class SegmentedStoryMemoryTest {
         assertTrue(restored.blocks.single { it.category == "relationship" }.legacyRelationship)
     }
 
+    @Test
+    fun legacyRelationshipCanBeRecoveredThroughProtagonistName() {
+        val story = Story(title = "Prueba", premise = "Fantasía", characterName = "Ethequiel")
+        val legacy = StoryMemory(
+            relationships = listOf("Ethequiel conoce el secreto de la antigua fortaleza.")
+        )
+        val migrated = SegmentedStoryMemory().mergeLegacy(legacy, story)
+        val result = migrated.selectForScene(
+            "Ethequiel entra en la fortaleza.",
+            knownCharacterNames = listOf(story.characterName)
+        )
+        assertTrue(result.contains("Relación 1"))
+    }
+
 }
