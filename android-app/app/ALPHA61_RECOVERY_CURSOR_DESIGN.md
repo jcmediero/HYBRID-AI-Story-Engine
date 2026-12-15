@@ -84,3 +84,6 @@ El Orquestador necesita dos entradas diferenciadas: el lote pendiente más antig
 - Las operaciones de borrado y undo deben invalidar de forma segura el cursor, sin permitir que una tarea Orquestador antigua lo restaure.
 - Si el Narrador produce respuesta parcial/incompleta, debe definirse si ese mensaje entra en el cursor de memoria; por defecto no debe archivarse como canon completo sin una regla explícita.
 - No ejecutar recuperación automáticamente al abrir la app. Se reanuda en un turno posterior cuando el Orquestador esté disponible, respetando la prioridad térmica.
+
+
+Additional recovery invariant: personality-only output may be saved, but it does not advance the recovery cursor; the batch remains pending until StoryMemory/segmented continuity is committed.
