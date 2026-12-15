@@ -161,6 +161,7 @@ class VaultStore(context: Context) {
             return@synchronized MemoryUpdateWriteResult.STALE
         }
         val completedState = MemoryUpdateLedger.complete(current, ticket)
+        val previousCursor = preferences.getLong("orchestrator_recovery_cursor_${ticket.storyId}", 0L)
         val editor = preferences.edit()
             .putString("story_memory_${ticket.storyId}", encrypt(storyMemory.toJson()))
             .putString("segmented_memory_${ticket.storyId}", encrypt(segmentedMemory.toJson()))
@@ -177,7 +178,10 @@ class VaultStore(context: Context) {
         val saved = editor.commit()
         if (!saved) {
             // A failed disk commit must never leave the in-memory queue marked complete.
-            preferences.edit().putBoolean("memory_update_pending_${ticket.storyId}", true).apply()
+            preferences.edit()
+                .putBoolean("memory_update_pending_${ticket.storyId}", true)
+                .putLong("orchestrator_recovery_cursor_${ticket.storyId}", previousCursor)
+                .apply()
             return@synchronized MemoryUpdateWriteResult.PENDING_RETRY
         }
         MemoryUpdateWriteResult.COMMITTED
@@ -193,6 +197,7 @@ class VaultStore(context: Context) {
         if (!MemoryUpdateLedger.isCurrent(readMemoryUpdateState(ticket.storyId), ticket) || !shouldCommit()) {
             return@synchronized MemoryUpdateWriteResult.STALE
         }
+        val previousCursor = preferences.getLong("orchestrator_recovery_cursor_${ticket.storyId}", 0L)
         val editor = preferences.edit()
             .putString("personality_memory_${ticket.storyId}", encrypt(memory.toJson()))
             .putBoolean("memory_update_pending_${ticket.storyId}", false)
@@ -210,6 +215,7 @@ class VaultStore(context: Context) {
             // pending marker there as well, so a failed commit cannot hide the retry.
             preferences.edit()
                 .putBoolean("memory_update_pending_${ticket.storyId}", true)
+                .putLong("orchestrator_recovery_cursor_${ticket.storyId}", previousCursor)
                 .apply()
             MemoryUpdateWriteResult.PENDING_RETRY
         }
