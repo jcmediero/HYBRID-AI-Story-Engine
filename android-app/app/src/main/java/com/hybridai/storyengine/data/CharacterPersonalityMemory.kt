@@ -11,10 +11,29 @@ data class CharacterPersonalityDirective(
     val timestamp: Long = System.currentTimeMillis()
 )
 
+data class CharacterPersonalityEvolution(
+    val id: String = UUID.randomUUID().toString(),
+    val target: String,
+    val change: String,
+    val evidence: String,
+    /** proposed, active, or rejected. Only active changes reach the Narrator. */
+    val status: String = "proposed",
+    val timestamp: Long = System.currentTimeMillis()
+)
+
 data class CharacterPersonalityMemory(
-    val directives: List<CharacterPersonalityDirective> = emptyList()
+    /** Player-authored, persistent changes to the character's canonical personality. */
+    val directives: List<CharacterPersonalityDirective> = emptyList(),
+    /** Evidence-backed, temporary developments kept separate from canonical traits. */
+    val evolution: List<CharacterPersonalityEvolution> = emptyList()
 ) {
-    fun toJson(): String = JSONObject().put("version", 1).put(
+    val canonicalDirectives: List<CharacterPersonalityDirective> get() = directives
+    val activeEvolution: List<CharacterPersonalityEvolution>
+        get() = evolution.filter { it.status == "active" }
+    val pendingEvolution: List<CharacterPersonalityEvolution>
+        get() = evolution.filter { it.status == "proposed" }
+    val hasContent: Boolean get() = directives.isNotEmpty() || activeEvolution.isNotEmpty() || pendingEvolution.isNotEmpty()
+    fun toJson(): String = JSONObject().put("version", 2).put(
         "directives",
         JSONArray().apply {
             directives.forEach { directive ->
@@ -25,19 +44,119 @@ data class CharacterPersonalityMemory(
                     .put("timestamp", directive.timestamp))
             }
         }
-    ).toString()
+    ).put("evolution", JSONArray().apply {
+        evolution.forEach { item ->
+            put(JSONObject()
+                .put("id", item.id)
+                .put("target", item.target)
+                .put("change", item.change)
+                .put("evidence", item.evidence)
+                .put("status", item.status)
+                .put("timestamp", item.timestamp))
+        }
+    }).toString()
+
+    /**
+     * Stores a proposed temporary development only when its target is a confirmed
+     * secondary identity and the proposal is tied to concrete narrative evidence.
+     * Proposals are not sent to the Narrator until explicitly approved.
+     */
+    fun proposeEvolution(
+        target: String,
+        change: String,
+        evidence: String,
+        identities: NarrativeMemory
+    ): CharacterPersonalityMemory {
+        val canonicalTarget = identities.characters.firstOrNull {
+            it.confidence.equals("confirmed", ignoreCase = true) &&
+                it.name.equals(target.trim(), ignoreCase = true)
+        }?.name ?: return this
+        if (change.isBlank() || evidence.isBlank()) return this
+        val normalized = change.trim()
+        if (evolution.any {
+            it.target.equals(canonicalTarget, true) &&
+                it.change.equals(normalized, true) &&
+                it.status != "rejected"
+        }) return this
+        return copy(evolution = (evolution + CharacterPersonalityEvolution(
+            target = canonicalTarget,
+            change = normalized.take(240),
+            evidence = evidence.trim().take(360)
+        )).takeLast(32))
+    }
+
+    /**
+     * Converts Orchestrator suggestions into reviewable proposals. The parser accepts
+     * only exact confirmed secondary-character names and requires explicit evidence.
+     */
+    fun mergeProposalsFromOrchestrator(raw: String, identities: NarrativeMemory): CharacterPersonalityMemory {
+        val start = raw.indexOf('{')
+        val end = raw.lastIndexOf('}')
+        if (start < 0 || end <= start) return this
+        return runCatching {
+            val json = JSONObject(raw.substring(start, end + 1))
+            val array = json.optJSONArray("character_developments") ?: JSONArray()
+            var result = this
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                result = result.proposeEvolution(
+                    target = item.optString("target"),
+                    change = item.optString("change"),
+                    evidence = item.optString("evidence"),
+                    identities = identities
+                )
+            }
+            result
+        }.getOrDefault(this)
+    }
+
+    /** Approval is explicit and rechecks that the target is still a confirmed identity. */
+    fun approveEvolution(id: String, identities: NarrativeMemory): CharacterPersonalityMemory {
+        val item = evolution.firstOrNull { it.id == id && it.status == "proposed" } ?: return this
+        val confirmed = identities.characters.any {
+            it.confidence.equals("confirmed", ignoreCase = true) &&
+                it.name.equals(item.target, ignoreCase = true)
+        }
+        if (!confirmed) return this
+        return copy(evolution = evolution.map {
+            if (it.id == id) it.copy(status = "active") else it
+        })
+    }
+
+    fun rejectEvolution(id: String): CharacterPersonalityMemory =
+        copy(evolution = evolution.map {
+            if (it.id == id && it.status == "proposed") it.copy(status = "rejected") else it
+        })
+
+    fun clearEvolution(target: String): CharacterPersonalityMemory =
+        copy(evolution = evolution.filterNot {
+            it.target.equals(target, ignoreCase = true) && it.status == "active"
+        })
 
     fun toPromptText(): String {
-        if (directives.isEmpty()) return "No hay modificaciones manuales de personalidad activas."
+        if (!hasContent) return "No hay cambios de personalidad ni evolución contextual activos."
         return buildString {
-            appendLine("DIRECCIÓN MANUAL Y PERSISTENTE DE PERSONALIDAD:")
-            directives.takeLast(16).forEach {
-                appendLine("- Personaje: ${it.target}. Instrucción vigente del jugador: ${it.instruction}")
+            if (directives.isNotEmpty()) {
+                appendLine("NÚCLEO CANÓNICO DE PERSONALIDAD (cambios persistentes indicados por el jugador):")
+                directives.takeLast(16).forEach {
+                    appendLine("- Personaje: ${it.target}. Rasgo canónico: ${it.instruction}")
+                }
+                append("Conserva estos rasgos como identidad estable. Una evolución temporal no los reemplaza. ")
             }
-            append("Estas indicaciones son cambios canónicos acumulativos: aplica solo los rasgos indicados, conserva los demás y no anuncies los cambios dentro de la ficción. ")
-            append("Si una instrucción posterior revierte un rasgo concreto, prevalece la más reciente para ese rasgo. ")
+            if (activeEvolution.isNotEmpty()) {
+                appendLine()
+                appendLine("EVOLUCIÓN NARRATIVA ACTUAL (cambios contextuales aprobados, no rasgos permanentes):")
+                activeEvolution.takeLast(12).forEach {
+                    appendLine("- Personaje: ${it.target}. Cambio contextual: ${it.change}. Evidencia: ${it.evidence}")
+                }
+                append("Aplica estos cambios solo como estado actual del arco narrativo. No reescribas el núcleo canónico ni generalices un cambio puntual a toda la personalidad. ")
+            }
+            if (pendingEvolution.isNotEmpty()) {
+                appendLine()
+                append("Hay ${pendingEvolution.size} propuestas de evolución pendientes de aprobación. Ignóralas al narrar: todavía no son canon.")
+            }
             append("No apliques estas modificaciones al protagonista ni a otro personaje.")
-        }.take(1800)
+        }.take(2200)
     }
 
     /**
@@ -141,6 +260,7 @@ data class CharacterPersonalityMemory(
         fun fromJson(raw: String): CharacterPersonalityMemory? = runCatching {
             val json = JSONObject(raw)
             val array = json.optJSONArray("directives") ?: JSONArray()
+            val evolutionArray = json.optJSONArray("evolution") ?: JSONArray()
             CharacterPersonalityMemory(
                 directives = (0 until array.length()).mapNotNull { index ->
                     val item = array.optJSONObject(index) ?: return@mapNotNull null
@@ -153,7 +273,24 @@ data class CharacterPersonalityMemory(
                         instruction = instruction.take(500),
                         timestamp = item.optLong("timestamp", System.currentTimeMillis())
                     )
-                }.takeLast(24)
+                }.takeLast(24),
+                evolution = (0 until evolutionArray.length()).mapNotNull { index ->
+                    val item = evolutionArray.optJSONObject(index) ?: return@mapNotNull null
+                    val target = item.optString("target").trim()
+                    val change = item.optString("change").trim()
+                    val evidence = item.optString("evidence").trim()
+                    val status = item.optString("status", "proposed").trim()
+                    if (target.isBlank() || change.isBlank() || evidence.isBlank() ||
+                        status !in setOf("proposed", "active", "rejected")) return@mapNotNull null
+                    CharacterPersonalityEvolution(
+                        id = item.optString("id").ifBlank { UUID.randomUUID().toString() },
+                        target = target.take(50),
+                        change = change.take(240),
+                        evidence = evidence.take(360),
+                        status = status,
+                        timestamp = item.optLong("timestamp", System.currentTimeMillis())
+                    )
+                }.takeLast(32)
             )
         }.getOrNull()
     }
