@@ -122,6 +122,17 @@ class MainActivity : FragmentActivity() {
     var notice by remember { mutableStateOf("Preparando los modelos integrados. Las conversaciones se guardan cifradas en este dispositivo.") }
     var diagnosticReport by remember { mutableStateOf("") }
 
+    fun copyHomeReport(story: Story) {
+        val report = vault.readDiagnosticReport(story.id)
+        if (report.isBlank()) {
+            Toast.makeText(context, "Esta historia todavía no tiene un informe diagnóstico.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Informe técnico · ${story.title}", report))
+        Toast.makeText(context, "Informe diagnóstico copiado.", Toast.LENGTH_SHORT).show()
+    }
+
     LaunchedEffect(Unit) {
         models = withContext(Dispatchers.IO) { repository.list() }
         narratorModel = models.firstOrNull { it.fileName.contains("4B", ignoreCase = true) }?.fileName.orEmpty()
@@ -380,13 +391,19 @@ class MainActivity : FragmentActivity() {
                         if (shared > 0) "$left/$right=$shared" else null
                     }
                 }
+                val previousNarration = updated.filter { it.role == "assistant" }.joinToString("\n") { it.text }
+                val historicalNgramOverlap = countSharedNgrams(previousNarration, answer, 8)
+                val historicalSentenceRepeats = countSharedSentences(previousNarration, answer)
+                val narrativeNoveltyPercent = calculateNgramNoveltyPercent(answer, previousNarration, 8)
                 val promptAudit = buildString {
                     append("AUDITORÍA DEL TURNO\n")
                     append("Prompt Narrador: ${narratorPrompt.length} caracteres; saltos reales=${narratorPrompt.count { it == '\n' }}; marcadores \\n literales=${countLiteralNewlineMarkers(narratorPrompt)}.\n")
                     append("Historial: ${updated.size} mensajes totales; ${recentMessages.size} incluidos; duplicados exactos entre los últimos diez=${duplicateRecentMessages}.\n")
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, answer, 8)}; por sección=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre secciones (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
-                    append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(answer)}.")
+                    append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(answer)}.\n")
+                    append("Reutilización frente a narraciones anteriores (8-gramas compartidos): $historicalNgramOverlap; frases completas coincidentes: $historicalSentenceRepeats.\\n")
+                    append("Novedad léxica aproximada frente a narraciones anteriores (8-gramas nuevos): $narrativeNoveltyPercent%.")
                 }
                 val answerParts = splitNarrativeSegments(answer)
                 val narratorMetrics = engine.lastMetrics
@@ -478,6 +495,7 @@ class MainActivity : FragmentActivity() {
                     orchestratorDiagnostics +
                     memoryUpdateNotice +
                     "\n\n" + promptAudit
+                vault.writeDiagnosticReport(story.id, diagnosticReport)
                 notice = diagnosticReport
             } catch (error: ThermalProtectionException) {
                 streamingText = ""
@@ -690,15 +708,13 @@ class MainActivity : FragmentActivity() {
         Text("Tus historias", style = MaterialTheme.typography.titleLarge)
         if (stories.isEmpty()) Text("Crea tu primera historia para abrir su chat.")
         stories.forEach { story ->
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Card(
                     onClick = {
                         val savedMessages = vault.readMessages(story.id)
                         activeStory = story
                         messages = savedMessages
+                        diagnosticReport = vault.readDiagnosticReport(story.id)
                         undoMessages = null
                         undoStoryMemory = null
                         undoNarrativeMemory = null
@@ -709,7 +725,7 @@ class MainActivity : FragmentActivity() {
                         personalityMemory = vault.readPersonalityMemory(story.id)
                         undoPersonalityMemory = null
                     },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(Modifier.padding(14.dp)) {
                         Text(story.title, style = MaterialTheme.typography.titleMedium)
@@ -720,7 +736,10 @@ class MainActivity : FragmentActivity() {
                         Text("${vault.readMessages(story.id).size} mensajes · Abrir historia", style = MaterialTheme.typography.labelSmall)
                     }
                 }
-                TextButton(onClick = { storyToDelete = story }) { Text("Eliminar") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { copyHomeReport(story) }) { Text("Copiar informe") }
+                    TextButton(onClick = { storyToDelete = story }) { Text("Eliminar") }
+                }
             }
         }
         storyToDelete?.let { story ->
@@ -1050,6 +1069,29 @@ private fun findRepeatedNgramPositions(text: String): String {
     return summaries.joinToString("; ").ifBlank { "ninguna detectada" }
 }
 
+private fun countSharedSentences(previous: String, current: String): Int {
+    fun sentences(value: String): Set<String> = value
+        .split(Regex("[.!?\\n]+"))
+        .map { it.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim() }
+        .filter { it.length >= 24 }
+        .toSet()
+    val previousSentences = sentences(previous)
+    if (previousSentences.isEmpty()) return 0
+    return sentences(current).count { it in previousSentences }
+}
+
+private fun calculateNgramNoveltyPercent(current: String, previous: String, size: Int): Int {
+    fun ngrams(value: String): Set<String> {
+        val words = Regex("""[\p{L}\p{N}]+""").findAll(value.lowercase()).map { it.value }.toList()
+        if (words.size < size) return emptySet()
+        return (0..(words.size - size)).map { words.subList(it, it + size).joinToString(" ") }.toSet()
+    }
+    val currentNgrams = ngrams(current)
+    if (currentNgrams.isEmpty()) return 100
+    val previousNgrams = ngrams(previous)
+    val newCount = currentNgrams.count { it !in previousNgrams }
+    return ((newCount * 100.0) / currentNgrams.size).toInt()
+}
 private fun formatBytes(bytes: Long): String = when {
     bytes >= 1024L * 1024L * 1024L -> "%.2f GB".format(bytes / (1024.0 * 1024.0 * 1024.0))
     bytes >= 1024L * 1024L -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
