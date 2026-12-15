@@ -925,7 +925,6 @@ private fun StoryChatScreen(
                 Text(story.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                 Text("Conversación local cifrada", style = MaterialTheme.typography.labelSmall)
             }
-            TextButton(onClick = { backgroundDialogOpen = true }) { Text("Trasfondo") }
             TextButton(
                 onClick = {
                     val transcript = messages.joinToString("\n\n") { message ->
@@ -942,6 +941,9 @@ private fun StoryChatScreen(
             ) { Text("Copiar chat") }
         }
         HorizontalDivider()
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { backgroundDialogOpen = true }) { Text("Consultar trasfondo") }
+        }
         if (messages.isEmpty()) {
             Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.Center) {
                 Text("La historia comienza aquí", style = MaterialTheme.typography.headlineSmall)
