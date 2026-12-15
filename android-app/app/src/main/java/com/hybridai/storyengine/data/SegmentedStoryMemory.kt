@@ -102,7 +102,10 @@ data class SegmentedStoryMemory(
         val eligibleBlocks = blocks.filter { block ->
             val owner = block.owner.trim().lowercase()
             when (block.category) {
-                "character" -> mentionedOwners.isEmpty() || owner.isBlank() || owner in mentionedOwners
+                // Owned character profiles are scene-scoped. If no character is
+                // explicitly present, do not inject every profile into the Narrator.
+                // Owner-less generic blocks remain eligible as shared context.
+                "character" -> owner.isBlank() || owner in mentionedOwners
                 "relationship", "secret", "knowledge" -> {
                     val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
                     mentionedOwners.isNotEmpty() && readers.any { it in mentionedOwners }
