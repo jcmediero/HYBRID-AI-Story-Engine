@@ -119,6 +119,74 @@ std::string make_metrics(size_t prompt_tokens, size_t reused_tokens, int generat
 }
 #endif
 
+bool decode_base64(const std::string & encoded, std::string & decoded) {
+    decoded.clear();
+    uint32_t accumulator = 0;
+    int bits = 0;
+    for (unsigned char ch : encoded) {
+        if (ch == '=') break;
+        int value = -1;
+        if (ch >= 'A' && ch <= 'Z') value = ch - 'A';
+        else if (ch >= 'a' && ch <= 'z') value = ch - 'a' + 26;
+        else if (ch >= '0' && ch <= '9') value = ch - '0' + 52;
+        else if (ch == '+') value = 62;
+        else if (ch == '/') value = 63;
+        else return false;
+        accumulator = (accumulator << 6) | static_cast<uint32_t>(value);
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            decoded.push_back(static_cast<char>((accumulator >> bits) & 0xFFu));
+            accumulator = bits == 0 ? 0u : accumulator & ((1u << bits) - 1u);
+        }
+    }
+    return bits < 6;
+}
+
+bool parse_structured_chat(const std::string & input, std::string & system_prompt,
+                           std::vector<std::string> & roles,
+                           std::vector<std::string> & contents) {
+    const std::string prefix = "HYBRID_CHAT_V1\n";
+    if (input.compare(0, prefix.size(), prefix) != 0) return false;
+    size_t cursor = prefix.size();
+    auto read_line = [&](std::string & line) -> bool {
+        if (cursor > input.size()) return false;
+        const size_t end = input.find('\n', cursor);
+        if (end == std::string::npos) return false;
+        line.assign(input, cursor, end - cursor);
+        cursor = end + 1;
+        return true;
+    };
+    std::string encoded_system;
+    std::string count_line;
+    if (!read_line(encoded_system) || !read_line(count_line)) return false;
+    if (!decode_base64(encoded_system, system_prompt)) return false;
+    size_t count = 0;
+    try {
+        count = static_cast<size_t>(std::stoul(count_line));
+    } catch (...) {
+        return false;
+    }
+    if (count == 0 || count > 32) return false;
+    roles.clear();
+    contents.clear();
+    roles.reserve(count);
+    contents.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        std::string role;
+        std::string encoded_content;
+        std::string content;
+        if (!read_line(role) || !read_line(encoded_content) ||
+            (role != "user" && role != "assistant") ||
+            !decode_base64(encoded_content, content)) {
+            return false;
+        }
+        roles.push_back(std::move(role));
+        contents.push_back(std::move(content));
+    }
+    return !system_prompt.empty() && !contents.empty();
+}
+
 std::string from_java(JNIEnv * env, jstring value) {
     if (!value) return {};
     const char * chars = env->GetStringUTFChars(value, nullptr);
@@ -288,32 +356,72 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         const std::string input = from_java(env, prompt);
         if (input.empty()) throw std::runtime_error("El prompt está vacío.");
 
-        // Use the chat template embedded in the GGUF when available. This is
-        // essential for instruct/chat models (Llama, Qwen, Gemma, Mistral, etc.).
-        // Fall back to the original prompt for base models without a template.
+        // Alpha 50: narrator conversations are passed as real system/user/assistant
+        // messages. Legacy Orchestrator prompts remain a single user message.
+        std::string system_prompt;
+        std::vector<std::string> message_roles;
+        std::vector<std::string> message_contents;
+        const bool structured_chat = parse_structured_chat(
+            input, system_prompt, message_roles, message_contents);
+        if (input.rfind("HYBRID_CHAT_V1\n", 0) == 0 && !structured_chat) {
+            throw std::runtime_error("El paquete de conversación estructurada está incompleto o corrupto.");
+        }
+
         std::string formatted_input = input;
         const char * chat_template = llama_model_chat_template(s.model, nullptr);
         if (chat_template && chat_template[0] != '\0') {
-            // Qwen3 defaults to a long internal-thinking phase. The app does not
-            // stream tokens yet, so request a direct answer for responsive chat.
-            const std::string user_content = input + "\n/no_think";
-            llama_chat_message message = {"user", user_content.c_str()};
-            size_t buffer_size = std::max<size_t>(input.size() * 2 + 256, 1024);
+            std::vector<std::string> template_roles;
+            std::vector<std::string> template_contents;
+            if (structured_chat) {
+                template_roles.reserve(message_roles.size() + 1);
+                template_contents.reserve(message_contents.size() + 1);
+                template_roles.emplace_back("system");
+                template_contents.emplace_back(system_prompt);
+                for (size_t i = 0; i < message_roles.size(); ++i) {
+                    template_roles.push_back(message_roles[i]);
+                    template_contents.push_back(message_contents[i]);
+                }
+                // Qwen3 defaults to an internal-thinking phase. Request direct
+                // narrative output on the final user turn without changing sampling.
+                if (template_roles.back() == "user") {
+                    template_contents.back().append("\n/no_think");
+                } else {
+                    template_roles.emplace_back("user");
+                    template_contents.emplace_back("/no_think");
+                }
+            } else {
+                template_roles.emplace_back("user");
+                template_contents.emplace_back(input + "\n/no_think");
+            }
+            std::vector<llama_chat_message> chat_messages;
+            chat_messages.reserve(template_roles.size());
+            for (size_t i = 0; i < template_roles.size(); ++i) {
+                chat_messages.push_back({template_roles[i].c_str(), template_contents[i].c_str()});
+            }
+            size_t buffer_size = std::max<size_t>(input.size() * 2 + 512, 2048);
             std::vector<char> chat_buffer(buffer_size);
             int32_t formatted_size = llama_chat_apply_template(
-                chat_template, &message, 1, true, chat_buffer.data(),
-                static_cast<int32_t>(chat_buffer.size()));
+                chat_template, chat_messages.data(), static_cast<int32_t>(chat_messages.size()),
+                true, chat_buffer.data(), static_cast<int32_t>(chat_buffer.size()));
             if (formatted_size > 0) {
                 if (static_cast<size_t>(formatted_size) >= chat_buffer.size()) {
                     chat_buffer.resize(static_cast<size_t>(formatted_size) + 1);
                     formatted_size = llama_chat_apply_template(
-                        chat_template, &message, 1, true, chat_buffer.data(),
-                        static_cast<int32_t>(chat_buffer.size()));
+                        chat_template, chat_messages.data(), static_cast<int32_t>(chat_messages.size()),
+                        true, chat_buffer.data(), static_cast<int32_t>(chat_buffer.size()));
                 }
                 if (formatted_size > 0) {
                     formatted_input.assign(chat_buffer.data(), static_cast<size_t>(formatted_size));
                 }
             }
+        } else if (structured_chat) {
+            formatted_input = "SYSTEM: " + system_prompt + "\n";
+            for (size_t i = 0; i < message_roles.size(); ++i) {
+                formatted_input += message_roles[i] + ": " + message_contents[i] + "\n";
+            }
+        }
+        if (structured_chat && chat_template && formatted_input == input) {
+            throw std::runtime_error("La plantilla de chat GGUF no pudo procesar los mensajes estructurados.");
         }
 
         const auto tokenization_started = std::chrono::steady_clock::now();

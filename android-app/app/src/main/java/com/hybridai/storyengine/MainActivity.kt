@@ -349,38 +349,68 @@ class MainActivity : FragmentActivity() {
                 notice = "El Narrador está escribiendo la respuesta…"
                 streamingText = ""
                 streamingStatus = "Iniciando generación del Narrador…"
-                val narratorPrompt = buildString {
+                val narratorSystemPrompt = buildString {
                     append(
                         "Narra en español natural el mundo y los personajes secundarios. El jugador controla al protagonista: nunca decidas sus palabras, pensamientos, emociones ni acciones. " +
-                        "Trata el historial como contexto, no como texto que debas reescribir. Responde a la última intervención del jugador; no recapitules ni repitas frases, descripciones o advertencias ya narradas, salvo petición expresa o necesidad real. " +
-                        "Haz avanzar la escena con una reacción, consecuencia o cambio coherente, sin forzar giros. Respeta hechos, conocimientos, continuidad y personalidad. " +
-                        "Los paréntesis son instrucciones meta, no diálogo.\n\n"
+                        "El historial es memoria de lo sucedido, no texto que debas reescribir. Responde a la intervención más reciente; no recapitules ni repitas frases, descripciones o advertencias ya narradas. " +
+                        "Haz avanzar la escena con consecuencias concretas y coherentes. Distingue hechos confirmados de posibilidades; no inventes la ubicación, estado o identidad de personajes sin fundamento. " +
+                        "Responde preguntas concretas con información concreta cuando el canon la permita. Si algo se desconoce, conserva esa incertidumbre sin sustituirla por frases vagas repetidas. " +
+                        "Respeta hechos, conocimientos, continuidad y personalidad. Los paréntesis son instrucciones meta, no diálogo.\n\n"
                     )
                     append("TÍTULO: ${story.title.take(100)}\n")
                     if (story.premise.isNotBlank()) append("PREMISA: ${story.premise.take(700)}\n")
                     if (story.characterName.isNotBlank()) append("PROTAGONISTA: ${story.characterName}\n")
                     if (story.characterDescription.isNotBlank()) append("DESCRIPCIÓN: ${story.characterDescription.take(700)}\n")
                     if (story.characterBackground.isNotBlank()) append("TRASFONDO: ${story.characterBackground.take(700)}\n")
-                    if (hasCanonicalContinuity) append("CONTINUIDAD:\n${continuity}\n")
+                    if (hasCanonicalContinuity) append("CONTINUIDAD CANÓNICA:\n${continuity}\n")
                     if (narrativeMemory.characters.isNotEmpty()) append("IDENTIDADES:\n${identityContinuity}\n")
                     if (personalityMemory.directives.isNotEmpty()) append("PERSONALIDAD:\n${personalityContinuity}\n")
                     if (narratorInstructions.isNotEmpty()) {
                         append("INSTRUCCIONES DEL JUGADOR:\n${narratorInstructions.joinToString("\n")}\n")
                     }
                     if (isOpening) {
-                        append("Escribe una apertura inmersiva de 80-140 palabras. Presenta el entorno y algo que ocurre, sin decidir acciones del protagonista.\n\nINTRODUCCIÓN:")
-                    } else {
-                        if (recent.isNotBlank()) append("CONTEXTO RECIENTE (solo referencia):\n${recent}\n")
-                        if (latestPlayerAction.isNotBlank()) {
-                            append("ÚLTIMA INTERVENCIÓN DEL JUGADOR:\n${latestPlayerAction}\n")
-                        } else if (isContinuation) {
-                            append("Continúa desde el punto exacto donde quedó la escena, sin recapitular.\n")
-                        }
-                        append("\nRESPUESTA DEL NARRADOR:")
+                        append("Escribe una apertura inmersiva de 80-140 palabras. Presenta el entorno y algo que ocurre, sin decidir acciones del protagonista.")
                     }
                 }
+                // Bound the actual role-separated history, not just its diagnostic preview.
+                // Keep the newest messages and trim only the oldest retained excerpt.
+                val chatHistory = if (isOpening) emptyList() else buildList {
+                    var remainingChars = 1800
+                    promptHistoryMessages.asReversed().forEach { message ->
+                        if (remainingChars > 0) {
+                            val content = if (message.role == "user") {
+                                removePersonalityOnlyParentheticalInstructions(message.text)
+                            } else {
+                                message.text
+                            }
+                            val excerpt = if (content.length > remainingChars) content.takeLast(remainingChars) else content
+                            add((if (message.role == "assistant") "assistant" else "user") to excerpt)
+                            remainingChars -= excerpt.length
+                        }
+                    }
+                }.asReversed()
+                val structuredHistoryChars = chatHistory.sumOf { it.second.length }
+                val chatMessages = chatHistory.toMutableList()
+                if (latestPlayerAction.isNotBlank()) {
+                    chatMessages += "user" to latestPlayerAction
+                } else if (isOpening) {
+                    chatMessages += "user" to "Comienza la historia siguiendo las instrucciones de apertura."
+                } else if (isContinuation) {
+                    chatMessages += "user" to "Continúa desde el punto exacto donde quedó la escena, sin recapitular."
+                } else if (chatMessages.isEmpty() || chatMessages.last().first != "user") {
+                    chatMessages += "user" to "Continúa la escena desde el último acontecimiento, sin resumir lo anterior."
+                }
+                // Human-readable form is retained only for aggregate diagnostics.
+                // The native layer receives actual system/user/assistant messages.
+                val narratorPrompt = buildString {
+                    append("SYSTEM: ").append(narratorSystemPrompt).append("\n")
+                    chatMessages.forEach { (role, content) ->
+                        append(role.uppercase()).append(": ").append(content).append("\n")
+                    }
+                }
+                val structuredNarratorPayload = encodeStructuredChatPrompt(narratorSystemPrompt, chatMessages)
                 val answer = withContext(Dispatchers.Default) {
-                    engine.generate(narratorPrompt, EngineRole.NARRATOR) { stage, snapshot ->
+                    engine.generate(structuredNarratorPayload, EngineRole.NARRATOR) { stage, snapshot ->
                         scope.launch(Dispatchers.Main) {
                             streamingStatus = stage
                             streamingText = snapshot
@@ -432,8 +462,9 @@ class MainActivity : FragmentActivity() {
                 val narrativeNoveltyPercent = calculateNgramNoveltyPercent(answer, previousNarration, 8)
                 val promptAudit = buildString {
                     append("AUDITORÍA DEL TURNO\n")
-                    append("Prompt Narrador: ${narratorPrompt.length} caracteres; saltos reales=${narratorPrompt.count { it == '\n' }}; marcadores \\n literales=${countLiteralNewlineMarkers(narratorPrompt)}.\n")
+                    append("Prompt Narrador: ${narratorPrompt.length} caracteres; saltos reales=${narratorPrompt.count { it == '\n' }}; marcadores \n literales=${countLiteralNewlineMarkers(narratorPrompt)}.\n")
                     append("Historial: ${updated.size} mensajes totales; ${promptHistoryMessages.size} mensajes previos incluidos + ${if (latestPlayerAction.isNotBlank()) "última intervención separada" else "sin intervención nueva"}; duplicados exactos entre los últimos diez=${duplicateRecentMessages}.\n")
+                    append("Formato Narrador: chat estructurado con 1 mensaje system y ${chatMessages.size} mensajes user/assistant; historial incluido=${structuredHistoryChars} caracteres; roles preservados.\n")
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, answer, 8)}; por sección=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre secciones (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
                     append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(answer)}.\n")
@@ -1063,8 +1094,26 @@ private fun ModelChoice(options: List<String>, selected: String, onSelected: (St
     }
 }
 
+
+/** Encodes structured chat messages for the native GGUF chat-template adapter. */
+private fun encodeStructuredChatPrompt(systemPrompt: String, messages: List<Pair<String, String>>): String {
+    fun encode(value: String): String = android.util.Base64.encodeToString(
+        value.toByteArray(Charsets.UTF_8),
+        android.util.Base64.NO_WRAP
+    )
+    return buildString {
+        append("HYBRID_CHAT_V1\n")
+        append(encode(systemPrompt)).append('\n')
+        append(messages.size).append('\n')
+        messages.forEach { (role, content) ->
+            append(if (role == "assistant") "assistant" else "user").append('\n')
+            append(encode(content)).append('\n')
+        }
+    }
+}
+
 private fun countLiteralNewlineMarkers(text: String): Int =
-    Regex("""\\n""").findAll(text).count()
+    Regex("""\n""").findAll(text).count()
 
 private fun countSharedNgrams(first: String, second: String, size: Int): Int {
     fun ngrams(value: String): Set<String> {
@@ -1107,7 +1156,7 @@ private fun findRepeatedNgramPositions(text: String): String {
 
 private fun countSharedSentences(previous: String, current: String): Int {
     fun sentences(value: String): Set<String> = value
-        .split(Regex("[.!?\\n]+"))
+        .split(Regex("[.!?\n]+"))
         .map { it.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim() }
         .filter { it.length >= 24 }
         .toSet()
