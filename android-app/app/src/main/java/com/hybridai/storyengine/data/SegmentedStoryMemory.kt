@@ -77,10 +77,9 @@ data class SegmentedStoryMemory(
     ): String {
         if (blocks.isEmpty()) return ""
         val queryTokens = tokenize(sceneText)
-        val protagonistCues = setOf(
-            "yo", "mi", "mis", "recuerdo", "recordé", "recordaba", "pasado",
-            "infancia", "familia", "madre", "padre", "hermana", "hermano", "origen"
-        )
+        val hasProtagonistCue = Regex(
+            """(?iu)(?<![\p{L}\p{N}])(?:yo|mi|mis|recuerdo|recordé|recordaba|pasado|infancia|familia|madre|padre|hermana|hermano|origen)(?![\p{L}\p{N}])"""
+        ).containsMatchIn(sceneText)
         fun mentionsPhrase(value: String): Boolean {
             if (value.isBlank()) return false
             val pattern = Regex("""(?iu)(?<![\p{L}\p{N}])${Regex.escape(value.trim())}(?![\p{L}\p{N}])""")
@@ -105,7 +104,7 @@ data class SegmentedStoryMemory(
             val categoryBoost = when (block.category) {
                 "character" -> if (namedCharacter) 12 else 0
                 "world" -> 2
-                "protagonist" -> if (queryTokens.any { it in protagonistCues }) 5 else 1
+                "protagonist" -> if (hasProtagonistCue) 5 else 1
                 "event", "chronology" -> 3
                 "relationship" -> if (namedCharacter) 8 else 1
                 else -> 0
