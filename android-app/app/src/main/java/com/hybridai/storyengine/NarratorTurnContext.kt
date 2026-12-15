@@ -43,7 +43,7 @@ internal fun buildNarratorTurnMessage(
         val instructions = playerInstructions.filter { it.isNotBlank() }
         if (instructions.isNotEmpty()) {
             appendLine("INSTRUCCIONES META DEL JUGADOR (no son diálogo):")
-            instructions.forEach(::appendLine)
+            instructions.forEach { appendLine(it) }
         }
     }
 
