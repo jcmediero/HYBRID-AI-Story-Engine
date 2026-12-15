@@ -145,12 +145,12 @@ bool decode_base64(const std::string & encoded, std::string & decoded) {
 bool parse_structured_chat(const std::string & input, std::string & system_prompt,
                            std::vector<std::string> & roles,
                            std::vector<std::string> & contents) {
-    const std::string prefix = "HYBRID_CHAT_V1\\n";
+    const std::string prefix = "HYBRID_CHAT_V1\n";
     if (input.compare(0, prefix.size(), prefix) != 0) return false;
     size_t cursor = prefix.size();
     auto read_line = [&](std::string & line) -> bool {
         if (cursor > input.size()) return false;
-        const size_t end = input.find('\\n', cursor);
+        const size_t end = input.find('\n', cursor);
         if (end == std::string::npos) return false;
         line.assign(input, cursor, end - cursor);
         cursor = end + 1;
@@ -362,7 +362,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         std::vector<std::string> message_contents;
         const bool structured_chat = parse_structured_chat(
             input, system_prompt, message_roles, message_contents);
-        if (input.rfind("HYBRID_CHAT_V1\\n", 0) == 0 && !structured_chat) {
+        if (input.rfind("HYBRID_CHAT_V1\n", 0) == 0 && !structured_chat) {
             throw std::runtime_error("El paquete de conversación estructurada está incompleto o corrupto.");
         }
 
@@ -383,14 +383,14 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
                 // Qwen3 defaults to an internal-thinking phase. Request direct
                 // narrative output on the final user turn without changing sampling.
                 if (template_roles.back() == "user") {
-                    template_contents.back().append("\\n/no_think");
+                    template_contents.back().append("\n/no_think");
                 } else {
                     template_roles.emplace_back("user");
                     template_contents.emplace_back("/no_think");
                 }
             } else {
                 template_roles.emplace_back("user");
-                template_contents.emplace_back(input + "\\n/no_think");
+                template_contents.emplace_back(input + "\n/no_think");
             }
             std::vector<llama_chat_message> chat_messages;
             chat_messages.reserve(template_roles.size());
@@ -414,9 +414,9 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
                 }
             }
         } else if (structured_chat) {
-            formatted_input = "SYSTEM: " + system_prompt + "\\n";
+            formatted_input = "SYSTEM: " + system_prompt + "\n";
             for (size_t i = 0; i < message_roles.size(); ++i) {
-                formatted_input += message_roles[i] + ": " + message_contents[i] + "\\n";
+                formatted_input += message_roles[i] + ": " + message_contents[i] + "\n";
             }
         }
 
