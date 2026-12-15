@@ -682,9 +682,7 @@ class MainActivity : FragmentActivity() {
                                     ticket = memoryTicket,
                                     memory = personalityWithProposals,
                                     shouldCommit = { turnGate.isCurrent(thisTurnId) },
-                                    // Personality-only output is not a complete recovery commit.
-                                    // Keep the cursor unchanged so StoryMemory can replay this batch.
-                                    pendingAfterCommit = true
+                                    // Personality-only persistence cannot advance canonical recovery.
                                 )
                             }
                             if (savedProposals != MemoryUpdateWriteResult.STALE) {
