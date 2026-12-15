@@ -7,5 +7,5 @@
 - Remove shared-metric reads from MainActivity success and error reporting paths.
 - Add regression tests for exception snapshots, result snapshots, canonical names, player agency, physical continuity, gradual reveals, and non-repetitive NPC dialogue.
 - Preserve Narrator/Orchestrator scheduling, thermal thresholds, thread profiles, inference parameters, and KV-cache behavior.
-- Extend the compact permanent Narrator rules without adding history or memory payload to the prompt.
+- Version the compact permanent Narrator contract as v3, adding canonical names, physical-state continuity, gradual reveals, and forward-moving NPC dialogue without adding history or memory payload.
 - Android versionCode: 70.
