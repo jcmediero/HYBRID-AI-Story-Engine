@@ -497,6 +497,7 @@ class VaultStore(context: Context) {
             // exact same complete transaction asynchronously so UI and VaultStore
             // remain aligned without ever scheduling a partial set of keys.
             val retryEditor = preferences.edit()
+            // Populate every key before enqueueing the durable retry.
             applyTransaction(retryEditor)
             retryEditor.apply()
         }
