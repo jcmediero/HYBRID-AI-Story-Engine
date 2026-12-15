@@ -1072,7 +1072,7 @@ private fun findRepeatedNgramPositions(text: String): String {
 private fun countSharedSentences(previous: String, current: String): Int {
     fun sentences(value: String): Set<String> = value
         .split(Regex("[.!?\\n]+"))
-        .map { it.lowercase().replace(Regex("""[^\\p{L}\\p{N}]+"""), " ").trim() }
+        .map { it.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim() }
         .filter { it.length >= 24 }
         .toSet()
     val previousSentences = sentences(previous)
@@ -1082,7 +1082,7 @@ private fun countSharedSentences(previous: String, current: String): Int {
 
 private fun calculateNgramNoveltyPercent(current: String, previous: String, size: Int): Int {
     fun ngrams(value: String): Set<String> {
-        val words = Regex("""[\\p{L}\\p{N}]+""").findAll(value.lowercase()).map { it.value }.toList()
+        val words = Regex("""[\p{L}\p{N}]+""").findAll(value.lowercase()).map { it.value }.toList()
         if (words.size < size) return emptySet()
         return (0..(words.size - size)).map { words.subList(it, it + size).joinToString(" ") }.toSet()
     }
