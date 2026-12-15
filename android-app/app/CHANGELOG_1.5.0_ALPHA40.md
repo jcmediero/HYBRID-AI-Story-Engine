@@ -3,7 +3,7 @@
 ## Alpha55 · Precisión de recuperación de memoria segmentada
 
 - La búsqueda léxica examina hasta 12.000 caracteres de cada bloque, en lugar de limitarse a los primeros 1.800. Los datos relevantes que aparecen más adelante en recuerdos extensos pueden recuperarse.
-- Las señales del protagonista se comparan como palabras completas. Evita que una palabra como «apoyo» active accidentalmente la pista «yo».
+- Las señales del protagonista se comparan como palabras completas mediante límites Unicode. Evita que una palabra como «apoyo» active accidentalmente la pista «yo», sin perder pistas cortas como «yo» o «mi».
 - La detección de nombres y propietarios usa límites Unicode de palabra y comparación sin distinguir mayúsculas/minúsculas.
 - Si un bloque no cabe en el presupuesto restante, se omite y se siguen evaluando bloques posteriores más pequeños que sí pueden caber.
 - Se incorporan pruebas JVM de regresión para estos cuatro comportamientos.
