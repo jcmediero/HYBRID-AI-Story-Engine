@@ -87,4 +87,13 @@ class OrchestratorRecoveryPlannerTest {
             // Expected.
         }
     }
+    @Test
+    fun emptyHistoryProducesAnEmptyBatchWithoutChangingCursor() {
+        val batch = OrchestratorRecoveryPlanner.plan(emptyList(), lastProcessedSequence = 12L)
+        assertTrue(batch.pendingMessages.isEmpty())
+        assertTrue(batch.recentContext.isEmpty())
+        assertEquals(12L, batch.nextCursor)
+        assertFalse(batch.hasMorePending)
+    }
+
 }
