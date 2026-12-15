@@ -288,9 +288,9 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = "Iniciando generación del Narrador…"
                 val narratorPrompt = buildString {
                     append(
-                        "Narra en español natural el mundo y los personajes secundarios. El jugador controla al protagonista: nunca escribas ni decidas sus palabras, pensamientos, emociones o acciones. " +
-                        "Las instrucciones entre paréntesis son órdenes meta prioritarias; nunca las conviertas en diálogo. Respeta premisa, hechos, conocimientos, continuidad y personalidades. " +
-                        "Diferencia las voces, evita repeticiones y explicaciones fuera de la ficción. Haz avanzar la escena con reacciones plausibles, sin imponer giros; deja espacio al jugador.\\n\\n"
+                        "Narra en español natural el mundo y los secundarios. El jugador controla al protagonista: no escribas ni decidas sus palabras, pensamientos, emociones o acciones. " +
+                        "Trata los paréntesis como órdenes meta prioritarias, nunca como diálogo. Respeta premisa, hechos, conocimientos, continuidad y personalidades. " +
+                        "Diferencia voces, evita repeticiones y comentarios ajenos a la ficción. Haz avanzar la escena sin imponer giros; deja decidir al jugador.\\n\\n"
                     )
                     append("TÍTULO: ${story.title.take(100)}\\n")
                     if (story.premise.isNotBlank()) append("PREMISA: ${story.premise.take(700)}\\n")
