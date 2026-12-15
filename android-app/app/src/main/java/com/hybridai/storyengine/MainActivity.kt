@@ -39,6 +39,7 @@ import com.hybridai.storyengine.data.SegmentedStoryMemory
 import com.hybridai.storyengine.data.OrchestratorRecoveryPlanner
 import com.hybridai.storyengine.data.RecoveryMessage
 import com.hybridai.storyengine.data.SceneMemoryContextBuilder
+import com.hybridai.storyengine.engine.EngineGenerationException
 import com.hybridai.storyengine.engine.EngineRole
 import com.hybridai.storyengine.engine.NativeLlamaEngine
 import com.hybridai.storyengine.engine.ThermalProtectionException
