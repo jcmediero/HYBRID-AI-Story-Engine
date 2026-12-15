@@ -936,22 +936,28 @@ class MainActivity : FragmentActivity() {
             storyMemory = storyMemory,
             personalityMemory = personalityMemory,
             onApproveEvolution = { id ->
-                val updated = personalityMemory.approveEvolution(id, narrativeMemory)
-                personalityMemory = updated
-                vault.writePersonalityMemory(currentStory.id, updated)
-                notice = "Evolución aprobada. Se aplicará en las próximas escenas."
+                if (!historyMutationInProgress) {
+                    val updated = personalityMemory.approveEvolution(id, narrativeMemory)
+                    personalityMemory = updated
+                    vault.writePersonalityMemory(currentStory.id, updated)
+                    notice = "Evolución aprobada. Se aplicará en las próximas escenas."
+                }
             },
             onRejectEvolution = { id ->
-                val updated = personalityMemory.rejectEvolution(id)
-                personalityMemory = updated
-                vault.writePersonalityMemory(currentStory.id, updated)
-                notice = "Propuesta rechazada y archivada."
+                if (!historyMutationInProgress) {
+                    val updated = personalityMemory.rejectEvolution(id)
+                    personalityMemory = updated
+                    vault.writePersonalityMemory(currentStory.id, updated)
+                    notice = "Propuesta rechazada y archivada."
+                }
             },
             onClearEvolution = { target ->
-                val updated = personalityMemory.clearEvolution(target)
-                personalityMemory = updated
-                vault.writePersonalityMemory(currentStory.id, updated)
-                notice = "Evolución contextual revertida."
+                if (!historyMutationInProgress) {
+                    val updated = personalityMemory.clearEvolution(target)
+                    personalityMemory = updated
+                    vault.writePersonalityMemory(currentStory.id, updated)
+                    notice = "Evolución contextual revertida."
+                }
             },
             onBack = { if (!historyMutationInProgress) activeStory = null },
             onStop = { engine.cancelGeneration() },
