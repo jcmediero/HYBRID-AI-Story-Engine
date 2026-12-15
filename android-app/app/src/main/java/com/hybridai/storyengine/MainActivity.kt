@@ -482,6 +482,8 @@ class MainActivity : FragmentActivity() {
                         scope.launch(Dispatchers.Main) {
                             streamingStatus = stage
                             streamingText = snapshot
+                                .replace(Regex("""(?is)<think>.*?(?:</think>|$)"""), "")
+                                .replace(Regex("""(?i)</?think>"""), "")
                         }
                     }
                 }
