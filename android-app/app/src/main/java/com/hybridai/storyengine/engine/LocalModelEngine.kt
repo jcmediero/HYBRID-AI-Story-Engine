@@ -47,7 +47,10 @@ class NativeLlamaEngine(
         private set
     @Volatile var lastModelInfo: String = ""
         private set
+    private val modelInfos = mutableMapOf<EngineRole, String>()
     private val handles = mutableMapOf<EngineRole, Long>()
+
+    fun modelInfo(role: EngineRole): String = modelInfos[role].orEmpty()
     private val mutex = Mutex()
 
     companion object {
@@ -100,7 +103,9 @@ class NativeLlamaEngine(
             } else {
                 ""
             }
-            lastModelInfo = listOf(modelInfo, warmupInfo).filter { it.isNotBlank() }.joinToString(" · ")
+            val roleModelInfo = listOf(modelInfo, warmupInfo).filter { it.isNotBlank() }.joinToString(" · ")
+            modelInfos[role] = roleModelInfo
+            lastModelInfo = roleModelInfo
             handles[role] = handle
         } }
     }
@@ -167,7 +172,7 @@ class NativeLlamaEngine(
             }
             check(!result.startsWith("HYBRID_NATIVE_ERROR:")) {
                 val detail = result.removePrefix("HYBRID_NATIVE_ERROR:").trim()
-                "Error del Narrador (${role.name}). ${lastModelInfo}. Prompt recibido: ${prompt.length} caracteres. Detalle nativo: $detail"
+                "Error del motor (${role.name}). ${modelInfo(role)}. Prompt recibido: ${prompt.length} caracteres. Detalle nativo: $detail"
             }
             result
         }
@@ -188,6 +193,7 @@ class NativeLlamaEngine(
 
     private fun unloadModelInternal(role: EngineRole) {
         handles.remove(role)?.let(bridge::nativeUnloadModel)
+        modelInfos.remove(role)
     }
 
     override fun close() {
