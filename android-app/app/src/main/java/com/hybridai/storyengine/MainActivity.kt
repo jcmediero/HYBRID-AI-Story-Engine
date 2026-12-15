@@ -135,9 +135,11 @@ class MainActivity : FragmentActivity() {
     }
 
     LaunchedEffect(stories) {
-        messageCounts = withContext(Dispatchers.IO) {
+        val loadedCounts = withContext(Dispatchers.IO) {
             stories.associate { story -> story.id to vault.readMessages(story.id).size }
         }
+        // Counts updated by persist() while I/O was running take precedence.
+        messageCounts = loadedCounts + messageCounts
     }
 
     LaunchedEffect(Unit) {
