@@ -28,13 +28,25 @@ Los mensajes históricos sin secuencia necesitan migración determinista antes d
 - El Narrador conserva prioridad absoluta y no espera al Orquestador.
 - La integración debe respetar el aplazamiento térmico existente y no iniciar trabajo si el dispositivo debe diferirlo.
 
-## Estado de Alpha61
+## Estado de Alpha61 · integración inicial implementada
 
-Esta entrega introduce y prueba el planificador puro, todavía sin conectarlo a VaultStore ni al flujo de generación. La siguiente fase integrará secuencias persistentes, migración de historial, cursor por historia y commit atómico con la memoria. Así evitamos activar una recuperación a medias.
+La rama ya integra la primera versión persistente del cursor:
+- `ChatMessage.sequence` añade una secuencia monotónica por historia.
+- La migración legacy asigna secuencias deterministas respetando el orden almacenado.
+- `writeMessages()` conserva secuencias por UUID, asigna nuevas a mensajes nuevos y nunca reduce el contador, incluso después de borrados.
+- El planificador se conecta al flujo del Orquestador: lote pendiente antiguo + contexto reciente, deduplicado por secuencia.
+- El cursor avanza junto a la memoria en la misma transacción de SharedPreferences, tanto para memoria narrativa como para propuestas de personalidad.
+- Fallos de commit dejan el trabajo pendiente y no avanzan el cursor.
+- Borrar/editar el historial invalida el ticket en vuelo, reinicia el cursor y deja una recuperación pendiente.
+- Las respuestas incompletas se excluyen del canon del Orquestador.
 
-## Validación requerida antes de integrar
+Esta integración está pendiente de validación CI y revisión adicional. No se considera lista para APK hasta que compile y pase las pruebas.
+
+## Validación requerida antes de entregar
 
 - Migración de historial antiguo sin duplicar ni perder el orden.
+- Escritura concurrente y asignación monotónica de secuencias bajo el lock compartido.
+- Cursor guardado solo tras commit correcto de memoria.
 - Mensajes borrados, undo, regeneración y secuencias con huecos.
 - Cursor que no avanza tras cancelación, fallo de cifrado o fallo de persistencia.
 - Ticket antiguo que no puede avanzar cursor de una generación nueva.
@@ -46,7 +58,7 @@ Esta entrega introduce y prueba el planificador puro, todavía sin conectarlo a 
 
 El modelo actual `ChatMessage` ya tiene `id` UUID, `timestamp` e `isIncomplete`, pero no una secuencia monotónica. `VaultStore.readMessages()` reconstruye los mensajes desde JSON y `writeMessages()` serializa los campos actuales. Por tanto, el cursor no debe implementarse usando el índice de lista ni el timestamp existente.
 
-La integración deberá añadir un campo `sequence` con migración compatible:
+La implementación actual añade el campo `sequence` con migración compatible:
 - Los mensajes existentes sin secuencia reciben números deterministas siguiendo el orden almacenado.
 - El contador de secuencia por historia se guarda junto al historial y nunca retrocede cuando se borran mensajes o se ejecuta undo.
 - Los mensajes nuevos reciben una secuencia superior al contador persistido.
