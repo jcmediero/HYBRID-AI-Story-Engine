@@ -83,7 +83,7 @@ data class SegmentedStoryMemory(
         )
         fun mentionsPhrase(value: String): Boolean {
             if (value.isBlank()) return false
-            val pattern = Regex("""(?iu)(?<![\\p{L}\\p{N}])${Regex.escape(value.trim())}(?![\\p{L}\\p{N}])""")
+            val pattern = Regex("""(?iu)(?<![\p{L}\p{N}])${Regex.escape(value.trim())}(?![\p{L}\p{N}])""")
             return pattern.containsMatchIn(sceneText)
         }
         val mentionedOwners = blocks.map { it.owner.trim().lowercase() }
