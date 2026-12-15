@@ -437,7 +437,7 @@ class MainActivity : FragmentActivity() {
                     narratorMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() +
                     orchestratorDiagnostics +
                     memoryUpdateNotice +
-                    "\\n\\n" + promptAudit
+                    "\n\n" + promptAudit
             } catch (error: ThermalProtectionException) {
                 streamingText = ""
                 streamingStatus = ""
