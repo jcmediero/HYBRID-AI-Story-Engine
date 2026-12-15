@@ -310,14 +310,23 @@ class VaultStore(context: Context) {
                 knownSequences.values.maxOrNull() ?: 0L,
                 messages.maxOfOrNull { it.sequence } ?: 0L
             )
+            val usedSequences = mutableSetOf<Long>()
             val assigned = messages.map { message ->
-                val stable = message.sequence.takeIf { it > 0L } ?: knownSequences[message.id]
-                if (stable != null) message.copy(sequence = stable)
-                else {
+                // Existing UUID identity is authoritative. A restored undo message may
+                // carry its original sequence even though it is no longer in current storage.
+                val stable = knownSequences[message.id] ?: message.sequence.takeIf { it > 0L }
+                val sequence = if (stable != null && usedSequences.add(stable)) {
+                    stable
+                } else {
                     check(next < Long.MAX_VALUE) { "Se agotó la secuencia de mensajes de esta historia." }
                     next += 1L
-                    message.copy(sequence = next)
+                    while (!usedSequences.add(next)) {
+                        check(next < Long.MAX_VALUE) { "Se agotó la secuencia de mensajes de esta historia." }
+                        next += 1L
+                    }
+                    next
                 }
+                message.copy(sequence = sequence)
             }
             val array = JSONArray()
             assigned.forEach { message ->
