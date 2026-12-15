@@ -117,11 +117,13 @@ data class CharacterPersonalityMemory(
         val candidate = targetText.trim().trimStart(',', ':')
         if (candidate.isBlank()) return ""
 
-        val knownReferences = identities.characters.flatMap { character ->
-            (listOf(character.name) + character.aliases).map { reference ->
-                reference.trim() to character.name
-            }
-        }.filter { it.first.isNotBlank() }
+        val knownReferences = identities.characters
+            .filter { it.confidence.equals("confirmed", ignoreCase = true) }
+            .flatMap { character ->
+                (listOf(character.name) + character.aliases).map { reference ->
+                    reference.trim() to character.name
+                }
+            }.filter { it.first.isNotBlank() }
             .sortedByDescending { it.first.length }
 
         for ((reference, canonicalName) in knownReferences) {
@@ -131,10 +133,8 @@ data class CharacterPersonalityMemory(
             }
         }
 
-        val firstToken = Regex("""^[\p{L}][\p{L}'-]{0,35}""")
-            .find(candidate)?.value.orEmpty()
-        if (firstToken.equals("mi", ignoreCase = true)) return ""
-        return firstToken
+        // Never create a persistent personality override for an unconfirmed identity.
+        return ""
     }
 
     companion object {

@@ -175,4 +175,60 @@ class SegmentedStoryMemoryTest {
         assertTrue(hypothesis.confidence == "hypothesis")
         assertTrue(confirmed.confidence == "confirmed")
     }
+
+    @Test
+    fun relationshipKnowledgeIsLimitedToCharactersInKnownBy() {
+        val secret = StoryMemoryBlock(
+            id = "secret", category = "secret", owner = "Leila",
+            title = "La alianza secreta", content = "Leila pactó con el guardián.",
+            knownBy = listOf("Leila"), importance = 5
+        )
+        val shared = StoryMemoryBlock(
+            id = "shared", category = "relationship", owner = "Leila",
+            title = "Vínculo conocido", content = "Leila y Ana son hermanas.",
+            knownBy = listOf("Leila", "Ana"), importance = 5
+        )
+        val leilaScene = SegmentedStoryMemory(listOf(secret, shared))
+            .selectForScene("Leila entra en la sala.", maxChars = 2000)
+        assertTrue(leilaScene.contains("La alianza secreta"))
+        assertTrue(!leilaScene.contains("Vínculo conocido"))
+        val anaScene = SegmentedStoryMemory(listOf(secret, shared))
+            .selectForScene("Ana entra en la sala.", maxChars = 2000)
+        assertTrue(!anaScene.contains("La alianza secreta"))
+        assertTrue(anaScene.contains("Vínculo conocido"))
+    }
+
+    @Test
+    fun knownBySurvivesJsonRoundTrip() {
+        val original = SegmentedStoryMemory(listOf(StoryMemoryBlock(
+            id = "secret", category = "secret", owner = "Leila",
+            title = "Secreto", content = "Dato privado.", knownBy = listOf("Leila", "Ana")
+        )))
+        val restored = SegmentedStoryMemory.fromJson(original.toJson())!!
+        assertTrue(restored.blocks.single().knownBy == listOf("Leila", "Ana"))
+    }
+
+    @Test
+    fun probableIdentityIsNeverPresentedAsConfirmedAlias() {
+        val memory = NarrativeMemory(listOf(CharacterIdentity(
+            name = "Leila", aliases = listOf("mi hermana", "hermana"),
+            relationshipToProtagonist = "hermana", confidence = "probable"
+        )))
+        val prompt = memory.toPromptText()
+        assertTrue(prompt.contains("AÚN NO CONFIRMADAS"))
+        assertTrue(prompt.contains("No uses estos nombres como alias"))
+        assertTrue(!prompt.contains("referencias confirmadas: mi hermana"))
+    }
+
+    @Test
+    fun personalityDirectivesCannotTargetAnUnconfirmedIdentity() {
+        val identities = NarrativeMemory(listOf(CharacterIdentity(
+            name = "Leila", aliases = listOf("mi hermana"), confidence = "probable"
+        )))
+        val result = CharacterPersonalityMemory().applyParentheticalText(
+            "(Leila tiene una personalidad sarcástica.)", identities
+        )
+        assertTrue(result.directives.isEmpty())
+    }
+
 }

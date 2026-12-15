@@ -18,7 +18,9 @@ data class StoryMemoryBlock(
     val tags: List<String> = emptyList(),
     val confidence: String = "confirmed",
     val importance: Int = 3,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    /** Characters explicitly established as knowing this fact or relationship. */
+    val knownBy: List<String> = emptyList()
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -30,6 +32,7 @@ data class StoryMemoryBlock(
         .put("confidence", confidence)
         .put("importance", importance)
         .put("updated_at", updatedAt)
+        .put("known_by", JSONArray(knownBy))
 }
 
 data class SegmentedStoryMemory(
@@ -53,7 +56,8 @@ data class SegmentedStoryMemory(
             existing.content == block.content &&
             existing.tags == block.tags &&
             existing.confidence == block.confidence &&
-            existing.importance == block.importance
+            existing.importance == block.importance &&
+            existing.knownBy == block.knownBy
         ) return this
         val next = blocks.filterNot { it.id == block.id } + block.copy(updatedAt = System.currentTimeMillis())
         return copy(blocks = next.takeLast(MAX_BLOCKS), updatedAt = System.currentTimeMillis())
@@ -93,9 +97,16 @@ data class SegmentedStoryMemory(
         // Ownerless world facts remain eligible, and scenes naming several
         // characters can still retrieve each of their respective profiles.
         val eligibleBlocks = if (mentionedOwners.isEmpty()) blocks else blocks.filter { block ->
-            block.category !in setOf("character", "relationship") ||
-                block.owner.isBlank() ||
-                block.owner.trim().lowercase() in mentionedOwners
+            val owner = block.owner.trim().lowercase()
+            when (block.category) {
+                "character" -> owner.isBlank() || owner in mentionedOwners
+                "relationship", "secret", "knowledge" -> {
+                    val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
+                    readers.any { it in mentionedOwners } ||
+                        (readers.isEmpty() && owner.isNotBlank() && owner in mentionedOwners)
+                }
+                else -> true
+            }
         }
         val ranked = eligibleBlocks.map { block ->
             // Search beyond the opening paragraph: long memories often place a key
@@ -157,6 +168,7 @@ data class SegmentedStoryMemory(
                 }
                 appendLine("[${block.category.uppercase()} · ${block.title} · $certaintyLabel]")
                 if (block.owner.isNotBlank()) appendLine("Responsable: ${block.owner}")
+                if (block.knownBy.isNotEmpty()) appendLine("Conocido por: ${block.knownBy.joinToString(", ")}")
                 appendLine(block.content)
                 if (block.tags.isNotEmpty()) appendLine("Etiquetas: ${block.tags.joinToString(", ")}")
                 appendLine()
@@ -167,7 +179,9 @@ data class SegmentedStoryMemory(
                     "se convierten en hechos por aparecer en la memoria: conserva la duda hasta que la historia aporte " +
                     "pruebas explícitas. No deduzcas parentescos, identidades ni relaciones como confirmados por una " +
                     "pregunta, parecido físico, sospecha o afirmación no verificada. Cada personaje solo conoce lo que " +
-                    "ha presenciado o aprendido. No reveles información privada a quien no la conoce."
+                    "ha presenciado o aprendido. En bloques relationship, secret o knowledge, respeta estrictamente " +
+                    "Conocido por: solo esos personajes pueden conocer el dato. Si no hay lista de conocimiento, no " +
+                    "atribuyas ese dato a personajes no nombrados. No reveles información privada a quien no la conoce."
             )
         }.trim()
     }
@@ -250,6 +264,10 @@ data class SegmentedStoryMemory(
                     .filter { it.isNotBlank() }.distinct().take(24)
                 val category = item.optString("category", "world").take(32)
                 val owner = item.optString("owner").take(100)
+                val knownByArray = item.optJSONArray("known_by") ?: JSONArray()
+                val knownBy = (0 until knownByArray.length())
+                    .map { knownByArray.optString(it).trim() }
+                    .filter { it.isNotBlank() }.distinct().take(24)
                 StoryMemoryBlock(
                     id = item.optString("id").ifBlank { stableId(category, owner, title) },
                     category = category,
@@ -259,7 +277,8 @@ data class SegmentedStoryMemory(
                     tags = tags,
                     confidence = item.optString("confidence", "confirmed").take(24),
                     importance = item.optInt("importance", 3).coerceIn(1, 5),
-                    updatedAt = item.optLong("updated_at", System.currentTimeMillis())
+                    updatedAt = item.optLong("updated_at", System.currentTimeMillis()),
+                    knownBy = knownBy
                 )
             }.takeLast(MAX_BLOCKS)
             SegmentedStoryMemory(parsed, json.optLong("updated_at", System.currentTimeMillis()))
