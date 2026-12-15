@@ -70,7 +70,7 @@ data class StoryMemory(
                 "protagonist_background_unknowns", "protagonist_background_hypotheses",
                 "character_developments", "memory_blocks"
             )
-            require(requiredStrings.all { json.has(it) && !json.isNull(it) })
+            require(requiredStrings.all { json.opt(it) is String })
             require(requiredArrays.all { json.optJSONArray(it) != null })
             fromJson(raw) ?: error("La memoria del Orquestador no se pudo interpretar.")
         }.getOrNull()
