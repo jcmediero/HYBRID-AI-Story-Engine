@@ -9,6 +9,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 interface LocalModelEngine {
     val isReady: Boolean
@@ -161,10 +162,12 @@ class NativeLlamaEngine(
                 }
             }
             val thermalAbort = AtomicBoolean(false)
+            val peakThermalStatus = AtomicInteger(thermalStatus)
             val thermalListener = if (
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && powerManager != null
             ) {
                 PowerManager.OnThermalStatusChangedListener { status ->
+                    peakThermalStatus.updateAndGet { previous -> maxOf(previous, status) }
                     val shouldAbort = if (role == EngineRole.ORCHESTRATOR) {
                         shouldDeferBackgroundWork(status)
                     } else {
@@ -199,11 +202,14 @@ class NativeLlamaEngine(
                     powerManager?.removeThermalStatusListener(thermalListener)
                 }
             }
+            val thermalStatusAtEnd = currentThermalStatus()
+            peakThermalStatus.updateAndGet { previous -> maxOf(previous, thermalStatusAtEnd) }
+            val thermalMetrics = " · térmica inicio=${thermalStatusLabel(thermalStatus)} pico=${thermalStatusLabel(peakThermalStatus.get())} fin=${thermalStatusLabel(thermalStatusAtEnd)}"
+            lastMetrics = "${profile.label} · ${bridge.nativeLastMetrics()}$thermalMetrics"
             if (thermalAbort.get() && result.startsWith("HYBRID_CANCELLED:")) {
                 if (role == EngineRole.ORCHESTRATOR) throw BackgroundWorkDeferredException()
                 throw ThermalProtectionException(result.removePrefix("HYBRID_CANCELLED:"))
             }
-            lastMetrics = "${profile.label} · ${bridge.nativeLastMetrics()}"
             if (result.startsWith("HYBRID_CANCELLED:")) {
                 throw GenerationCancelledException(result.removePrefix("HYBRID_CANCELLED:"))
             }

@@ -26,6 +26,17 @@ class ThermalProtectionTest {
     }
 
     @Test
+    fun thermalStatusLabelsCoverAndroidStatesAndUnknownValues() {
+        assertTrue(thermalStatusLabel(-1) == "no disponible")
+        assertTrue(thermalStatusLabel(0) == "normal")
+        assertTrue(thermalStatusLabel(2) == "moderado")
+        assertTrue(thermalStatusLabel(3) == "severo")
+        assertTrue(thermalStatusLabel(4) == "crítico")
+        assertTrue(thermalStatusLabel(6) == "apagado")
+        assertTrue(thermalStatusLabel(9) == "desconocido(9)")
+    }
+
+    @Test
     fun narratorCriticalProtectionThresholdRemainsUnchanged() {
         assertFalse(isCriticalThermalStatus(3))
         assertTrue(isCriticalThermalStatus(4))

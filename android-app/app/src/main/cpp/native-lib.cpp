@@ -632,7 +632,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             " · llama_decode total/min/media/max " + std::to_string(decode_total_us) + "/" +
             std::to_string(decode_min_us) + "/" + std::to_string(decode_avg_us) + "/" +
             std::to_string(decode_max_us) + " us" +
-            " · rendimiento decode " + std::to_string(decode_tokens_per_second) + " tokens/s" +
+            " · rendimiento prefill " + std::to_string(decode_tokens_per_second) + " tokens/s" +
             " · preparación fuera de decode " + std::to_string(prefill_overhead_us) + " us" +
             " · diagnóstico KV: " + cache_diagnostic +
             " · backend ARM: " + g_kleidiai_runtime_info;
