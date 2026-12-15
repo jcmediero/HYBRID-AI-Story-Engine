@@ -1,6 +1,10 @@
 package com.hybridai.storyengine
 
 import android.os.Bundle
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.biometric.BiometricManager
@@ -116,6 +120,7 @@ class MainActivity : FragmentActivity() {
     var downloadingModel by remember { mutableStateOf("") }
     var downloadProgress by remember { mutableStateOf(0f) }
     var notice by remember { mutableStateOf("Preparando los modelos integrados. Las conversaciones se guardan cifradas en este dispositivo.") }
+    var diagnosticReport by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         models = withContext(Dispatchers.IO) { repository.list() }
@@ -263,6 +268,7 @@ class MainActivity : FragmentActivity() {
         }
         scope.launch {
             busy = true
+            diagnosticReport = ""
             val continuityTrigger = shouldUpdateContinuity(promptText, storyMemory)
             val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation && continuityTrigger
             val orchestratorSkipReason = when {
@@ -466,12 +472,13 @@ class MainActivity : FragmentActivity() {
                 } else {
                     orchestratorDiagnostics = " · Orquestador NO EJECUTADO: $orchestratorSkipReason"
                 }
-                notice = responseNotice +
+                diagnosticReport = responseNotice +
                     " · Narrador [$narratorModelInfo]" +
                     narratorMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() +
                     orchestratorDiagnostics +
                     memoryUpdateNotice +
                     "\n\n" + promptAudit
+                notice = diagnosticReport
             } catch (error: ThermalProtectionException) {
                 streamingText = ""
                 streamingStatus = ""
@@ -536,6 +543,7 @@ class MainActivity : FragmentActivity() {
             messages = messages,
             busy = busy,
             notice = notice,
+            diagnosticReport = diagnosticReport,
             streamingText = streamingText,
             streamingStatus = streamingStatus,
             onBack = { activeStory = null },
@@ -746,6 +754,7 @@ private fun StoryChatScreen(
     messages: List<ChatMessage>,
     busy: Boolean,
     notice: String,
+    diagnosticReport: String,
     streamingText: String,
     streamingStatus: String,
     onBack: () -> Unit,
@@ -760,6 +769,16 @@ private fun StoryChatScreen(
     var deleteTarget by remember(story.id) { mutableStateOf<Pair<Int, ChatMessage>?>(null) }
     var draft by remember(story.id) { mutableStateOf("") }
     var diagnosticsDialogOpen by remember(story.id) { mutableStateOf(false) }
+    val context = LocalContext.current
+    fun copyToClipboard(label: String, content: String) {
+        if (content.isBlank()) {
+            Toast.makeText(context, "No hay contenido para copiar todavía.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, content))
+        Toast.makeText(context, "$label copiado.", Toast.LENGTH_SHORT).show()
+    }
     val listState = rememberLazyListState()
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
@@ -774,6 +793,20 @@ private fun StoryChatScreen(
                 Text(story.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                 Text("Conversación local cifrada", style = MaterialTheme.typography.labelSmall)
             }
+            TextButton(
+                onClick = {
+                    val transcript = messages.joinToString("\n\n") { message ->
+                        val speaker = when {
+                            message.role == "user" -> "TÚ"
+                            message.isIncomplete -> "NARRADOR · RESPUESTA INTERRUMPIDA"
+                            else -> "NARRADOR"
+                        }
+                        "$speaker:\n${message.text}"
+                    }
+                    copyToClipboard("Chat", transcript)
+                },
+                enabled = messages.isNotEmpty()
+            ) { Text("Copiar chat") }
         }
         HorizontalDivider()
         if (messages.isEmpty()) {
@@ -896,7 +929,13 @@ private fun StoryChatScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { diagnosticsDialogOpen = false }) { Text("Cerrar") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = { copyToClipboard("Informe técnico", diagnosticReport) },
+                        enabled = diagnosticReport.isNotBlank()
+                    ) { Text("Copiar informe") }
+                    TextButton(onClick = { diagnosticsDialogOpen = false }) { Text("Cerrar") }
+                }
             }
         )
     }
