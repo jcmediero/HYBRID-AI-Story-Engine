@@ -117,17 +117,23 @@ class NativeLlamaEngine(
     override suspend fun generate(prompt: String, role: EngineRole, onProgress: ((String, String) -> Unit)?, shouldContinue: (() -> Boolean)?): String = withContext(Dispatchers.IO) {
         require(prompt.isNotBlank()) { "El prompt está vacío." }
         mutex.withLock {
+            // Reset the shared diagnostic before any early exit. Otherwise an
+            // Orchestrator deferral could display the Narrator's previous metrics.
+            val thermalStatus = currentThermalStatus()
+            lastMetrics = preflightMetricsLabel(role.name, "preparando inferencia", thermalStatus)
             // A queued background request must not start after a newer player turn
             // has taken priority while it was waiting for the native model slot.
             if (shouldContinue?.invoke() == false) {
+                lastMetrics = preflightMetricsLabel(role.name, "cancelada antes de inferencia", thermalStatus)
                 throw GenerationCancelledException("")
             }
             val handle = handles[role] ?: error("No hay un modelo cargado para el rol $role.")
-            val thermalStatus = currentThermalStatus()
             if (role == EngineRole.ORCHESTRATOR && shouldDeferBackgroundWork(thermalStatus)) {
+                lastMetrics = preflightMetricsLabel(role.name, "aplazada antes de inferencia", thermalStatus)
                 throw BackgroundWorkDeferredException()
             }
             if (isCriticalThermalStatus(thermalStatus)) {
+                lastMetrics = preflightMetricsLabel(role.name, "bloqueada antes de inferencia", thermalStatus)
                 throw ThermalProtectionException()
             }
             val profile = resolveThermalThreadProfile(
@@ -149,11 +155,13 @@ class NativeLlamaEngine(
                 minOf(config.maxTokens, 320)
             } else config.maxTokens
             if (shouldContinue?.invoke() == false) {
+                lastMetrics = preflightMetricsLabel(role.name, "cancelada antes de inferencia", currentThermalStatus())
                 throw GenerationCancelledException("")
             }
             bridge.nativeResetCancellation()
             if (shouldContinue?.invoke() == false) {
                 bridge.nativeCancelGeneration()
+                lastMetrics = preflightMetricsLabel(role.name, "cancelada antes de inferencia", currentThermalStatus())
                 throw GenerationCancelledException("")
             }
             val callback = onProgress?.let { listener ->
@@ -187,9 +195,12 @@ class NativeLlamaEngine(
             val result = try {
                 // Close the small race between the initial thermal check and
                 // listener registration before entering native inference.
-                if (role == EngineRole.ORCHESTRATOR && shouldDeferBackgroundWork(currentThermalStatus())) {
+                val thermalStatusBeforeNative = currentThermalStatus()
+                if (role == EngineRole.ORCHESTRATOR && shouldDeferBackgroundWork(thermalStatusBeforeNative)) {
+                    lastMetrics = preflightMetricsLabel(role.name, "aplazada antes de inferencia", thermalStatusBeforeNative)
                     throw BackgroundWorkDeferredException()
                 }
+                lastMetrics = preflightMetricsLabel(role.name, "inferencia iniciada", thermalStatusBeforeNative)
                 bridge.nativeGenerate(
                     handle,
                     prompt,
