@@ -38,6 +38,7 @@ import com.hybridai.storyengine.data.CharacterPersonalityMemory
 import com.hybridai.storyengine.data.SegmentedStoryMemory
 import com.hybridai.storyengine.data.OrchestratorRecoveryPlanner
 import com.hybridai.storyengine.data.RecoveryMessage
+import com.hybridai.storyengine.data.SceneMemoryContextBuilder
 import com.hybridai.storyengine.engine.EngineRole
 import com.hybridai.storyengine.engine.NativeLlamaEngine
 import com.hybridai.storyengine.engine.ThermalProtectionException
@@ -88,7 +89,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.48", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.49", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -462,7 +463,11 @@ class MainActivity : FragmentActivity() {
                         vault.writeSegmentedStoryMemory(story.id, memoryArchiveForTurn)
                     }
                 }
-                val sceneLookupText = (promptText + "\n" + updated.takeLast(5).joinToString("\n") { it.text }).takeLast(5000)
+                val previousNarratorReply = updated
+                    .dropLast(if (addUserMessage) 1 else 0)
+                    .lastOrNull { it.role == "assistant" }
+                    ?.text.orEmpty()
+                val sceneLookupText = SceneMemoryContextBuilder.build(promptText, previousNarratorReply)
                 val selectedMemoryBlocks = memoryArchiveForTurn.selectForScene(
                     sceneLookupText,
                     memoryBeforeTurn.characters.map { it.substringBefore(":").trim() }
@@ -992,7 +997,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.48")
+        Text("Story Engine · Alpha 1.5.0-alpha.49")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
