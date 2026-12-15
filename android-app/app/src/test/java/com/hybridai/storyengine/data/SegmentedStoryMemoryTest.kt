@@ -138,7 +138,7 @@ class SegmentedStoryMemoryTest {
         )
         val relationship = StoryMemoryBlock(
             id = "ana-link", category = "relationship", owner = "Ana",
-            title = "Secreto de Ana", content = "Ana oculta una alianza.", knownBy = listOf("Ana"), importance = 5
+            title = "Secreto de Ana", content = "Ana oculta una alianza.", importance = 5
         )
 
         val leilaOnly = SegmentedStoryMemory(listOf(ana, relationship, leila))
