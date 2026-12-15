@@ -88,4 +88,19 @@ class ThermalProtectionTest {
         assertEquals("respuesta", result.text)
         assertEquals(snapshot, result.diagnostics)
     }
+    @Test
+    fun generationLimitExceptionKeepsItsOwnMetricsSnapshot() {
+        val snapshot = "NARRATOR · límite alcanzado · térmica inicio=normal pico=normal fin=normal"
+        val error = GenerationLimitException("texto parcial", snapshot)
+        assertEquals(snapshot, error.diagnostics)
+        assertEquals("texto parcial", error.partialText)
+    }
+
+    @Test
+    fun nativeFailureKeepsItsOwnMetricsSnapshot() {
+        val snapshot = "ORCHESTRATOR · inferencia iniciada · térmica=normal"
+        val error = EngineGenerationException("fallo nativo", snapshot)
+        assertEquals(snapshot, error.diagnostics)
+        assertEquals("fallo nativo", error.message)
+    }
 }
