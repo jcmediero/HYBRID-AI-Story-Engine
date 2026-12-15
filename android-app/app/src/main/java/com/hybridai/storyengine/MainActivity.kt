@@ -462,7 +462,11 @@ class MainActivity : FragmentActivity() {
                         vault.writeSegmentedStoryMemory(story.id, memoryArchiveForTurn)
                     }
                 }
-                val sceneLookupText = (promptText + "\n" + updated.takeLast(5).joinToString("\n") { it.text }).takeLast(5000)
+                val previousNarratorReply = updated
+                    .dropLast(if (addUserMessage) 1 else 0)
+                    .lastOrNull { it.role == "assistant" }
+                    ?.text.orEmpty()
+                val sceneLookupText = SceneMemoryContextBuilder.build(promptText, previousNarratorReply)
                 val selectedMemoryBlocks = memoryArchiveForTurn.selectForScene(
                     sceneLookupText,
                     memoryBeforeTurn.characters.map { it.substringBefore(":").trim() }
