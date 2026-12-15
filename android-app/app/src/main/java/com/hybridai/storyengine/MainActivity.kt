@@ -401,7 +401,7 @@ class MainActivity : FragmentActivity() {
                     append("Historial: ${updated.size} mensajes totales; ${recentMessages.size} incluidos; duplicados exactos entre los últimos diez=${duplicateRecentMessages}.\n")
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, answer, 8)}; por sección=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre secciones (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
-                    append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(answer)}.\\n")
+                    append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(answer)}.\n")
                     append("Reutilización frente a narraciones anteriores (8-gramas compartidos): $historicalNgramOverlap; frases completas coincidentes: $historicalSentenceRepeats.\\n")
                     append("Novedad léxica aproximada frente a narraciones anteriores (8-gramas nuevos): $narrativeNoveltyPercent%.")
                 }
