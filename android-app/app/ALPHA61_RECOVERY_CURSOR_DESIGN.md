@@ -35,7 +35,7 @@ La rama ya integra la primera versión persistente del cursor:
 - La migración legacy asigna secuencias deterministas respetando el orden almacenado.
 - `writeMessages()` conserva secuencias por UUID, asigna nuevas a mensajes nuevos y nunca reduce el contador, incluso después de borrados.
 - El planificador se conecta al flujo del Orquestador: lote pendiente antiguo + contexto reciente, deduplicado por secuencia.
-- El cursor avanza junto a la memoria en la misma transacción de SharedPreferences, tanto para memoria narrativa como para propuestas de personalidad.
+- El cursor avanza junto a la memoria narrativa y segmentada en la misma transacción de SharedPreferences. Las propuestas de personalidad pueden guardarse por separado, pero nunca avanzan el cursor ni completan la recuperación canónica.
 - Fallos de commit dejan el trabajo pendiente y no avanzan el cursor.
 - Si un lote se confirma y aún quedan mensajes antiguos, el indicador persistente `pending` permanece activo para reanudar como máximo un lote en el siguiente turno.
 - Borrar/editar/restaurar el historial persiste los mensajes e invalida ticket/cursor bajo el mismo lock compartido, sin ventana de carrera entre ambas operaciones.
