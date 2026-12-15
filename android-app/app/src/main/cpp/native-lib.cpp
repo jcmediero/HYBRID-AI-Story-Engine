@@ -25,12 +25,14 @@ struct BackendLogCapture {
     ggml_log_callback previous_callback = nullptr;
     void * previous_user_data = nullptr;
     std::string * captured_text = nullptr;
+    std::mutex capture_mutex;
 };
 
 void hybrid_capture_backend_log(ggml_log_level level, const char * text, void * user_data) {
     auto * capture = static_cast<BackendLogCapture *>(user_data);
-    if (capture && capture->captured_text && text &&
-        capture->captured_text->size() < 8192) {
+    if (capture && capture->captured_text && text) {
+        std::lock_guard<std::mutex> capture_lock(capture->capture_mutex);
+        if (capture->captured_text->size() < 8192) {
         const std::string line(text);
         // Keep the full loader/placement diagnostics, not just the first
         // CPU_KLEIDIAI fallback. The buffer sizes show how much of the model
@@ -45,6 +47,7 @@ void hybrid_capture_backend_log(ggml_log_level level, const char * text, void * 
             if (capture->captured_text->back() != '\n') {
                 capture->captured_text->push_back('\n');
             }
+        }
         }
     }
     if (capture && capture->previous_callback) {
