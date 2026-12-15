@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -26,8 +27,13 @@ import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.Story
 import com.hybridai.storyengine.data.VaultStore
 import com.hybridai.storyengine.data.StoryMemory
+import com.hybridai.storyengine.data.NarrativeMemory
+import com.hybridai.storyengine.data.CharacterPersonalityMemory
 import com.hybridai.storyengine.engine.EngineRole
 import com.hybridai.storyengine.engine.NativeLlamaEngine
+import com.hybridai.storyengine.engine.ThermalProtectionException
+import com.hybridai.storyengine.engine.GenerationCancelledException
+import com.hybridai.storyengine.engine.GenerationLimitException
 
 class MainActivity : FragmentActivity() {
     private var unlocked by mutableStateOf(false)
@@ -65,7 +71,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.4", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.20", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -84,15 +90,28 @@ class MainActivity : FragmentActivity() {
     var models by remember { mutableStateOf(repository.list()) }
     var title by remember { mutableStateOf("") }
     var premise by remember { mutableStateOf("") }
+    var protagonistName by remember { mutableStateOf("") }
+    var protagonistDescription by remember { mutableStateOf("") }
+    var protagonistBackground by remember { mutableStateOf("") }
     var orchestratorModel by remember { mutableStateOf("") }
     var narratorModel by remember { mutableStateOf("") }
     var orchestratorLoaded by remember { mutableStateOf(false) }
     var narratorLoaded by remember { mutableStateOf(false) }
     var activeStory by remember { mutableStateOf<Story?>(null) }
+    var storyToDelete by remember { mutableStateOf<Story?>(null) }
     var messages by remember { mutableStateOf(emptyList<ChatMessage>()) }
+    var undoMessages by remember { mutableStateOf<List<ChatMessage>?>(null) }
+    var undoStoryMemory by remember { mutableStateOf<StoryMemory?>(null) }
+    var undoNarrativeMemory by remember { mutableStateOf<NarrativeMemory?>(null) }
+    var suppressAutoOpening by remember { mutableStateOf(false) }
     var storyMemory by remember { mutableStateOf(StoryMemory()) }
+    var narrativeMemory by remember { mutableStateOf(NarrativeMemory()) }
+    var personalityMemory by remember { mutableStateOf(CharacterPersonalityMemory()) }
+    var undoPersonalityMemory by remember { mutableStateOf<CharacterPersonalityMemory?>(null) }
     var testPrompt by remember { mutableStateOf("Escribe el comienzo de una historia de fantasía oscura en dos párrafos.") }
     var generatedText by remember { mutableStateOf("") }
+    var streamingText by remember { mutableStateOf("") }
+    var streamingStatus by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var downloadingModel by remember { mutableStateOf("") }
     var downloadProgress by remember { mutableStateOf(0f) }
@@ -138,7 +157,7 @@ class MainActivity : FragmentActivity() {
             val result = withContext(Dispatchers.Default) { engine.loadModel(role, fileName) }
             result.onSuccess {
                 if (role == EngineRole.ORCHESTRATOR) orchestratorLoaded = true else narratorLoaded = true
-                notice = "Modelo cargado correctamente en memoria."
+                notice = "Modelo cargado correctamente en memoria. ${engine.lastModelInfo}"
             }.onFailure { error ->
                 if (role == EngineRole.ORCHESTRATOR) orchestratorLoaded = false else narratorLoaded = false
                 notice = error.message ?: "No se pudo cargar el modelo."
@@ -147,45 +166,213 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    fun persist(updated: List<ChatMessage>) {
+    fun persist(updated: List<ChatMessage>, story: Story? = activeStory) {
         messages = updated
-        activeStory?.let { story -> vault.writeMessages(story.id, updated) }
+        story?.let { vault.writeMessages(it.id, updated) }
     }
 
-    fun generateReply(story: Story, sourceMessages: List<ChatMessage>, promptText: String, addUserMessage: Boolean) {
+    fun deleteMessage(index: Int, includeFollowing: Boolean) {
+        val story = activeStory ?: return
+        if (index !in messages.indices) return
+        suppressAutoOpening = true
+        vault.writeOpeningSuppressed(story.id, true)
+        undoMessages = messages
+        undoStoryMemory = storyMemory
+        undoNarrativeMemory = narrativeMemory
+        undoPersonalityMemory = personalityMemory
+        val updated = if (includeFollowing) messages.take(index)
+            else messages.filterIndexed { messageIndex, _ -> messageIndex != index }
+        persist(updated, story)
+
+        // A deletion invalidates the Orchestrator's accumulated summary. Reset it
+        // rather than allowing facts from erased turns to leak into future prompts.
+        storyMemory = StoryMemory()
+        vault.writeStoryMemory(story.id, storyMemory)
+
+        // Rebuild lightweight identity memory only from the surviving player turns.
+        var rebuilt = NarrativeMemory()
+        updated.forEachIndexed { messageIndex, message ->
+            if (message.role == "user") {
+                val context = updated.take(messageIndex).takeLast(8).joinToString("\n") { it.text }
+                rebuilt = rebuilt.learnFromPlayerText(message.text, context)
+            }
+        }
+        narrativeMemory = rebuilt
+        vault.writeNarrativeMemory(story.id, rebuilt)
+        var rebuiltPersonality = CharacterPersonalityMemory()
+        updated.filter { it.role == "user" }.forEach { playerMessage ->
+            rebuiltPersonality = rebuiltPersonality.applyParentheticalText(playerMessage.text, rebuilt)
+        }
+        personalityMemory = rebuiltPersonality
+        vault.writePersonalityMemory(story.id, rebuiltPersonality)
+        notice = if (includeFollowing) "Mensaje y mensajes posteriores eliminados. La memoria narrativa se ha reconstruido."
+            else "Mensaje eliminado. La memoria narrativa se ha reconstruido."
+    }
+
+    fun undoDelete() {
+        val story = activeStory ?: return
+        val previousMessages = undoMessages ?: return
+        persist(previousMessages, story)
+        undoStoryMemory?.let { storyMemory = it; vault.writeStoryMemory(story.id, it) }
+        undoNarrativeMemory?.let { narrativeMemory = it; vault.writeNarrativeMemory(story.id, it) }
+        undoPersonalityMemory?.let { personalityMemory = it; vault.writePersonalityMemory(story.id, it) }
+        undoMessages = null
+        undoStoryMemory = null
+        undoNarrativeMemory = null
+        undoPersonalityMemory = null
+        notice = "Último borrado deshecho."
+    }
+
+    fun generateReply(
+        story: Story,
+        sourceMessages: List<ChatMessage>,
+        promptText: String,
+        addUserMessage: Boolean,
+        isOpening: Boolean = false,
+        isContinuation: Boolean = false
+    ) {
         if (busy) {
             notice = "Espera a que termine la generación actual."
             return
         }
+        // A new turn makes the previous deletion snapshot obsolete; undo must never erase newer writing.
+        undoMessages = null
+        undoStoryMemory = null
+        undoNarrativeMemory = null
+        undoPersonalityMemory = null
         val updated = if (addUserMessage) sourceMessages + ChatMessage(role = "user", text = promptText) else sourceMessages
         // Persist the user's contribution even when no local Narrator has been loaded yet.
         // This keeps chat history usable during initial model setup and across app restarts.
-        persist(updated)
+        persist(updated, story)
+        if (addUserMessage && promptText.isNotBlank()) {
+            narrativeMemory = narrativeMemory.learnFromPlayerText(
+                promptText,
+                sourceMessages.takeLast(8).joinToString("\n") { it.text }
+            )
+            vault.writeNarrativeMemory(story.id, narrativeMemory)
+            personalityMemory = personalityMemory.applyParentheticalText(promptText, narrativeMemory)
+            vault.writePersonalityMemory(story.id, personalityMemory)
+        }
+        val identityContinuity = narrativeMemory.toPromptText()
+        val personalityContinuity = personalityMemory.toPromptText()
         if (!narratorLoaded) {
             notice = "Mensaje guardado. Carga el Narrador integrado para recibir respuestas. El Orquestador puede cargarse después."
             return
         }
         scope.launch {
             busy = true
-            notice = if (orchestratorLoaded) "El Orquestador está revisando la continuidad…" else "El Narrador está preparando la escena…"
+            val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation &&
+                shouldUpdateContinuity(promptText, storyMemory)
+            notice = if (shouldRunOrchestrator) "El Orquestador está revisando un cambio importante…" else "El Narrador está preparando la escena…"
+            streamingText = ""
+            streamingStatus = "Iniciando motor nativo…"
+            var narratorPhase = false
             try {
-                val recent = updated.takeLast(10).joinToString("\n") { "${it.role.uppercase()}: ${it.text}" }.takeLast(4500)
+                val recent = updated.takeLast(10).joinToString("\n") { message ->
+                    val excerpt = if (message.role == "user") {
+                        removePersonalityOnlyParentheticalInstructions(message.text)
+                    } else {
+                        message.text
+                    }
+                    "${message.role.uppercase()}: ${excerpt}"
+                }.takeLast(2400)
                 val memoryBeforeTurn = storyMemory
-                val continuity = if (orchestratorLoaded) {
-                    runCatching {
+                val playerInstructions = extractParentheticalInstructions(promptText)
+                val narratorInstructions = playerInstructions.filterNot(::isPersonalityOnlyDirection)
+                // The Narrator gets first access to the device. Canonical memory
+                // maintenance is deferred until after its answer is visible.
+                val continuity = memoryBeforeTurn.toPromptText()
+                narratorPhase = true
+                notice = "El Narrador está escribiendo la respuesta…"
+                streamingText = ""
+                streamingStatus = "Iniciando generación del Narrador…"
+                val narratorPrompt = buildString {
+                    append(
+                        "Narra en español natural el mundo y los secundarios. El jugador controla al protagonista: no escribas ni decidas sus palabras, pensamientos, emociones o acciones. " +
+                        "Trata los paréntesis como órdenes meta prioritarias, nunca como diálogo. Respeta premisa, hechos, conocimientos, continuidad y personalidades. " +
+                        "Diferencia voces, evita repeticiones y comentarios ajenos a la ficción. Haz avanzar la escena sin imponer giros; deja decidir al jugador.\\n\\n"
+                    )
+                    append("TÍTULO: ${story.title.take(100)}\\n")
+                    if (story.premise.isNotBlank()) append("PREMISA: ${story.premise.take(700)}\\n")
+                    if (story.characterName.isNotBlank()) append("PROTAGONISTA: ${story.characterName}\\n")
+                    if (story.characterDescription.isNotBlank()) append("DESCRIPCIÓN: ${story.characterDescription.take(700)}\\n")
+                    if (story.characterBackground.isNotBlank()) append("TRASFONDO: ${story.characterBackground.take(700)}\\n")
+                    val hasCanonicalContinuity = memoryBeforeTurn.summary.isNotBlank() ||
+                        memoryBeforeTurn.characters.isNotEmpty() || memoryBeforeTurn.relationships.isNotEmpty() ||
+                        memoryBeforeTurn.facts.isNotEmpty() || memoryBeforeTurn.locations.isNotEmpty() ||
+                        memoryBeforeTurn.openThreads.isNotEmpty()
+                    if (hasCanonicalContinuity) append("CONTINUIDAD:\\n${continuity}\\n")
+                    if (narrativeMemory.characters.isNotEmpty()) append("IDENTIDADES:\\n${identityContinuity}\\n")
+                    if (personalityMemory.directives.isNotEmpty()) append("PERSONALIDAD:\\n${personalityContinuity}\\n")
+                    if (narratorInstructions.isNotEmpty()) {
+                        append("INSTRUCCIONES DEL JUGADOR:\\n${narratorInstructions.joinToString("\\n")}\\n")
+                    }
+                    if (isOpening) {
+                        append("Escribe una apertura inmersiva de 80-140 palabras. Presenta el entorno y algo que ocurre, sin decidir acciones del protagonista.\\n\\nINTRODUCCIÓN:")
+                    } else {
+                        append("ESCENA RECIENTE:\\n${recent}\\n")
+                        if (isContinuation) {
+                            append("Continúa desde la última acción o frase. No repitas ni resumas lo anterior.\\n")
+                        }
+                        append("\\nRESPUESTA DEL NARRADOR:")
+                    }
+                }
+                val answer = withContext(Dispatchers.Default) {
+                    engine.generate(narratorPrompt, EngineRole.NARRATOR) { stage, snapshot ->
+                        scope.launch(Dispatchers.Main) {
+                            streamingStatus = stage
+                            streamingText = snapshot
+                        }
+                    }
+                }.trim()
+                streamingText = ""
+                streamingStatus = ""
+                check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
+                val answerParts = splitNarrativeSegments(answer)
+                val narratorMetrics = engine.lastMetrics
+                persist(updated + answerParts.map { ChatMessage(role = "assistant", text = it) }, story)
+                val responseNotice = if (answerParts.size > 1) {
+                    "Escena dividida automáticamente en ${answerParts.size} mensajes."
+                } else {
+                    "Respuesta guardada en la historia."
+                }
+
+                var memoryUpdateNotice = ""
+                if (shouldRunOrchestrator) {
+                    notice = "Respuesta guardada. Actualizando continuidad…"
+                    streamingStatus = "El Orquestador está archivando los cambios importantes…"
+                    try {
+                        val memoryHistory = (updated + answerParts.map {
+                            ChatMessage(role = "assistant", text = it)
+                        }).takeLast(10).joinToString("\n") { message ->
+                            val excerpt = if (message.role == "user") {
+                                removePersonalityOnlyParentheticalInstructions(message.text)
+                            } else {
+                                message.text
+                            }
+                            "${message.role.uppercase()}: ${excerpt}"
+                        }.takeLast(2400)
                         val memoryPrompt =
                             "Eres el Orquestador y archivista de continuidad de una novela interactiva. " +
                             "Actualiza la memoria canónica usando SOLO información explícita de la premisa, memoria previa e historial. " +
                             "No escribas escenas ni diálogos. No inventes detalles ni conviertas hipótesis en hechos. " +
+                            "Las instrucciones explícitas del jugador entre paréntesis tienen prioridad absoluta: " +
+                            "consérvalas como hechos canónicos y nunca las contradigas ni las rebajes a hipótesis. " +
+                            "Distingue hechos confirmados, información desconocida y tramas pendientes. " +
+                            "Registra cambios importantes de personajes, relaciones, conocimientos, lugares y acontecimientos. " +
                             "Responde ÚNICAMENTE con un objeto JSON válido, sin Markdown ni texto adicional, con esta estructura exacta: " +
                             """{"summary":"resumen acumulativo breve","characters":["personaje: rasgos y estado actual"],"relationships":["relación confirmada"],"facts":["hecho canónico"],"locations":["lugar conocido"],"open_threads":["trama o pregunta pendiente"]}""" +
                             "\nMantén los datos anteriores que sigan vigentes, corrige solo contradicciones explícitas y elimina duplicados. " +
                             "Cada elemento debe ser breve y concreto. Limita cada lista a 20 elementos.\n" +
-                            "PREMISA: ${story.premise}\nMEMORIA PREVIA:\n${memoryBeforeTurn.toPromptText()}\nHISTORIAL RECIENTE:\n${recent}"
-                        val rawMemory = withContext(Dispatchers.Default) { engine.generate(memoryPrompt, EngineRole.ORCHESTRATOR) }
+                            "PREMISA: ${story.premise.take(700)}\nMEMORIA PREVIA:\n${memoryBeforeTurn.toPromptText()}\n" +
+                            "INSTRUCCIONES PRIORITARIAS DEL JUGADOR ENTRE PARÉNTESIS:\n" +
+                            (playerInstructions.joinToString("\n").ifBlank { "Ninguna en este turno." }) +
+                            "\nHISTORIAL RECIENTE:\n${memoryHistory}"
+                        val rawMemory = withContext(Dispatchers.Default) {
+                            engine.generate(memoryPrompt, EngineRole.ORCHESTRATOR)
+                        }
                         val updatedMemory = StoryMemory.fromJson(rawMemory)
                         if (updatedMemory != null) {
-                            // If a model omits a category, retain the previously confirmed records.
                             val savedMemory = updatedMemory.copy(
                                 summary = updatedMemory.summary.ifBlank { memoryBeforeTurn.summary },
                                 characters = updatedMemory.characters.ifEmpty { memoryBeforeTurn.characters },
@@ -197,27 +384,58 @@ class MainActivity : FragmentActivity() {
                             )
                             vault.writeStoryMemory(story.id, savedMemory)
                             storyMemory = savedMemory
-                            savedMemory.toPromptText()
+                            memoryUpdateNotice = " · continuidad actualizada"
                         } else {
-                            memoryBeforeTurn.toPromptText()
+                            memoryUpdateNotice = " · continuidad pendiente de revisar"
                         }
-                    }.getOrElse { memoryBeforeTurn.toPromptText() }
-                } else {
-                    memoryBeforeTurn.toPromptText()
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: GenerationCancelledException) {
+                        memoryUpdateNotice = " · actualización de continuidad detenida"
+                    } catch (error: ThermalProtectionException) {
+                        memoryUpdateNotice = " · memoria pendiente por protección térmica"
+                    } catch (error: Exception) {
+                        memoryUpdateNotice = " · memoria pendiente de actualizar"
+                    } finally {
+                        streamingStatus = ""
+                    }
                 }
-                notice = "El Narrador está escribiendo la respuesta…"
-                val narratorPrompt =
-                    "Eres el Narrador de una historia interactiva. Escribe una continuación inmersiva, " +
-                    "natural y coherente. No controles las decisiones ni los diálogos del usuario. " +
-                    "Mantén la personalidad de los personajes y termina dejando espacio para que el usuario actúe.\n\n" +
-                    "TÍTULO: ${story.title}\nPREMISA: ${story.premise}\n" +
-                    "MEMORIA CANÓNICA Y CONTINUIDAD: ${continuity}\n\n" +
-                    "CONVERSACIÓN RECIENTE:\n${recent}\n\nRESPUESTA DEL NARRADOR:"
-                val answer = withContext(Dispatchers.Default) { engine.generate(narratorPrompt, EngineRole.NARRATOR) }.trim()
-                check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
-                persist(updated + ChatMessage(role = "assistant", text = answer))
-                notice = "Respuesta guardada en la historia."
+                notice = responseNotice +
+                    narratorMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() +
+                    memoryUpdateNotice
+            } catch (error: ThermalProtectionException) {
+                streamingText = ""
+                streamingStatus = ""
+                val partialParts = splitNarrativeSegments(error.partialText)
+                if (narratorPhase && partialParts.isNotEmpty()) {
+                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it, isIncomplete = true) }, story)
+                    notice = "Se detuvo la generación por temperatura elevada. Se han guardado ${partialParts.size} mensajes parciales. Espera a que el móvil se enfríe antes de continuar."
+                } else {
+                    notice = error.message ?: "Generación detenida para proteger el móvil del calor."
+                }
+            } catch (error: GenerationCancelledException) {
+                streamingText = ""
+                streamingStatus = ""
+                val partialParts = splitNarrativeSegments(error.partialText)
+                if (narratorPhase && partialParts.isNotEmpty()) {
+                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it, isIncomplete = true) }, story)
+                    notice = "Generación detenida. Se han guardado ${partialParts.size} mensajes parciales."
+                } else {
+                    notice = "Generación detenida."
+                }
+            } catch (error: GenerationLimitException) {
+                streamingText = ""
+                streamingStatus = ""
+                val partialParts = splitNarrativeSegments(error.partialText)
+                if (narratorPhase && partialParts.isNotEmpty()) {
+                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it, isIncomplete = true) }, story)
+                    notice = "Se han guardado ${partialParts.size} mensajes. Se alcanzó el límite total de esta intervención; puedes continuar la escena."
+                } else {
+                    notice = "Se alcanzó el límite de generación sin texto visible."
+                }
             } catch (error: Exception) {
+                streamingText = ""
+                streamingStatus = ""
                 notice = error.message ?: "No se pudo generar la respuesta."
             } finally {
                 busy = false
@@ -226,19 +444,48 @@ class MainActivity : FragmentActivity() {
     }
 
     val currentStory = activeStory
+    LaunchedEffect(currentStory?.id, narratorLoaded, messages.size) {
+        if (currentStory != null &&
+            messages.isEmpty() &&
+            currentStory.premise.isNotBlank() &&
+            narratorLoaded &&
+            !busy &&
+            !suppressAutoOpening
+        ) {
+            generateReply(
+                story = currentStory,
+                sourceMessages = emptyList(),
+                promptText = "",
+                addUserMessage = false,
+                isOpening = true
+            )
+        }
+    }
     if (currentStory != null) {
         StoryChatScreen(
             story = currentStory,
             messages = messages,
             busy = busy,
             notice = notice,
+            streamingText = streamingText,
+            streamingStatus = streamingStatus,
             onBack = { activeStory = null },
+            onStop = { engine.cancelGeneration() },
             onSend = { text ->
                 generateReply(currentStory, messages, text, true)
             },
             onContinue = {
-                generateReply(currentStory, messages, "Continúa la escena desde el último punto, sin repetir lo ocurrido.", true)
+                generateReply(
+                    story = currentStory,
+                    sourceMessages = messages,
+                    promptText = "",
+                    addUserMessage = false,
+                    isContinuation = true
+                )
             },
+            canUndo = undoMessages != null,
+            onUndo = { undoDelete() },
+            onDeleteMessage = { index, includeFollowing -> deleteMessage(index, includeFollowing) },
             onRegenerate = {
                 val lastUserIndex = messages.indexOfLast { it.role == "user" }
                 if (lastUserIndex >= 0) {
@@ -253,7 +500,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.4 · Modelos integrados")
+        Text("Story Engine · Alpha 1.5.0-alpha.17 · Modelos integrados")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
@@ -316,11 +563,38 @@ class MainActivity : FragmentActivity() {
         Text("Nueva historia", style = MaterialTheme.typography.titleLarge)
         OutlinedTextField(title, { title = it }, label = { Text("Título de la historia") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(premise, { premise = it }, label = { Text("Premisa (opcional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+        Spacer(Modifier.height(8.dp))
+        Text("Tu personaje", style = MaterialTheme.typography.titleMedium)
+        Text("Define a quién controlarás durante la historia. Puedes completar estos datos ahora o dejarlos en blanco.", style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(
+            protagonistName, { protagonistName = it },
+            label = { Text("Nombre del protagonista") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+        OutlinedTextField(
+            protagonistDescription, { protagonistDescription = it },
+            label = { Text("Descripción física y personalidad") },
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 2
+        )
+        OutlinedTextField(
+            protagonistBackground, { protagonistBackground = it },
+            label = { Text("Origen o trasfondo (opcional)") },
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 2
+        )
         Button(onClick = {
             if (title.isNotBlank()) {
-                stories = stories + Story(title = title.trim(), premise = premise.trim())
+                stories = stories + Story(
+                    title = title.trim(),
+                    premise = premise.trim(),
+                    characterName = protagonistName.trim(),
+                    characterDescription = protagonistDescription.trim(),
+                    characterBackground = protagonistBackground.trim()
+                )
                 vault.writeStories(stories)
-                title = ""; premise = ""
+                title = ""; premise = ""; protagonistName = ""; protagonistDescription = ""; protagonistBackground = ""
                 notice = "Historia guardada. Ábrela para comenzar a conversar."
             }
         }, modifier = Modifier.fillMaxWidth()) { Text("Crear historia") }
@@ -329,20 +603,56 @@ class MainActivity : FragmentActivity() {
         Text("Tus historias", style = MaterialTheme.typography.titleLarge)
         if (stories.isEmpty()) Text("Crea tu primera historia para abrir su chat.")
         stories.forEach { story ->
-            Card(
-                onClick = {
-                    activeStory = story
-                    messages = vault.readMessages(story.id)
-                    storyMemory = vault.readStoryMemory(story.id)
-                },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(Modifier.padding(14.dp)) {
-                    Text(story.title, style = MaterialTheme.typography.titleMedium)
-                    Text(story.premise.ifBlank { "Sin premisa" }, style = MaterialTheme.typography.bodySmall, maxLines = 2)
-                    Text("${vault.readMessages(story.id).size} mensajes · Abrir historia", style = MaterialTheme.typography.labelSmall)
+                Card(
+                    onClick = {
+                        val savedMessages = vault.readMessages(story.id)
+                        activeStory = story
+                        messages = savedMessages
+                        undoMessages = null
+                        undoStoryMemory = null
+                        undoNarrativeMemory = null
+                        undoPersonalityMemory = null
+                        suppressAutoOpening = vault.readOpeningSuppressed(story.id)
+                        storyMemory = vault.readStoryMemory(story.id)
+                        narrativeMemory = vault.readNarrativeMemory(story.id)
+                        personalityMemory = vault.readPersonalityMemory(story.id)
+                        undoPersonalityMemory = null
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(story.title, style = MaterialTheme.typography.titleMedium)
+                        Text(story.premise.ifBlank { "Sin premisa" }, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                        if (story.characterName.isNotBlank()) {
+                            Text("Protagonista: ${story.characterName}", style = MaterialTheme.typography.labelSmall)
+                        }
+                        Text("${vault.readMessages(story.id).size} mensajes · Abrir historia", style = MaterialTheme.typography.labelSmall)
+                    }
                 }
+                TextButton(onClick = { storyToDelete = story }) { Text("Eliminar") }
             }
+        }
+        storyToDelete?.let { story ->
+            AlertDialog(
+                onDismissRequest = { storyToDelete = null },
+                title = { Text("Eliminar historia") },
+                text = { Text("Se eliminarán «${story.title}», todos sus mensajes y su memoria. Esta acción no se puede deshacer.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        vault.deleteStory(story.id)
+                        stories = stories.filterNot { it.id == story.id }
+                        storyToDelete = null
+                        notice = "Historia eliminada."
+                    }) { Text("Eliminar") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { storyToDelete = null }) { Text("Cancelar") }
+                }
+            )
         }
 
         Spacer(Modifier.height(8.dp))
@@ -357,11 +667,18 @@ private fun StoryChatScreen(
     messages: List<ChatMessage>,
     busy: Boolean,
     notice: String,
+    streamingText: String,
+    streamingStatus: String,
     onBack: () -> Unit,
+    onStop: () -> Unit,
     onSend: (String) -> Unit,
     onContinue: () -> Unit,
-    onRegenerate: () -> Unit
+    onRegenerate: () -> Unit,
+    canUndo: Boolean,
+    onUndo: () -> Unit,
+    onDeleteMessage: (Int, Boolean) -> Unit
 ) {
+    var deleteTarget by remember(story.id) { mutableStateOf<Pair<Int, ChatMessage>?>(null) }
     var draft by remember(story.id) { mutableStateOf("") }
     val listState = rememberLazyListState()
     LaunchedEffect(messages.size) {
@@ -395,22 +712,40 @@ private fun StoryChatScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(messages, key = { it.id }) { message ->
+                    val messageIndex = messages.indexOfFirst { it.id == message.id }
                     val isUser = message.role == "user"
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
+                        verticalAlignment = Alignment.Top) {
                         Surface(
                             color = if (isUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                             shape = MaterialTheme.shapes.large,
-                            modifier = Modifier.fillMaxWidth(0.88f)
+                            modifier = Modifier.weight(1f).fillMaxWidth(0.88f)
                         ) {
                             Column(Modifier.padding(12.dp)) {
-                                Text(if (isUser) "TÚ" else "NARRADOR", style = MaterialTheme.typography.labelSmall)
+                                Text(
+                                    when {
+                                        isUser -> "TÚ"
+                                        message.isIncomplete -> "NARRADOR · RESPUESTA INTERRUMPIDA"
+                                        else -> "NARRADOR · MUNDO Y PERSONAJES"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (message.isIncomplete) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                                 Spacer(Modifier.height(4.dp))
                                 Text(message.text, style = MaterialTheme.typography.bodyMedium)
                             }
                         }
+                        TextButton(
+                            onClick = { deleteTarget = messageIndex to message },
+                            enabled = !busy,
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                        ) { Text("⋮") }
                     }
                 }
             }
+        }
+        if (canUndo) {
+            TextButton(onClick = onUndo, modifier = Modifier.fillMaxWidth()) { Text("↶ Deshacer último borrado") }
         }
         if (messages.any { it.role == "assistant" }) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -418,7 +753,34 @@ private fun StoryChatScreen(
                 OutlinedButton(enabled = !busy, onClick = onContinue, modifier = Modifier.weight(1f)) { Text("Continuar") }
             }
         }
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (busy && streamingText.isNotBlank()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.Start) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.fillMaxWidth(0.92f)
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text("NARRADOR · EN DIRECTO", style = MaterialTheme.typography.labelSmall)
+                        Spacer(Modifier.height(4.dp))
+                        Text(streamingText, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+        if (busy) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(Modifier.weight(1f)) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(streamingStatus.ifBlank { "El Narrador está trabajando…" }, style = MaterialTheme.typography.labelSmall)
+                }
+                TextButton(onClick = onStop) { Text("Detener") }
+            }
+        }
         OutlinedTextField(
             value = draft,
             onValueChange = { draft = it },
@@ -434,6 +796,28 @@ private fun StoryChatScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
         ) { Text(if (busy) "Generando…" else "Enviar mensaje") }
         Text(notice, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall)
+    }
+    deleteTarget?.let { (index, message) ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Eliminar mensaje") },
+            text = { Text("¿Qué quieres eliminar? Puedes borrar solo este mensaje o también todo lo que viene después para rehacer la historia desde aquí.") },
+            confirmButton = {
+                Column {
+                    TextButton(onClick = {
+                        onDeleteMessage(index, false)
+                        deleteTarget = null
+                    }) { Text("Solo este mensaje") }
+                    TextButton(onClick = {
+                        onDeleteMessage(index, true)
+                        deleteTarget = null
+                    }) { Text("Este y los posteriores") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text("Cancelar") }
+            }
+        )
     }
 }
 

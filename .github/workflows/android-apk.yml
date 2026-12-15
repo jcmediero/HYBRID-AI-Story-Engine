@@ -48,6 +48,28 @@ jobs:
         working-directory: android-app/app/src/main/cpp/llama.cpp
         run: test "$(git rev-parse HEAD)" = "1579b02545274244eb159d204218d8dfab37baf0"
 
+      - name: Prepare persistent APK signing
+        working-directory: android-app
+        env:
+          ANDROID_SIGNING_KEYSTORE_BASE64: ${{ secrets.ANDROID_SIGNING_KEYSTORE_BASE64 }}
+          ANDROID_SIGNING_STORE_PASSWORD: ${{ secrets.ANDROID_SIGNING_STORE_PASSWORD }}
+          ANDROID_SIGNING_KEY_ALIAS: ${{ secrets.ANDROID_SIGNING_KEY_ALIAS }}
+          ANDROID_SIGNING_KEY_PASSWORD: ${{ secrets.ANDROID_SIGNING_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_SIGNING_KEYSTORE_BASE64" ] &&
+             [ -n "$ANDROID_SIGNING_STORE_PASSWORD" ] &&
+             [ -n "$ANDROID_SIGNING_KEY_ALIAS" ] &&
+             [ -n "$ANDROID_SIGNING_KEY_PASSWORD" ]; then
+            echo "$ANDROID_SIGNING_KEYSTORE_BASE64" | base64 --decode > upload-keystore.jks
+            echo "ANDROID_SIGNING_STORE_FILE=../upload-keystore.jks" >> "$GITHUB_ENV"
+            echo "ANDROID_SIGNING_STORE_PASSWORD=$ANDROID_SIGNING_STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "ANDROID_SIGNING_KEY_ALIAS=$ANDROID_SIGNING_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "ANDROID_SIGNING_KEY_PASSWORD=$ANDROID_SIGNING_KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "Persistent APK signing configured."
+          else
+            echo "::warning::Persistent signing secrets are incomplete. This APK will use the ephemeral runner debug key and cannot be assumed update-compatible."
+          fi
+
       - name: Build installable debug APK
         working-directory: android-app
         run: gradle --no-daemon :app:assembleDebug

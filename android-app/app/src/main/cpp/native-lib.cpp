@@ -1,7 +1,10 @@
 #include <jni.h>
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
+#include <chrono>
 #include <memory>
+#include <limits>
 #include <mutex>
 #include <string>
 #include <stdexcept>
@@ -14,6 +17,13 @@
 
 namespace {
 std::mutex g_mutex;
+std::atomic<bool> g_cancel_requested{false};
+#ifdef HYBRID_WITH_LLAMA_CPP
+bool hybrid_abort_callback(void *) {
+    return g_cancel_requested.load(std::memory_order_relaxed);
+}
+#endif
+std::string g_last_metrics;
 std::string g_last_error = "llama.cpp no está incluido. Añade el código upstream revisado en app/src/main/cpp/llama.cpp.";
 #ifdef HYBRID_WITH_LLAMA_CPP
 struct ModelSession {
@@ -22,6 +32,14 @@ struct ModelSession {
     const llama_vocab * vocab = nullptr;
     llama_sampler * sampler = nullptr;
     uint32_t context_tokens = 0;
+    int generation_threads = 1;
+    int batch_threads = 1;
+    long long warmup_ms = -1;
+    bool warmup_completed = false;
+    // Prompt tokens from the last completed turn. The KV cache may also contain
+    // generated tokens; those are discarded from the first changed position.
+    std::vector<llama_token> cached_prompt_tokens;
+    bool cache_valid = false;
     ~ModelSession() {
         if (sampler) llama_sampler_free(sampler);
         if (context) llama_free(context);
@@ -36,6 +54,26 @@ bool g_backend_initialized = false;
 jstring to_java(JNIEnv * env, const std::string & value) {
     return env->NewStringUTF(value.c_str());
 }
+#ifdef HYBRID_WITH_LLAMA_CPP
+std::string make_metrics(size_t prompt_tokens, size_t reused_tokens, int generated_tokens,
+                         long long tokenization_ms, long long prefill_ms,
+                         long long request_to_first_token_ms, long long request_to_first_visible_ms,
+                         long long generation_ms, long long total_ms,
+                         const std::string & finish_reason) {
+    const double tokens_per_second = generation_ms > 0
+        ? static_cast<double>(generated_tokens) * 1000.0 / static_cast<double>(generation_ms)
+        : 0.0;
+    return "Prompt " + std::to_string(prompt_tokens) + " tokens · reutilizados " +
+        std::to_string(reused_tokens) + " · tokenización " + std::to_string(tokenization_ms) +
+        " ms · prefill " + std::to_string(prefill_ms) +
+        " ms · enviar→primer token " + std::to_string(request_to_first_token_ms) +
+        " ms · enviar→primer texto " + std::to_string(request_to_first_visible_ms) +
+        " ms · salida " + std::to_string(generated_tokens) + " tokens · " +
+        std::to_string(tokens_per_second) + " tok/s · total " + std::to_string(total_ms) +
+        " ms · fin " + finish_reason;
+}
+#endif
+
 std::string from_java(JNIEnv * env, jstring value) {
     if (!value) return {};
     const char * chars = env->GetStringUTFChars(value, nullptr);
@@ -67,9 +105,20 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
         if (!session->model) throw std::runtime_error("llama.cpp no pudo abrir el modelo GGUF.");
         auto context_params = llama_context_default_params();
         context_params.n_ctx = static_cast<uint32_t>(std::clamp(static_cast<int>(context_size), 512, 32768));
-        context_params.n_batch = std::min<uint32_t>(context_params.n_ctx, 2048);
+        // Match the Narrator's larger context so a full initial prompt can be
+        // evaluated in one logical batch instead of hitting the old 2048-token cap.
+        context_params.n_batch = std::min<uint32_t>(context_params.n_ctx, 4096);
+        // Enable llama.cpp's internal timing counters for the Alpha 33 profiling build.
+        // The library defaults no_perf=true, which leaves prompt timing at zero.
+        context_params.no_perf = false;
         context_params.n_threads = std::clamp(static_cast<int>(thread_count), 1, 16);
         context_params.n_threads_batch = context_params.n_threads;
+        session->generation_threads = context_params.n_threads;
+        session->batch_threads = context_params.n_threads_batch;
+        // llama.cpp v1.1.1 supports aborting CPU graph execution through this callback.
+        // This lets the Stop button interrupt long prompt-prefill/decode operations.
+        context_params.abort_callback = hybrid_abort_callback;
+        context_params.abort_callback_data = nullptr;
         session->context = llama_init_from_model(session->model, context_params);
         if (!session->context) throw std::runtime_error("No se pudo crear el contexto de inferencia.");
         session->context_tokens = llama_n_ctx(session->context);
@@ -86,17 +135,90 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
 }
 
 extern "C" JNIEXPORT jstring JNICALL
-Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
-    JNIEnv * env, jobject, jlong handle, jstring prompt, jint max_tokens, jfloat temperature) {
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeWarmup(
+    JNIEnv * env, jobject, jlong handle) {
 #ifndef HYBRID_WITH_LLAMA_CPP
-    (void)handle; (void)prompt; (void)max_tokens; (void)temperature;
-    return to_java(env, "HYBRID_NATIVE_ERROR: llama.cpp no está integrado; no se puede generar texto.");
+    (void)handle;
+    return to_java(env, "precalentamiento no disponible: motor nativo ausente");
 #else
     std::lock_guard<std::mutex> lock(g_mutex);
+    auto found = g_sessions.find(handle);
+    if (found == g_sessions.end() || !found->second->context || !found->second->vocab) {
+        return to_java(env, "precalentamiento omitido: modelo no disponible");
+    }
+    ModelSession & session = *found->second;
+    const llama_token bos = llama_vocab_bos(session.vocab);
+    if (bos < 0) {
+        return to_java(env, "precalentamiento omitido: el vocabulario no declara BOS");
+    }
+    llama_batch batch = llama_batch_init(1, 0, 1);
+    if (!batch.token) {
+        return to_java(env, "precalentamiento omitido: no se pudo reservar el lote");
+    }
+    batch.n_tokens = 1;
+    batch.token[0] = bos;
+    batch.pos[0] = 0;
+    batch.n_seq_id[0] = 1;
+    batch.seq_id[0][0] = 0;
+    batch.logits[0] = true;
+    const auto started = std::chrono::steady_clock::now();
+    const int status = llama_decode(session.context, batch);
+    const auto finished = std::chrono::steady_clock::now();
+    session.warmup_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        finished - started).count();
+    session.warmup_completed = status == 0;
+    llama_batch_free(batch);
+    // Warm-up must never become part of the user's conversation or KV prefix.
+    llama_memory_clear(llama_get_memory(session.context), true);
+    session.cached_prompt_tokens.clear();
+    session.cache_valid = false;
+    if (status != 0) {
+        return to_java(env, "precalentamiento no completado (código " +
+            std::to_string(status) + ", " + std::to_string(session.warmup_ms) + " ms)");
+    }
+    return to_java(env, "precalentamiento completado: " +
+        std::to_string(session.warmup_ms) + " ms");
+#endif
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
+    JNIEnv * env, jobject, jlong handle, jstring prompt, jint max_tokens, jfloat temperature, jobject callback) {
+#ifndef HYBRID_WITH_LLAMA_CPP
+    (void)handle; (void)prompt; (void)max_tokens; (void)temperature; (void)callback;
+    return to_java(env, "HYBRID_NATIVE_ERROR: llama.cpp no está integrado; no se puede generar texto.");
+#else
+    const auto request_started = std::chrono::steady_clock::now();
+    std::lock_guard<std::mutex> lock(g_mutex);
+    ModelSession * active_session = nullptr;
     try {
         auto found = g_sessions.find(handle);
         if (found == g_sessions.end()) throw std::runtime_error("Handle de modelo no válido.");
         ModelSession & s = *found->second;
+        active_session = &s;
+        g_last_metrics.clear();
+        // Reset llama.cpp counters so the next snapshot describes this request only.
+        llama_perf_context_reset(s.context);
+
+        jclass callback_class = callback ? env->GetObjectClass(callback) : nullptr;
+        jmethodID progress_method = callback_class
+            ? env->GetMethodID(callback_class, "onProgress", "(Ljava/lang/String;Ljava/lang/String;)V")
+            : nullptr;
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            progress_method = nullptr;
+        }
+        auto report = [&](const std::string & stage, const std::string & text) {
+            if (!callback || !progress_method) return;
+            jstring java_stage = to_java(env, stage);
+            jstring java_text = to_java(env, text);
+            if (java_stage && java_text) env->CallVoidMethod(callback, progress_method, java_stage, java_text);
+            if (java_stage) env->DeleteLocalRef(java_stage);
+            if (java_text) env->DeleteLocalRef(java_text);
+            if (env->ExceptionCheck()) env->ExceptionClear();
+        };
+
+        report("Preparando prompt…", "");
         const std::string input = from_java(env, prompt);
         if (input.empty()) throw std::runtime_error("El prompt está vacío.");
 
@@ -128,14 +250,34 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             }
         }
 
+        const auto tokenization_started = std::chrono::steady_clock::now();
         const int cap = std::max(512, static_cast<int>(formatted_input.size()) * 4 + 16);
         std::vector<llama_token> tokens(static_cast<size_t>(cap));
         const int n_prompt = llama_tokenize(s.vocab, formatted_input.c_str(), static_cast<int32_t>(formatted_input.size()),
                                              tokens.data(), static_cast<int32_t>(tokens.size()), true, true);
         if (n_prompt < 0) throw std::runtime_error("El prompt supera el límite de tokenización.");
         tokens.resize(static_cast<size_t>(n_prompt));
+        const auto tokenization_finished = std::chrono::steady_clock::now();
+        const auto tokenization_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            tokenization_finished - tokenization_started).count();
+        report("Prompt tokenizado: " + std::to_string(tokens.size()) + " tokens en " +
+               std::to_string(tokenization_ms) + " ms. Preparando el motor…", "");
         if (tokens.empty()) throw std::runtime_error("No se pudo tokenizar el prompt.");
-        const int limit = std::clamp(static_cast<int>(max_tokens), 1, 4096);
+        const size_t available_context_tokens = s.context_tokens > tokens.size() + 1
+            ? static_cast<size_t>(s.context_tokens) - tokens.size() - 1 : 0;
+        if (available_context_tokens < 64) {
+            throw std::runtime_error(
+                "El prompt ocupa " + std::to_string(tokens.size()) +
+                " tokens y el contexto del modelo es de " + std::to_string(s.context_tokens) +
+                ". Quedan " + std::to_string(available_context_tokens) +
+                " tokens, insuficientes para iniciar una respuesta. Reduce la longitud de la premisa o ficha del protagonista."
+            );
+        }
+        const int limit = std::min(
+            std::clamp(static_cast<int>(max_tokens), 1, 4096),
+            static_cast<int>(std::min<size_t>(available_context_tokens, 4096)));
+        constexpr int segment_token_limit = 384;
+        const std::string segment_marker = "\x1eHYBRID_SEGMENT\x1e";
         if (s.sampler) {
             llama_sampler_free(s.sampler);
             s.sampler = nullptr;
@@ -148,44 +290,313 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         llama_sampler_chain_add(s.sampler, llama_sampler_init_top_p(0.90f, 1));
         llama_sampler_chain_add(s.sampler, llama_sampler_init_temp(safe_temperature));
         llama_sampler_chain_add(s.sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
-        if (tokens.size() + static_cast<size_t>(limit) > s.context_tokens)
-            throw std::runtime_error("El prompt y la salida superan la ventana de contexto configurada.");
-        if (tokens.size() > static_cast<size_t>(llama_n_batch(s.context)))
-            throw std::runtime_error("El prompt supera el lote máximo configurado para este modelo.");
-        llama_memory_clear(llama_get_memory(s.context), true);
-        llama_batch batch = llama_batch_init(static_cast<int32_t>(tokens.size() + 1), 0, 1);
-        if (!batch.token) throw std::runtime_error("No se pudo reservar el lote de tokens.");
-        for (size_t i = 0; i < tokens.size(); ++i) {
-            batch.token[i] = tokens[i]; batch.pos[i] = static_cast<llama_pos>(i);
-            batch.n_seq_id[i] = 1; batch.seq_id[i][0] = 0; batch.logits[i] = (i == tokens.size() - 1);
+        // Reuse only an exact token prefix. Keep one token less than the common
+        // prefix so llama_decode recomputes logits at the new prompt boundary.
+        size_t common_prefix = 0;
+        if (s.cache_valid) {
+            const size_t compare_limit = std::min(tokens.size(), s.cached_prompt_tokens.size());
+            while (common_prefix < compare_limit &&
+                   tokens[common_prefix] == s.cached_prompt_tokens[common_prefix]) {
+                ++common_prefix;
+            }
         }
-        batch.n_tokens = static_cast<int32_t>(tokens.size());
-        int decode_status = llama_decode(s.context, batch);
-        if (decode_status != 0) { llama_batch_free(batch); throw std::runtime_error("Error al procesar el prompt en llama_decode."); }
+        size_t reuse_tokens = common_prefix > 0 ? common_prefix - 1 : 0;
+        llama_memory_t memory = llama_get_memory(s.context);
+        const llama_pos cached_max = llama_memory_seq_pos_max(memory, 0);
+        std::string cache_diagnostic;
+        if (!s.cache_valid) {
+            cache_diagnostic = "sin prompt previo en caché";
+            reuse_tokens = 0;
+        } else if (cached_max < 0) {
+            cache_diagnostic = "KV vacía";
+            reuse_tokens = 0;
+        } else if (cached_max < static_cast<llama_pos>(
+                       s.cached_prompt_tokens.size() - (s.cached_prompt_tokens.empty() ? 0 : 1))) {
+            cache_diagnostic = "KV incompleta";
+            reuse_tokens = 0;
+        } else if (reuse_tokens == 0) {
+            cache_diagnostic = "prefijo común insuficiente (" +
+                std::to_string(common_prefix) + " tokens)";
+        } else {
+            cache_diagnostic = "prefijo común " + std::to_string(common_prefix) +
+                ", KV hasta posición " + std::to_string(cached_max);
+        }
+        if (reuse_tokens > 0) {
+            if (!llama_memory_seq_rm(memory, 0, static_cast<llama_pos>(reuse_tokens), -1)) {
+                cache_diagnostic = "falló el recorte KV; caché descartada";
+                reuse_tokens = 0;
+                llama_memory_clear(memory, true);
+            }
+        } else {
+            llama_memory_clear(memory, true);
+        }
+        cache_diagnostic += " · reutilizados " + std::to_string(reuse_tokens);
+        const size_t new_token_count = tokens.size() - reuse_tokens;
+        const size_t configured_batch = static_cast<size_t>(llama_n_batch(s.context));
+        if (configured_batch == 0)
+            throw std::runtime_error("El motor informó de un lote máximo igual a cero.");
+
+        // Process long prompts in bounded chunks. This limits peak working memory
+        // and gives the UI regular progress updates during the prefill phase.
+        // Submit the complete pending prompt as one logical llama_decode call.
+        // llama.cpp still splits the work internally according to n_ubatch (512
+        // on the current profile), avoiding a second outer decode call for the
+        // tail of short prompts without increasing the internal micro-batch.
+        const size_t prefill_chunk_size = configured_batch;
+        s.cache_valid = false;
+        llama_batch batch = llama_batch_init(static_cast<int32_t>(prefill_chunk_size), 0, 1);
+        if (!batch.token) throw std::runtime_error("No se pudo reservar el lote de tokens.");
+        if (g_cancel_requested.load()) {
+            llama_batch_free(batch);
+            llama_memory_clear(memory, true);
+            s.cache_valid = false;
+            return to_java(env, "HYBRID_CANCELLED:");
+        }
+
+        report("Preparando procesamiento por bloques: " + std::to_string(new_token_count) +
+               " tokens nuevos, " + std::to_string(reuse_tokens) + " reutilizados…", "");
+        const auto prefill_started = std::chrono::steady_clock::now();
+        int decode_status = 0;
+        size_t processed_tokens = 0;
+        long long chunk_min_ms = std::numeric_limits<long long>::max();
+        long long chunk_max_ms = 0;
+        long long chunk_total_ms = 0;
+        size_t chunk_count_total = 0;
+        while (processed_tokens < new_token_count) {
+            if (g_cancel_requested.load()) {
+                const auto prefill_finished = std::chrono::steady_clock::now();
+                const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    prefill_finished - prefill_started).count();
+                const auto total_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    prefill_finished - request_started).count();
+                g_last_metrics = make_metrics(tokens.size(), reuse_tokens, 0, tokenization_ms, prefill_ms,
+                                              -1, -1, 0, total_ms, "CANCEL") +
+                    " · lote " + std::to_string(llama_n_batch(s.context)) +
+                    " · micro-lote " + std::to_string(llama_n_ubatch(s.context)) +
+                    " · hilos " + std::to_string(s.generation_threads) + "/" + std::to_string(s.batch_threads) +
+                    " · bloques " + std::to_string(chunk_count_total);
+                llama_batch_free(batch);
+                llama_memory_clear(memory, true);
+                s.cache_valid = false;
+                g_last_error.clear();
+                return to_java(env, "HYBRID_CANCELLED:");
+            }
+
+            const size_t chunk_count = std::min(prefill_chunk_size, new_token_count - processed_tokens);
+            batch.n_tokens = static_cast<int32_t>(chunk_count);
+            for (size_t j = 0; j < chunk_count; ++j) {
+                const size_t token_index = reuse_tokens + processed_tokens + j;
+                batch.token[j] = tokens[token_index];
+                batch.pos[j] = static_cast<llama_pos>(token_index);
+                batch.n_seq_id[j] = 1;
+                batch.seq_id[j][0] = 0;
+                batch.logits[j] = (token_index == tokens.size() - 1);
+            }
+
+            const auto chunk_started = std::chrono::steady_clock::now();
+            decode_status = llama_decode(s.context, batch);
+            const auto chunk_finished = std::chrono::steady_clock::now();
+            const auto chunk_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                chunk_finished - chunk_started).count();
+            chunk_min_ms = std::min(chunk_min_ms, chunk_ms);
+            chunk_max_ms = std::max(chunk_max_ms, chunk_ms);
+            chunk_total_ms += chunk_ms;
+            ++chunk_count_total;
+            processed_tokens += chunk_count;
+            if (decode_status == 2 || g_cancel_requested.load()) {
+                const auto prefill_finished = std::chrono::steady_clock::now();
+                const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    prefill_finished - prefill_started).count();
+                const auto total_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    prefill_finished - request_started).count();
+                g_last_metrics = make_metrics(tokens.size(), reuse_tokens, 0, tokenization_ms, prefill_ms,
+                                              -1, -1, 0, total_ms, "CANCEL");
+                llama_batch_free(batch);
+                llama_memory_clear(memory, true);
+                s.cache_valid = false;
+                g_last_error.clear();
+                return to_java(env, "HYBRID_CANCELLED:");
+            }
+            if (decode_status != 0) {
+                llama_batch_free(batch);
+                throw std::runtime_error("Error al procesar el prompt en llama_decode (código " +
+                                         std::to_string(decode_status) + ") tras " +
+                                         std::to_string(processed_tokens) + " de " +
+                                         std::to_string(new_token_count) + " tokens.");
+            }
+
+            report("Procesando prompt (" + std::to_string(processed_tokens) + "/" +
+                   std::to_string(new_token_count) + " tokens nuevos, " +
+                   std::to_string(reuse_tokens) + " reutilizados)…", "");
+        }
+        const auto prefill_finished = std::chrono::steady_clock::now();
+        const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            prefill_finished - prefill_started).count();
+        const auto prefill_perf = llama_perf_context(s.context);
+        const long long chunk_avg_ms = chunk_count_total > 0
+            ? chunk_total_ms / static_cast<long long>(chunk_count_total) : 0;
+        const std::string prefill_profile =
+            " · lote " + std::to_string(llama_n_batch(s.context)) +
+            " · micro-lote " + std::to_string(llama_n_ubatch(s.context)) +
+            " · hilos gen/batch " + std::to_string(s.generation_threads) + "/" + std::to_string(s.batch_threads) +
+            " · bloques " + std::to_string(chunk_count_total) +
+            " · bloque min/media/max " + std::to_string(chunk_min_ms) + "/" +
+            std::to_string(chunk_avg_ms) + "/" + std::to_string(chunk_max_ms) + " ms" +
+            " · diagnóstico KV: " + cache_diagnostic +
+            " · ggml prefill interno " + std::to_string(prefill_perf.t_p_eval_ms) + " ms/" +
+            std::to_string(prefill_perf.n_p_eval) + " tokens · reutilización de grafo " +
+            std::to_string(prefill_perf.n_reused) + " · realloc grafo igual/distinto " +
+            std::to_string(prefill_perf.n_reallocs_same) + "/" +
+            std::to_string(prefill_perf.n_reallocs_diff);
+        s.cached_prompt_tokens = tokens;
+        s.cache_valid = true;
+        report("Prompt procesado en " + std::to_string(prefill_ms) + " ms (" +
+               std::to_string(reuse_tokens) + " tokens reutilizados). Generando respuesta…", "");
         std::string output;
         std::vector<char> piece(8192);
-        for (int i = 0; i < limit; ++i) {
+        int generated_tokens = 0;
+        long long request_to_first_token_ms = -1;
+        long long request_to_first_visible_ms = -1;
+        bool reached_limit = true;
+        const auto generation_started = std::chrono::steady_clock::now();
+        bool cancelled = g_cancel_requested.load();
+        for (int i = 0; i < limit && !cancelled; ++i) {
+            if (g_cancel_requested.load()) { cancelled = true; break; }
             const llama_token token = llama_sampler_sample(s.sampler, s.context, -1);
-            if (llama_vocab_is_eog(s.vocab, token)) break;
+            if (llama_vocab_is_eog(s.vocab, token)) {
+                reached_limit = false;
+                break;
+            }
+            ++generated_tokens;
+            if (request_to_first_token_ms < 0) {
+                request_to_first_token_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - request_started).count();
+            }
             const int n_piece = llama_token_to_piece(s.vocab, token, piece.data(), static_cast<int32_t>(piece.size()), 0, true);
             if (n_piece < 0) throw std::runtime_error("No se pudo convertir un token a texto.");
             output.append(piece.data(), static_cast<size_t>(n_piece));
+            if (request_to_first_visible_ms < 0 && n_piece > 0) {
+                request_to_first_visible_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - request_started).count();
+            }
+            if (generated_tokens % segment_token_limit == 0 && generated_tokens < limit) {
+                output.append(segment_marker);
+            }
+            if (generated_tokens == 1 || generated_tokens % 4 == 0) {
+                const auto progress_now = std::chrono::steady_clock::now();
+                const auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(progress_now - generation_started).count();
+                const double tps = elapsed_ms > 0 ? static_cast<double>(generated_tokens) * 1000.0 / static_cast<double>(elapsed_ms) : 0.0;
+                const size_t marker_pos = output.rfind(segment_marker);
+                const std::string live_chunk = marker_pos == std::string::npos
+                    ? output : output.substr(marker_pos + segment_marker.size());
+                const int segment_number = (generated_tokens - 1) / segment_token_limit + 1;
+                report("Generando parte " + std::to_string(segment_number) + " · " +
+                       std::to_string(generated_tokens) + " tokens · " + std::to_string(tps) + " tokens/s",
+                       live_chunk);
+            }
             batch.token[0] = token; batch.pos[0] = static_cast<llama_pos>(tokens.size() + i);
             batch.n_seq_id[0] = 1; batch.seq_id[0][0] = 0; batch.logits[0] = true; batch.n_tokens = 1;
             decode_status = llama_decode(s.context, batch);
+            if (decode_status == 2 || g_cancel_requested.load()) {
+                const auto generation_finished = std::chrono::steady_clock::now();
+                const auto generation_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    generation_finished - generation_started).count();
+                const auto total_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    generation_finished - request_started).count();
+                g_last_metrics = make_metrics(tokens.size(), reuse_tokens, generated_tokens, tokenization_ms,
+                                              prefill_ms, request_to_first_token_ms,
+                                              request_to_first_visible_ms, generation_ms, total_ms, "CANCEL");
+                llama_batch_free(batch);
+                g_last_error.clear();
+                return to_java(env, std::string("HYBRID_CANCELLED:") + output);
+            }
             if (decode_status != 0) {
                 llama_batch_free(batch);
                 throw std::runtime_error("llama_decode falló durante la generación (código " + std::to_string(decode_status) + ").");
             }
         }
+        const auto generation_finished = std::chrono::steady_clock::now();
+        const auto generation_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            generation_finished - generation_started).count();
+        const std::string finish_reason = reached_limit ? "LIMITE" : "EOS";
+        const auto total_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            generation_finished - request_started).count();
+        g_last_metrics = make_metrics(tokens.size(), reuse_tokens, generated_tokens, tokenization_ms,
+                                      prefill_ms, request_to_first_token_ms, request_to_first_visible_ms,
+                                      generation_ms, total_ms, finish_reason) + prefill_profile;
+        const size_t final_marker_pos = output.rfind(segment_marker);
+        const std::string final_chunk = final_marker_pos == std::string::npos
+            ? output : output.substr(final_marker_pos + segment_marker.size());
+        report(reached_limit
+            ? "Límite de salida alcanzado: " + std::to_string(generated_tokens) + " tokens."
+            : "Generación finalizada por EOS: " + std::to_string(generated_tokens) + " tokens.", final_chunk);
         llama_batch_free(batch);
+        cancelled = cancelled || g_cancel_requested.load();
+        if (cancelled) {
+            g_last_error.clear();
+            return to_java(env, std::string("HYBRID_CANCELLED:") + output);
+        }
         if (output.empty()) throw std::runtime_error("El modelo terminó sin generar texto. Revisa la plantilla GGUF y el formato de conversación.");
         g_last_error.clear();
+        if (reached_limit) return to_java(env, std::string("HYBRID_LIMIT_REACHED:") + output);
         return to_java(env, output);
     } catch (const std::exception & e) {
+        if (active_session) {
+            active_session->cache_valid = false;
+            if (active_session->context) llama_memory_clear(llama_get_memory(active_session->context), true);
+        }
         g_last_error = e.what(); return to_java(env, std::string("HYBRID_NATIVE_ERROR:") + e.what());
     }
 #endif
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeModelInfo(
+    JNIEnv * env, jobject, jlong handle) {
+#ifndef HYBRID_WITH_LLAMA_CPP
+    (void)handle;
+    return to_java(env, "Motor nativo no disponible.");
+#else
+    std::lock_guard<std::mutex> lock(g_mutex);
+    auto found = g_sessions.find(handle);
+    if (found == g_sessions.end() || !found->second->context) {
+        return to_java(env, "Modelo no encontrado o contexto no inicializado.");
+    }
+    const ModelSession & session = *found->second;
+    const int32_t trained_context = llama_model_n_ctx_train(session.model);
+    return to_java(env, "Contexto activo: " + std::to_string(session.context_tokens) +
+        " tokens · contexto de entrenamiento GGUF: " + std::to_string(trained_context) +
+        " tokens · lote: " + std::to_string(llama_n_batch(session.context)) +
+        " · micro-lote: " + std::to_string(llama_n_ubatch(session.context)));
+#endif
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeSetThreads(
+    JNIEnv *, jobject, jlong handle, jint generation_threads, jint batch_threads) {
+#ifdef HYBRID_WITH_LLAMA_CPP
+    std::lock_guard<std::mutex> lock(g_mutex);
+    auto found = g_sessions.find(handle);
+    if (found != g_sessions.end() && found->second->context) {
+        const int generation = std::clamp(static_cast<int>(generation_threads), 1, 16);
+        const int batch = std::clamp(static_cast<int>(batch_threads), 1, 16);
+        llama_set_n_threads(found->second->context, generation, batch);
+        found->second->generation_threads = generation;
+        found->second->batch_threads = batch;
+    }
+#else
+    (void)handle; (void)generation_threads; (void)batch_threads;
+#endif
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeResetCancellation(JNIEnv *, jobject) {
+    g_cancel_requested.store(false);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeCancelGeneration(JNIEnv *, jobject) {
+    g_cancel_requested.store(true);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -196,6 +607,12 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeUnloadModel(JNIEnv *, jo
 #else
     (void)handle;
 #endif
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeLastMetrics(JNIEnv * env, jobject) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return to_java(env, g_last_metrics);
 }
 
 extern "C" JNIEXPORT jstring JNICALL

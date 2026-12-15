@@ -17,14 +17,18 @@ import java.security.KeyStore
 data class Story(
     val title: String,
     val premise: String,
-    val id: String = UUID.randomUUID().toString()
+    val id: String = UUID.randomUUID().toString(),
+    val characterName: String = "",
+    val characterDescription: String = "",
+    val characterBackground: String = ""
 )
 
 data class ChatMessage(
     val id: String = UUID.randomUUID().toString(),
     val role: String,
     val text: String,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val isIncomplete: Boolean = false
 )
 
 class VaultStore(context: Context) {
@@ -41,7 +45,10 @@ class VaultStore(context: Context) {
                 Story(
                     title = item.getString("title"),
                     premise = item.optString("premise", ""),
-                    id = item.optString("id").ifBlank { UUID.randomUUID().toString() }
+                    id = item.optString("id").ifBlank { UUID.randomUUID().toString() },
+                    characterName = item.optString("characterName", ""),
+                    characterDescription = item.optString("characterDescription", ""),
+                    characterBackground = item.optString("characterBackground", "")
                 )
             }
             if ((0 until array.length()).any { array.getJSONObject(it).optString("id").isBlank() }) {
@@ -54,9 +61,32 @@ class VaultStore(context: Context) {
     fun writeStories(stories: List<Story>) {
         val array = JSONArray()
         stories.forEach { story ->
-            array.put(JSONObject().put("id", story.id).put("title", story.title).put("premise", story.premise))
+            array.put(JSONObject()
+                .put("id", story.id)
+                .put("title", story.title)
+                .put("premise", story.premise)
+                .put("characterName", story.characterName)
+                .put("characterDescription", story.characterDescription)
+                .put("characterBackground", story.characterBackground))
         }
         preferences.edit().putString("stories", encrypt(array.toString())).apply()
+    }
+
+    fun deleteStory(storyId: String) {
+        preferences.edit()
+            .remove("messages_$storyId")
+            .remove("story_memory_$storyId")
+            .remove("narrative_memory_$storyId")
+            .remove("personality_memory_$storyId")
+            .remove("opening_suppressed_$storyId")
+            .apply()
+    }
+
+    fun readOpeningSuppressed(storyId: String): Boolean =
+        preferences.getBoolean("opening_suppressed_$storyId", false)
+
+    fun writeOpeningSuppressed(storyId: String, suppressed: Boolean) {
+        preferences.edit().putBoolean("opening_suppressed_$storyId", suppressed).apply()
     }
 
     fun readMessages(storyId: String): List<ChatMessage> {
@@ -69,7 +99,8 @@ class VaultStore(context: Context) {
                     id = item.optString("id").ifBlank { UUID.randomUUID().toString() },
                     role = item.optString("role", "assistant"),
                     text = item.optString("text", ""),
-                    timestamp = item.optLong("timestamp", System.currentTimeMillis())
+                    timestamp = item.optLong("timestamp", System.currentTimeMillis()),
+                    isIncomplete = item.optBoolean("isIncomplete", false)
                 )
             }
         }.getOrElse { emptyList() }
@@ -82,7 +113,8 @@ class VaultStore(context: Context) {
                 .put("id", message.id)
                 .put("role", message.role)
                 .put("text", message.text)
-                .put("timestamp", message.timestamp))
+                .put("timestamp", message.timestamp)
+                .put("isIncomplete", message.isIncomplete))
         }
         preferences.edit().putString("messages_$storyId", encrypt(array.toString())).apply()
     }
@@ -95,6 +127,26 @@ class VaultStore(context: Context) {
 
     fun writeStoryMemory(storyId: String, memory: StoryMemory) {
         preferences.edit().putString("story_memory_$storyId", encrypt(memory.toJson())).apply()
+    }
+
+    fun readNarrativeMemory(storyId: String): NarrativeMemory {
+        val encoded = preferences.getString("narrative_memory_$storyId", null) ?: return NarrativeMemory()
+        return runCatching { NarrativeMemory.fromJson(decrypt(encoded)) ?: NarrativeMemory() }
+            .getOrElse { NarrativeMemory() }
+    }
+
+    fun writeNarrativeMemory(storyId: String, memory: NarrativeMemory) {
+        preferences.edit().putString("narrative_memory_$storyId", encrypt(memory.toJson())).apply()
+    }
+
+    fun readPersonalityMemory(storyId: String): CharacterPersonalityMemory {
+        val encoded = preferences.getString("personality_memory_$storyId", null) ?: return CharacterPersonalityMemory()
+        return runCatching { CharacterPersonalityMemory.fromJson(decrypt(encoded)) ?: CharacterPersonalityMemory() }
+            .getOrElse { CharacterPersonalityMemory() }
+    }
+
+    fun writePersonalityMemory(storyId: String, memory: CharacterPersonalityMemory) {
+        preferences.edit().putString("personality_memory_$storyId", encrypt(memory.toJson())).apply()
     }
 
     private fun encrypt(value: String): String {
