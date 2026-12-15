@@ -55,6 +55,20 @@ class StoryMemoryValidationTest {
     }
 
     @Test
+    fun acceptsValidCharacterDevelopmentAndMemoryBlock() {
+        val populated = completeEmptyResponse
+            .replace(
+                "\"character_developments\": [],",
+                "\"character_developments\": [{\"target\":\"Mara\",\"change\":\"Evita responder\",\"evidence\":\"Guardó silencio ante la pregunta\"}],"
+            )
+            .replace(
+                "\"memory_blocks\": []",
+                "\"memory_blocks\": [{\"category\":\"secret\",\"owner\":\"Mara\",\"known_by\":[\"Ivo\"],\"title\":\"La carta\",\"content\":\"Mara oculta la carta\",\"tags\":[\"carta\"],\"confidence\":\"confirmed\",\"importance\":4}]"
+            )
+        assertNotNull(StoryMemory.fromOrchestratorJson(populated))
+    }
+
+    @Test
     fun rejectsNonStringElementsInsideContinuityArrays() {
         val malformed = completeEmptyResponse.replace("\"facts\": [],", "\"facts\": [42],")
         assertNull(StoryMemory.fromOrchestratorJson(malformed))
