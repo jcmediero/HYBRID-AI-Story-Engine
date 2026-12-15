@@ -6,7 +6,8 @@
 - Las señales del protagonista se comparan como palabras completas mediante límites Unicode. Evita que una palabra como «apoyo» active accidentalmente la pista «yo», sin perder pistas cortas como «yo» o «mi».
 - La detección de nombres y propietarios usa límites Unicode de palabra y comparación sin distinguir mayúsculas/minúsculas.
 - Si un bloque no cabe en el presupuesto restante, se omite y se siguen evaluando bloques posteriores más pequeños que sí pueden caber.
-- Se incorporan pruebas JVM de regresión para estos cuatro comportamientos.
+- La migración de la memoria antigua conserva la certeza original: las incógnitas siguen siendo desconocidas y las hipótesis siguen sin confirmar incluso después de guardar y recargar.
+- Se incorporan siete pruebas JVM de regresión para recuperación, selección, propietarios y preservación de certeza.
 - GitHub Actions ejecuta las pruebas JVM antes de compilar la APK.
 
 ## Alcance
@@ -15,6 +16,6 @@ No se modifican modelos GGUF, cuantización, prompts del Narrador, sampling, con
 
 ## Validación pendiente
 
-- Pruebas JVM y compilación Android en GitHub Actions.
+- Pruebas JVM y compilación Android en GitHub Actions, incluida la corrección de un fallo detectado en la primera ejecución.
 - Revisión de selección de bloques en historias largas en dispositivo.
 - La validación de rendimiento y temperatura sigue reservada para una prueba real cuando sea necesaria.
