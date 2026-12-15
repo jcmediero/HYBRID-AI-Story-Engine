@@ -10,7 +10,8 @@ That broad fallback could inject unrelated profiles, including profile content t
 
 - A named `character` block is eligible only when its owner is explicitly mentioned in the scene text.
 - A character block with no owner remains eligible as generic shared context.
-- Relationship, secret, and knowledge blocks retain their stricter `known_by` rule.
+- Relationship, secret, and knowledge blocks retain their stricter `known_by` rule. The subject/owner may be absent from the scene when an explicitly present reader is authorized to know the information.
+- Ranking must not apply a second owner-presence penalty to relationship blocks after `known_by` has already authorized retrieval.
 - World, event, chronology, location, and protagonist memory keep their existing retrieval policy.
 - Matching remains case-insensitive and uses whole-phrase boundaries.
 
