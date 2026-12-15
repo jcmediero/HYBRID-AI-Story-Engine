@@ -433,7 +433,7 @@ class MainActivity : FragmentActivity() {
                 val promptAudit = buildString {
                     append("AUDITORÍA DEL TURNO\n")
                     append("Prompt Narrador: ${narratorPrompt.length} caracteres; saltos reales=${narratorPrompt.count { it == '\n' }}; marcadores \\n literales=${countLiteralNewlineMarkers(narratorPrompt)}.\n")
-                    append("Historial: ${updated.size} mensajes totales; ${promptHistoryMessages.size} mensajes previos incluidos + ${if (latestPlayerAction.isNotBlank()) "última intervención separada" else "sin intervención nueva"}; duplicados exactos entre los últimos diez=${duplicateRecentMessages}.\\n")
+                    append("Historial: ${updated.size} mensajes totales; ${promptHistoryMessages.size} mensajes previos incluidos + ${if (latestPlayerAction.isNotBlank()) "última intervención separada" else "sin intervención nueva"}; duplicados exactos entre los últimos diez=${duplicateRecentMessages}.\n")
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, answer, 8)}; por sección=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre secciones (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
                     append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(answer)}.\n")
