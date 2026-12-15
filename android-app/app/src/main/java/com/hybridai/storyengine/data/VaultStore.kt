@@ -154,13 +154,15 @@ class VaultStore(context: Context) {
         segmentedMemory: SegmentedStoryMemory,
         personalityMemory: CharacterPersonalityMemory?,
         shouldCommit: () -> Boolean,
-        recoveryCursor: Long? = null
+        recoveryCursor: Long? = null,
+        pendingAfterCommit: Boolean = false
     ): MemoryUpdateWriteResult = synchronized(memoryUpdateLock) {
         val current = readMemoryUpdateState(ticket.storyId)
         if (!MemoryUpdateLedger.isCurrent(current, ticket) || !shouldCommit()) {
             return@synchronized MemoryUpdateWriteResult.STALE
         }
         val completedState = MemoryUpdateLedger.complete(current, ticket)
+            .copy(pending = pendingAfterCommit)
         val previousCursor = preferences.getLong("orchestrator_recovery_cursor_${ticket.storyId}", 0L)
         val editor = preferences.edit()
             .putString("story_memory_${ticket.storyId}", encrypt(storyMemory.toJson()))
@@ -192,7 +194,8 @@ class VaultStore(context: Context) {
         ticket: MemoryUpdateTicket,
         memory: CharacterPersonalityMemory,
         shouldCommit: () -> Boolean,
-        recoveryCursor: Long? = null
+        recoveryCursor: Long? = null,
+        pendingAfterCommit: Boolean = false
     ): MemoryUpdateWriteResult = synchronized(memoryUpdateLock) {
         if (!MemoryUpdateLedger.isCurrent(readMemoryUpdateState(ticket.storyId), ticket) || !shouldCommit()) {
             return@synchronized MemoryUpdateWriteResult.STALE
@@ -200,7 +203,7 @@ class VaultStore(context: Context) {
         val previousCursor = preferences.getLong("orchestrator_recovery_cursor_${ticket.storyId}", 0L)
         val editor = preferences.edit()
             .putString("personality_memory_${ticket.storyId}", encrypt(memory.toJson()))
-            .putBoolean("memory_update_pending_${ticket.storyId}", false)
+            .putBoolean("memory_update_pending_${ticket.storyId}", pendingAfterCommit)
         if (recoveryCursor != null) {
             require(recoveryCursor >= preferences.getLong("orchestrator_recovery_cursor_${ticket.storyId}", 0L)) {
                 "El cursor de recuperación no puede retroceder."
@@ -353,6 +356,17 @@ class VaultStore(context: Context) {
      * A history mutation invalidates both the recovery cursor and any in-flight
      * Orchestrator ticket. Keep work pending so the rebuilt history is replayed.
      */
+    fun writeMessagesAndInvalidateMemoryUpdate(
+        storyId: String,
+        messages: List<ChatMessage>
+    ): List<ChatMessage> = synchronized(memoryUpdateLock) {
+        // Keep history persistence and ticket/cursor invalidation indivisible relative
+        // to Orchestrator commits, which use the same process-wide lock.
+        val persisted = writeMessages(storyId, messages)
+        invalidateMemoryUpdateForHistoryMutation(storyId)
+        persisted
+    }
+
     fun invalidateMemoryUpdateForHistoryMutation(storyId: String) = synchronized(memoryUpdateLock) {
         val (next, _) = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId))
         val editor = preferences.edit()
