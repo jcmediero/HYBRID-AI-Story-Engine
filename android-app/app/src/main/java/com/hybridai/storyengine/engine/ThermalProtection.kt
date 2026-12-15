@@ -13,6 +13,9 @@ internal data class ThermalThreadProfile(
 
 internal fun isCriticalThermalStatus(status: Int): Boolean = status >= 4
 
+/** Background maintenance yields as soon as Android reports moderate thermal pressure. */
+internal fun shouldDeferBackgroundWork(status: Int): Boolean = status >= 2
+
 internal fun resolveThermalThreadProfile(
     status: Int,
     defaultGenerationThreads: Int,
@@ -30,3 +33,7 @@ internal fun resolveThermalThreadProfile(
 /** Raised when inference is blocked or interrupted to protect an overheated device. */
 class ThermalProtectionException(val partialText: String = "") :
     Exception("El móvil ha alcanzado una temperatura elevada. La generación se ha detenido para proteger el dispositivo. Espera a que se enfríe antes de continuar.")
+
+/** Background maintenance is postponed without treating the player's scene as failed. */
+class BackgroundWorkDeferredException :
+    Exception("El Orquestador ha aplazado la actualización para reducir la carga térmica del dispositivo.")
