@@ -81,4 +81,11 @@ class ThermalProtectionTest {
         assertEquals(snapshot, error.diagnostics)
         assertEquals("fragmento", error.partialText)
     }
+    @Test
+    fun generationResultCarriesItsOwnMetricsSnapshot() {
+        val snapshot = "NARRATOR · prefill=10.7 tok/s · térmica inicio=normal pico=normal fin=normal"
+        val result = EngineGenerationResult("respuesta", snapshot)
+        assertEquals("respuesta", result.text)
+        assertEquals(snapshot, result.diagnostics)
+    }
 }
