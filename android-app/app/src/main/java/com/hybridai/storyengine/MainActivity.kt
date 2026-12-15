@@ -848,19 +848,19 @@ class MainActivity : FragmentActivity() {
                         throw error
                     } catch (error: GenerationCancelledException) {
                         orchestratorActive = false
-                        orchestratorDiagnostics = " · Orquestador DETENIDO [$orchestratorModelBeforeRun] · ${error.diagnostics.ifBlank { engine.lastMetrics }}"
+                        orchestratorDiagnostics = " · Orquestador DETENIDO [$orchestratorModelBeforeRun] · ${error.diagnostics.ifBlank { "métricas no disponibles" }}"
                         memoryUpdateNotice = " · actualización de continuidad pendiente; se priorizó la conversación"
                     } catch (error: BackgroundWorkDeferredException) {
                         orchestratorActive = false
-                        orchestratorDiagnostics = " · Orquestador APLAZADO POR POLÍTICA TÉRMICA [$orchestratorModelBeforeRun] · ${error.diagnostics.ifBlank { engine.lastMetrics }}"
+                        orchestratorDiagnostics = " · Orquestador APLAZADO POR POLÍTICA TÉRMICA [$orchestratorModelBeforeRun] · ${error.diagnostics.ifBlank { "métricas no disponibles" }}"
                         memoryUpdateNotice = " · actualización de memoria aplazada por la política preventiva de carga térmica"
                     } catch (error: ThermalProtectionException) {
                         orchestratorActive = false
-                        orchestratorDiagnostics = " · Orquestador INTERRUMPIDO POR TEMPERATURA [$orchestratorModelBeforeRun] · ${error.diagnostics.ifBlank { engine.lastMetrics }}"
+                        orchestratorDiagnostics = " · Orquestador INTERRUMPIDO POR TEMPERATURA [$orchestratorModelBeforeRun] · ${error.diagnostics.ifBlank { "métricas no disponibles" }}"
                         memoryUpdateNotice = " · memoria pendiente por protección térmica"
                     } catch (error: Exception) {
                         orchestratorActive = false
-                        orchestratorDiagnostics = " · Orquestador ERROR [$orchestratorModelBeforeRun] · ${error.message ?: "error sin detalle"} · ${engine.lastMetrics}"
+                        orchestratorDiagnostics = " · Orquestador ERROR [$orchestratorModelBeforeRun] · ${error.message ?: "error sin detalle"} · métricas no disponibles"
                         memoryUpdateNotice = " · memoria pendiente de actualizar"
                     } finally {
                         orchestratorActive = false
