@@ -496,7 +496,9 @@ class VaultStore(context: Context) {
             // commit() updates the in-memory map even if disk I/O fails. Retry the
             // exact same complete transaction asynchronously so UI and VaultStore
             // remain aligned without ever scheduling a partial set of keys.
-            applyTransaction(preferences.edit()).apply()
+            val retryEditor = preferences.edit()
+            applyTransaction(retryEditor)
+            retryEditor.apply()
         }
         HistoryMutationResult(assigned, persisted)
     }
