@@ -26,7 +26,7 @@ class NarratorTurnContextTest {
         assertTrue(result.contains("Pregunto a Lysandra por la llave."))
         assertTrue(result.indexOf("CONTEXTO DE REFERENCIA") < result.indexOf("ACCIÓN DEL JUGADOR"))
         assertEquals(1, Regex("Pregunto a Lysandra por la llave\\.").findAll(result).count())
-        assertFalse(result.contains("CONTEXTO DE REFERENCIA", result.indexOf("ACCIÓN DEL JUGADOR")))
+        assertFalse(result.substring(result.indexOf("ACCIÓN DEL JUGADOR")).contains("CONTEXTO DE REFERENCIA"))
     }
 
     @Test
