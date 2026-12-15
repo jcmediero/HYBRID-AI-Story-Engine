@@ -7,13 +7,14 @@ package com.hybridai.storyengine.data
 internal data class RecoveryMessage(
     val sequence: Long,
     val role: String,
-    val text: String
+    val text: String,
+    val isIncomplete: Boolean = false
 )
 
 internal data class OrchestratorRecoveryBatch(
-    /** Oldest unprocessed messages, capped to keep background work bounded. */
+    /** Oldest complete, unprocessed messages, capped to keep background work bounded. */
     val pendingMessages: List<RecoveryMessage>,
-    /** Independent recent context so the current scene is never hidden by old backlog. */
+    /** Independent recent complete context so partial Narrator output is never canon. */
     val recentContext: List<RecoveryMessage>,
     /** Persist this value only after the corresponding memory write succeeds. */
     val nextCursor: Long,
@@ -37,11 +38,14 @@ internal object OrchestratorRecoveryPlanner {
             "Las secuencias de mensajes deben ser únicas."
         }
 
-        val pending = ordered.filter { it.sequence > lastProcessedSequence }
+        // Incomplete Narrator output is visible chat state, not canonical memory input.
+        // It is skipped without preventing later complete messages from being recovered.
+        val complete = ordered.filterNot { it.isIncomplete }
+        val pending = complete.filter { it.sequence > lastProcessedSequence }
         val batch = pending.take(maxBatchSize)
         return OrchestratorRecoveryBatch(
             pendingMessages = batch,
-            recentContext = ordered.takeLast(recentContextSize),
+            recentContext = complete.takeLast(recentContextSize),
             nextCursor = batch.lastOrNull()?.sequence ?: lastProcessedSequence,
             hasMorePending = pending.size > batch.size
         )
