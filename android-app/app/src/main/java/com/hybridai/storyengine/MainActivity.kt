@@ -265,6 +265,8 @@ class MainActivity : FragmentActivity() {
         val story = activeStory ?: return
         val previousMessages = undoMessages ?: return
         persist(previousMessages, story)
+        // Restoring history changes the canonical event stream as well.
+        vault.invalidateMemoryUpdateForHistoryMutation(story.id)
         undoStoryMemory?.let { storyMemory = it; vault.writeStoryMemory(story.id, it) }
         undoSegmentedMemory?.let { segmentedMemory = it; vault.writeSegmentedStoryMemory(story.id, it) }
         undoNarrativeMemory?.let { narrativeMemory = it; vault.writeNarrativeMemory(story.id, it) }
