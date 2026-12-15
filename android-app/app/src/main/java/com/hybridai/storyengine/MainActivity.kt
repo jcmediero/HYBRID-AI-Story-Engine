@@ -349,38 +349,58 @@ class MainActivity : FragmentActivity() {
                 notice = "El Narrador está escribiendo la respuesta…"
                 streamingText = ""
                 streamingStatus = "Iniciando generación del Narrador…"
-                val narratorPrompt = buildString {
+                val narratorSystemPrompt = buildString {
                     append(
                         "Narra en español natural el mundo y los personajes secundarios. El jugador controla al protagonista: nunca decidas sus palabras, pensamientos, emociones ni acciones. " +
-                        "Trata el historial como contexto, no como texto que debas reescribir. Responde a la última intervención del jugador; no recapitules ni repitas frases, descripciones o advertencias ya narradas, salvo petición expresa o necesidad real. " +
-                        "Haz avanzar la escena con una reacción, consecuencia o cambio coherente, sin forzar giros. Respeta hechos, conocimientos, continuidad y personalidad. " +
-                        "Los paréntesis son instrucciones meta, no diálogo.\n\n"
+                        "El historial es memoria de lo sucedido, no texto que debas reescribir. Responde a la intervención más reciente; no recapitules ni repitas frases, descripciones o advertencias ya narradas. " +
+                        "Haz avanzar la escena con consecuencias concretas y coherentes. Distingue hechos confirmados de posibilidades; no inventes la ubicación, estado o identidad de personajes sin fundamento. " +
+                        "Responde preguntas concretas con información concreta cuando el canon la permita. Si algo se desconoce, conserva esa incertidumbre sin sustituirla por frases vagas repetidas. " +
+                        "Respeta hechos, conocimientos, continuidad y personalidad. Los paréntesis son instrucciones meta, no diálogo.\\n\\n"
                     )
-                    append("TÍTULO: ${story.title.take(100)}\n")
-                    if (story.premise.isNotBlank()) append("PREMISA: ${story.premise.take(700)}\n")
-                    if (story.characterName.isNotBlank()) append("PROTAGONISTA: ${story.characterName}\n")
-                    if (story.characterDescription.isNotBlank()) append("DESCRIPCIÓN: ${story.characterDescription.take(700)}\n")
-                    if (story.characterBackground.isNotBlank()) append("TRASFONDO: ${story.characterBackground.take(700)}\n")
-                    if (hasCanonicalContinuity) append("CONTINUIDAD:\n${continuity}\n")
-                    if (narrativeMemory.characters.isNotEmpty()) append("IDENTIDADES:\n${identityContinuity}\n")
-                    if (personalityMemory.directives.isNotEmpty()) append("PERSONALIDAD:\n${personalityContinuity}\n")
+                    append("TÍTULO: ${story.title.take(100)}\\n")
+                    if (story.premise.isNotBlank()) append("PREMISA: ${story.premise.take(700)}\\n")
+                    if (story.characterName.isNotBlank()) append("PROTAGONISTA: ${story.characterName}\\n")
+                    if (story.characterDescription.isNotBlank()) append("DESCRIPCIÓN: ${story.characterDescription.take(700)}\\n")
+                    if (story.characterBackground.isNotBlank()) append("TRASFONDO: ${story.characterBackground.take(700)}\\n")
+                    if (hasCanonicalContinuity) append("CONTINUIDAD CANÓNICA:\\n${continuity}\\n")
+                    if (narrativeMemory.characters.isNotEmpty()) append("IDENTIDADES:\\n${identityContinuity}\\n")
+                    if (personalityMemory.directives.isNotEmpty()) append("PERSONALIDAD:\\n${personalityContinuity}\\n")
                     if (narratorInstructions.isNotEmpty()) {
-                        append("INSTRUCCIONES DEL JUGADOR:\n${narratorInstructions.joinToString("\n")}\n")
+                        append("INSTRUCCIONES DEL JUGADOR:\\n${narratorInstructions.joinToString("\\n")}\\n")
                     }
                     if (isOpening) {
-                        append("Escribe una apertura inmersiva de 80-140 palabras. Presenta el entorno y algo que ocurre, sin decidir acciones del protagonista.\n\nINTRODUCCIÓN:")
-                    } else {
-                        if (recent.isNotBlank()) append("CONTEXTO RECIENTE (solo referencia):\n${recent}\n")
-                        if (latestPlayerAction.isNotBlank()) {
-                            append("ÚLTIMA INTERVENCIÓN DEL JUGADOR:\n${latestPlayerAction}\n")
-                        } else if (isContinuation) {
-                            append("Continúa desde el punto exacto donde quedó la escena, sin recapitular.\n")
-                        }
-                        append("\nRESPUESTA DEL NARRADOR:")
+                        append("Escribe una apertura inmersiva de 80-140 palabras. Presenta el entorno y algo que ocurre, sin decidir acciones del protagonista.")
                     }
                 }
+                val chatHistory = if (isOpening) emptyList() else promptHistoryMessages.map { message ->
+                    val content = if (message.role == "user") {
+                        removePersonalityOnlyParentheticalInstructions(message.text)
+                    } else {
+                        message.text
+                    }
+                    (if (message.role == "assistant") "assistant" else "user") to content
+                }
+                val chatMessages = chatHistory.toMutableList()
+                if (latestPlayerAction.isNotBlank()) {
+                    chatMessages += "user" to latestPlayerAction
+                } else if (isOpening) {
+                    chatMessages += "user" to "Comienza la historia siguiendo las instrucciones de apertura."
+                } else if (isContinuation) {
+                    chatMessages += "user" to "Continúa desde el punto exacto donde quedó la escena, sin recapitular."
+                } else if (chatMessages.isEmpty() || chatMessages.last().first != "user") {
+                    chatMessages += "user" to "Continúa la escena desde el último acontecimiento, sin resumir lo anterior."
+                }
+                // Human-readable form is retained only for aggregate diagnostics.
+                // The native layer receives actual system/user/assistant messages.
+                val narratorPrompt = buildString {
+                    append("SYSTEM: ").append(narratorSystemPrompt).append("\\n")
+                    chatMessages.forEach { (role, content) ->
+                        append(role.uppercase()).append(": ").append(content).append("\\n")
+                    }
+                }
+                val structuredNarratorPayload = encodeStructuredChatPrompt(narratorSystemPrompt, chatMessages)
                 val answer = withContext(Dispatchers.Default) {
-                    engine.generate(narratorPrompt, EngineRole.NARRATOR) { stage, snapshot ->
+                    engine.generate(structuredNarratorPayload, EngineRole.NARRATOR) { stage, snapshot ->
                         scope.launch(Dispatchers.Main) {
                             streamingStatus = stage
                             streamingText = snapshot
@@ -1059,6 +1079,25 @@ private fun ModelChoice(options: List<String>, selected: String, onSelected: (St
             options.forEach { option ->
                 DropdownMenuItem(text = { Text(option) }, onClick = { onSelected(option); expanded = false })
             }
+        }
+    }
+}
+
+
+/** Encodes structured chat messages for the native GGUF chat-template adapter. */
+private fun encodeStructuredChatPrompt(systemPrompt: String, messages: List<Pair<String, String>>): String {
+    val encoder = android.util.Base64
+    fun encode(value: String): String = encoder.encodeToString(
+        value.toByteArray(Charsets.UTF_8),
+        encoder.NO_WRAP
+    )
+    return buildString {
+        append("HYBRID_CHAT_V1\\n")
+        append(encode(systemPrompt)).append('\\n')
+        append(messages.size).append('\\n')
+        messages.forEach { (role, content) ->
+            append(if (role == "assistant") "assistant" else "user").append('\\n')
+            append(encode(content)).append('\\n')
         }
     }
 }
