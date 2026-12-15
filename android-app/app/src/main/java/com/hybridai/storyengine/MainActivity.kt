@@ -26,6 +26,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import com.hybridai.storyengine.data.ModelRepository
 import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.Story
@@ -121,6 +122,8 @@ class MainActivity : FragmentActivity() {
     var streamingText by remember { mutableStateOf("") }
     var streamingStatus by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var orchestratorActive by remember { mutableStateOf(false) }
+    var turnSequence by remember { mutableStateOf(0L) }
     var downloadingModel by remember { mutableStateOf("") }
     var downloadProgress by remember { mutableStateOf(0f) }
     var notice by remember { mutableStateOf("Preparando los modelos integrados. Las conversaciones se guardan cifradas en este dispositivo.") }
@@ -274,10 +277,15 @@ class MainActivity : FragmentActivity() {
         isOpening: Boolean = false,
         isContinuation: Boolean = false
     ) {
+        // A player turn always pre-empts background memory work. The native engine
+        // serializes model access, so cancellation releases its slot before Narrator starts.
+        if (orchestratorActive) engine.cancelGeneration()
         if (busy) {
-            notice = "Espera a que termine la generación actual."
+            notice = "El Narrador todavía está escribiendo."
             return
         }
+        turnSequence += 1L
+        val thisTurnId = turnSequence
         // A new turn makes the previous deletion snapshot obsolete; undo must never erase newer writing.
         undoMessages = null
         undoStoryMemory = null
@@ -310,8 +318,9 @@ class MainActivity : FragmentActivity() {
             val backgroundClueTrigger = !isOpening && !isContinuation &&
                 Regex("""(?iu)\b(recuerdo|recordé|recordaba|pasado|antes|infancia|niñez|familia|madre|padre|hermana|hermano|nací|crecí|vivía|trabajaba|origen|cuando era|de pequeño|de pequeña)\b""")
                     .containsMatchIn(promptText)
+            val pendingMemoryUpdate = vault.readMemoryUpdatePending(story.id)
             val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation &&
-                (continuityTrigger || backgroundClueTrigger)
+                (pendingMemoryUpdate || continuityTrigger || backgroundClueTrigger)
             val orchestratorSkipReason = when {
                 !orchestratorLoaded -> "modelo no cargado"
                 isOpening -> "apertura inicial"
@@ -541,6 +550,9 @@ class MainActivity : FragmentActivity() {
                 val narratorMetrics = engine.lastMetrics
                 val narratorModelInfo = engine.modelInfo(EngineRole.NARRATOR)
                 persist(updated + answerParts.map { ChatMessage(role = "assistant", text = it) }, story)
+                // Unlock the composer as soon as the Narrator's answer is durable.
+                // The Orchestrator is background maintenance, never part of turn latency.
+                busy = false
                 val responseNotice = if (answerParts.size > 1) {
                     "Escena dividida automáticamente en ${answerParts.size} mensajes."
                 } else {
@@ -550,6 +562,14 @@ class MainActivity : FragmentActivity() {
                 var memoryUpdateNotice = ""
                 var orchestratorDiagnostics = ""
                 if (shouldRunOrchestrator || narratorRevealsBackstory) {
+                    vault.writeMemoryUpdatePending(story.id, true)
+                    // Give the player a short head start. If another turn arrives,
+                    // its entry point cancels this work and leaves the memory pending.
+                    delay(1200)
+                    if (thisTurnId != turnSequence) {
+                        memoryUpdateNotice = " · memoria pendiente: prioridad a la nueva intervención"
+                    } else {
+                    orchestratorActive = true
                     val orchestratorModelBeforeRun = engine.modelInfo(EngineRole.ORCHESTRATOR)
                     orchestratorDiagnostics = " · Orquestador INICIADO [$orchestratorModelBeforeRun]"
                     notice = "Respuesta guardada. Actualizando continuidad…"
@@ -586,6 +606,11 @@ class MainActivity : FragmentActivity() {
                         val rawMemory = withContext(Dispatchers.Default) {
                             engine.generate(memoryPrompt, EngineRole.ORCHESTRATOR)
                         }
+                        orchestratorActive = false
+                        if (thisTurnId != turnSequence) {
+                            memoryUpdateNotice = " · memoria pendiente: se priorizó una nueva intervención"
+                            vault.writeMemoryUpdatePending(story.id, true)
+                        } else {
                         val orchestratorMetrics = engine.lastMetrics
                         val orchestratorModelInfo = engine.modelInfo(EngineRole.ORCHESTRATOR)
                         orchestratorDiagnostics = " · Orquestador COMPLETADO [$orchestratorModelInfo] · $orchestratorMetrics"
@@ -610,35 +635,48 @@ class MainActivity : FragmentActivity() {
                             segmentedMemory = SegmentedStoryMemory.mergeOrchestratorJson(rawMemory, memoryArchiveForTurn)
                                 .mergeLegacy(savedMemory, story)
                             vault.writeSegmentedStoryMemory(story.id, segmentedMemory)
+                            vault.writeMemoryUpdatePending(story.id, false)
                             memoryUpdateNotice = " · continuidad segmentada actualizada (${segmentedMemory.blocks.size} bloques)"
+                        }
                         } else {
                             memoryUpdateNotice = " · continuidad pendiente de revisar"
                         }
                     } catch (error: CancellationException) {
+                        vault.writeMemoryUpdatePending(story.id, true)
                         throw error
                     } catch (error: GenerationCancelledException) {
+                        orchestratorActive = false
+                        vault.writeMemoryUpdatePending(story.id, true)
                         orchestratorDiagnostics = " · Orquestador DETENIDO [$orchestratorModelBeforeRun] · ${engine.lastMetrics}"
-                        memoryUpdateNotice = " · actualización de continuidad detenida"
+                        memoryUpdateNotice = " · actualización de continuidad pendiente; se priorizó la conversación"
                     } catch (error: ThermalProtectionException) {
+                        orchestratorActive = false
+                        vault.writeMemoryUpdatePending(story.id, true)
                         orchestratorDiagnostics = " · Orquestador INTERRUMPIDO POR TEMPERATURA [$orchestratorModelBeforeRun] · ${engine.lastMetrics}"
                         memoryUpdateNotice = " · memoria pendiente por protección térmica"
                     } catch (error: Exception) {
+                        orchestratorActive = false
+                        vault.writeMemoryUpdatePending(story.id, true)
                         orchestratorDiagnostics = " · Orquestador ERROR [$orchestratorModelBeforeRun] · ${error.message ?: "error sin detalle"} · ${engine.lastMetrics}"
                         memoryUpdateNotice = " · memoria pendiente de actualizar"
                     } finally {
-                        streamingStatus = ""
+                        orchestratorActive = false
+                        if (thisTurnId == turnSequence) streamingStatus = ""
+                    }
                     }
                 } else {
                     orchestratorDiagnostics = " · Orquestador NO EJECUTADO: $orchestratorSkipReason"
                 }
-                diagnosticReport = responseNotice +
-                    " · Narrador [$narratorModelInfo]" +
-                    narratorMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() +
-                    orchestratorDiagnostics +
-                    memoryUpdateNotice +
-                    "\n\n" + promptAudit
-                vault.writeDiagnosticReport(story.id, diagnosticReport)
-                notice = diagnosticReport
+                if (thisTurnId == turnSequence) {
+                    diagnosticReport = responseNotice +
+                        " · Narrador [$narratorModelInfo]" +
+                        narratorMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() +
+                        orchestratorDiagnostics +
+                        memoryUpdateNotice +
+                        "\n\n" + promptAudit
+                    vault.writeDiagnosticReport(story.id, diagnosticReport)
+                    notice = diagnosticReport
+                }
             } catch (error: ThermalProtectionException) {
                 streamingText = ""
                 streamingStatus = ""
@@ -674,7 +712,7 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = ""
                 notice = error.message ?: "No se pudo generar la respuesta."
             } finally {
-                busy = false
+                if (thisTurnId == turnSequence) busy = false
             }
         }
     }
