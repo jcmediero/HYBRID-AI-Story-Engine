@@ -277,7 +277,11 @@ class MainActivity : FragmentActivity() {
             streamingStatus = "Iniciando motor nativo…"
             var narratorPhase = false
             try {
-                val recent = updated.takeLast(10).joinToString("\n") { message ->
+                val recentMessages = updated.takeLast(10)
+                val duplicateRecentMessages = recentMessages
+                    .groupBy { "${it.role}:${it.text.trim().replace(Regex("""\s+"""), " ")}" }
+                    .values.sumOf { (it.size - 1).coerceAtLeast(0) }
+                val recent = recentMessages.joinToString("\n") { message ->
                     val excerpt = if (message.role == "user") {
                         removePersonalityOnlyParentheticalInstructions(message.text)
                     } else {
@@ -299,31 +303,31 @@ class MainActivity : FragmentActivity() {
                     append(
                         "Narra en español natural el mundo y los secundarios. El jugador controla al protagonista: no escribas ni decidas sus palabras, pensamientos, emociones o acciones. " +
                         "Trata los paréntesis como órdenes meta prioritarias, nunca como diálogo. Respeta premisa, hechos, conocimientos, continuidad y personalidades. " +
-                        "Diferencia voces, evita repeticiones y comentarios ajenos a la ficción. Haz avanzar la escena sin imponer giros; deja decidir al jugador.\\n\\n"
+                        "Diferencia voces, evita repeticiones y comentarios ajenos a la ficción. Haz avanzar la escena sin imponer giros; deja decidir al jugador.\n\n"
                     )
-                    append("TÍTULO: ${story.title.take(100)}\\n")
-                    if (story.premise.isNotBlank()) append("PREMISA: ${story.premise.take(700)}\\n")
-                    if (story.characterName.isNotBlank()) append("PROTAGONISTA: ${story.characterName}\\n")
-                    if (story.characterDescription.isNotBlank()) append("DESCRIPCIÓN: ${story.characterDescription.take(700)}\\n")
-                    if (story.characterBackground.isNotBlank()) append("TRASFONDO: ${story.characterBackground.take(700)}\\n")
+                    append("TÍTULO: ${story.title.take(100)}\n")
+                    if (story.premise.isNotBlank()) append("PREMISA: ${story.premise.take(700)}\n")
+                    if (story.characterName.isNotBlank()) append("PROTAGONISTA: ${story.characterName}\n")
+                    if (story.characterDescription.isNotBlank()) append("DESCRIPCIÓN: ${story.characterDescription.take(700)}\n")
+                    if (story.characterBackground.isNotBlank()) append("TRASFONDO: ${story.characterBackground.take(700)}\n")
                     val hasCanonicalContinuity = memoryBeforeTurn.summary.isNotBlank() ||
                         memoryBeforeTurn.characters.isNotEmpty() || memoryBeforeTurn.relationships.isNotEmpty() ||
                         memoryBeforeTurn.facts.isNotEmpty() || memoryBeforeTurn.locations.isNotEmpty() ||
                         memoryBeforeTurn.openThreads.isNotEmpty()
-                    if (hasCanonicalContinuity) append("CONTINUIDAD:\\n${continuity}\\n")
-                    if (narrativeMemory.characters.isNotEmpty()) append("IDENTIDADES:\\n${identityContinuity}\\n")
-                    if (personalityMemory.directives.isNotEmpty()) append("PERSONALIDAD:\\n${personalityContinuity}\\n")
+                    if (hasCanonicalContinuity) append("CONTINUIDAD:\n${continuity}\n")
+                    if (narrativeMemory.characters.isNotEmpty()) append("IDENTIDADES:\n${identityContinuity}\n")
+                    if (personalityMemory.directives.isNotEmpty()) append("PERSONALIDAD:\n${personalityContinuity}\n")
                     if (narratorInstructions.isNotEmpty()) {
-                        append("INSTRUCCIONES DEL JUGADOR:\\n${narratorInstructions.joinToString("\\n")}\\n")
+                        append("INSTRUCCIONES DEL JUGADOR:\n${narratorInstructions.joinToString("\n")}\n")
                     }
                     if (isOpening) {
-                        append("Escribe una apertura inmersiva de 80-140 palabras. Presenta el entorno y algo que ocurre, sin decidir acciones del protagonista.\\n\\nINTRODUCCIÓN:")
+                        append("Escribe una apertura inmersiva de 80-140 palabras. Presenta el entorno y algo que ocurre, sin decidir acciones del protagonista.\n\nINTRODUCCIÓN:")
                     } else {
-                        append("ESCENA RECIENTE:\\n${recent}\\n")
+                        append("ESCENA RECIENTE:\n${recent}\n")
                         if (isContinuation) {
-                            append("Continúa desde la última acción o frase. No repitas ni resumas lo anterior.\\n")
+                            append("Continúa desde la última acción o frase. No repitas ni resumas lo anterior.\n")
                         }
-                        append("\\nRESPUESTA DEL NARRADOR:")
+                        append("\nRESPUESTA DEL NARRADOR:")
                     }
                 }
                 val answer = withContext(Dispatchers.Default) {
@@ -337,6 +341,13 @@ class MainActivity : FragmentActivity() {
                 streamingText = ""
                 streamingStatus = ""
                 check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
+                val repeatedPhrase = findRepeatedNarrativePhrase(answer)
+                val promptAudit = buildString {
+                    append("AUDITORÍA DEL TURNO\n")
+                    append("Prompt Narrador: ${narratorPrompt.length} caracteres; saltos reales=${narratorPrompt.count { it == '\n' }}; marcadores \\n literales=${countLiteralNewlineMarkers(narratorPrompt)}.\n")
+                    append("Historial: ${updated.size} mensajes totales; ${recentMessages.size} incluidos; duplicados exactos entre los últimos diez=${duplicateRecentMessages}.\n")
+                    append("Fragmento repetido en la respuesta (6+ palabras): ${repeatedPhrase}.")
+                }
                 val answerParts = splitNarrativeSegments(answer)
                 val narratorMetrics = engine.lastMetrics
                 val narratorModelInfo = engine.modelInfo(EngineRole.NARRATOR)
@@ -425,7 +436,8 @@ class MainActivity : FragmentActivity() {
                     " · Narrador [$narratorModelInfo]" +
                     narratorMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() +
                     orchestratorDiagnostics +
-                    memoryUpdateNotice
+                    memoryUpdateNotice +
+                    "\n\n" + promptAudit
             } catch (error: ThermalProtectionException) {
                 streamingText = ""
                 streamingStatus = ""
@@ -921,6 +933,28 @@ private fun ModelChoice(options: List<String>, selected: String, onSelected: (St
             }
         }
     }
+}
+
+private fun countLiteralNewlineMarkers(text: String): Int =
+    Regex("""\\n""").findAll(text).count()
+
+private fun findRepeatedNarrativePhrase(text: String): String {
+    val words = Regex("""[\p{L}\p{N}]+""")
+        .findAll(text.lowercase())
+        .map { it.value }
+        .toList()
+    for (size in 10 downTo 6) {
+        val seen = mutableMapOf<String, Int>()
+        for (start in 0..(words.size - size)) {
+            val phrase = words.subList(start, start + size).joinToString(" ")
+            val previous = seen[phrase]
+            if (previous != null && start - previous >= size) {
+                return "\u00ab$phrase\u00bb"
+            }
+            if (previous == null) seen[phrase] = start
+        }
+    }
+    return "ninguno detectado"
 }
 
 private fun formatBytes(bytes: Long): String = when {
