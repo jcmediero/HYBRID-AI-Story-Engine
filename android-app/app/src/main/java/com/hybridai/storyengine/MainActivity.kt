@@ -45,6 +45,13 @@ import com.hybridai.storyengine.engine.BackgroundWorkDeferredException
 import com.hybridai.storyengine.engine.GenerationCancelledException
 import com.hybridai.storyengine.engine.GenerationLimitException
 
+private data class HistoryMemorySnapshot(
+    val story: StoryMemory,
+    val segmented: SegmentedStoryMemory,
+    val narrative: NarrativeMemory,
+    val personality: CharacterPersonalityMemory
+)
+
 class MainActivity : FragmentActivity() {
     private var unlocked by mutableStateOf(false)
     private lateinit var vault: VaultStore
@@ -127,6 +134,7 @@ class MainActivity : FragmentActivity() {
     var streamingStatus by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var orchestratorActive by remember { mutableStateOf(false) }
+    var historyMutationInProgress by remember { mutableStateOf(false) }
     val turnGate = remember { TurnSequenceGate() }
     var downloadingModel by remember { mutableStateOf("") }
     var downloadProgress by remember { mutableStateOf(0f) }
@@ -228,61 +236,113 @@ class MainActivity : FragmentActivity() {
 
     fun deleteMessage(index: Int, includeFollowing: Boolean) {
         val story = activeStory ?: return
+        if (historyMutationInProgress || busy || orchestratorActive) {
+            notice = "Espera a que termine la generación antes de modificar el historial."
+            return
+        }
         if (index !in messages.indices) return
-        suppressAutoOpening = true
-        vault.writeOpeningSuppressed(story.id, true)
-        undoMessages = messages
-        undoStoryMemory = storyMemory
-        undoSegmentedMemory = segmentedMemory
-        undoNarrativeMemory = narrativeMemory
-        undoPersonalityMemory = personalityMemory
-        val updated = if (includeFollowing) messages.take(index)
-            else messages.filterIndexed { messageIndex, _ -> messageIndex != index }
-        persist(updated, story, invalidateMemoryUpdate = true)
-        // The derived memory is rebuilt below; history and cursor invalidation were committed atomically.
-
-        // A deletion invalidates the Orchestrator's accumulated summary. Reset it
-        // rather than allowing facts from erased turns to leak into future prompts.
-        storyMemory = StoryMemory(protagonistBackground = story.characterBackground.take(1200))
-        vault.writeStoryMemory(story.id, storyMemory)
-        segmentedMemory = SegmentedStoryMemory().mergeLegacy(storyMemory, story)
-        vault.writeSegmentedStoryMemory(story.id, segmentedMemory)
-
-        // Rebuild lightweight identity memory only from the surviving player turns.
-        var rebuilt = NarrativeMemory()
-        updated.forEachIndexed { messageIndex, message ->
-            if (message.role == "user") {
-                val context = updated.take(messageIndex).takeLast(8).joinToString("\n") { it.text }
-                rebuilt = rebuilt.learnFromPlayerText(message.text, context)
+        val previousMessages = messages
+        val previousStoryMemory = storyMemory
+        val previousSegmentedMemory = segmentedMemory
+        val previousNarrativeMemory = narrativeMemory
+        val previousPersonalityMemory = personalityMemory
+        val updated = if (includeFollowing) previousMessages.take(index)
+            else previousMessages.filterIndexed { messageIndex, _ -> messageIndex != index }
+        historyMutationInProgress = true
+        notice = "Reconstruyendo memoria y guardando el historial de forma segura…"
+        scope.launch {
+            try {
+                val rebuilt = withContext(Dispatchers.Default) {
+                    // Rebuild every derived memory solely from surviving player turns.
+                    val resetStory = StoryMemory(protagonistBackground = story.characterBackground.take(1200))
+                    val resetSegmented = SegmentedStoryMemory().mergeLegacy(resetStory, story)
+                    var resetNarrative = NarrativeMemory()
+                    updated.forEachIndexed { messageIndex, message ->
+                        if (message.role == "user") {
+                            val context = updated.take(messageIndex).takeLast(8).joinToString("\n") { it.text }
+                            resetNarrative = resetNarrative.learnFromPlayerText(message.text, context)
+                        }
+                    }
+                    var resetPersonality = CharacterPersonalityMemory()
+                    updated.filter { it.role == "user" }.forEach { playerMessage ->
+                        resetPersonality = resetPersonality.applyParentheticalText(playerMessage.text, resetNarrative)
+                    }
+                    HistoryMemorySnapshot(resetStory, resetSegmented, resetNarrative, resetPersonality)
+                }
+                val saved = withContext(Dispatchers.IO) {
+                    vault.commitHistoryMutation(
+                        storyId = story.id,
+                        messages = updated,
+                        storyMemory = rebuilt.story,
+                        segmentedMemory = rebuilt.segmented,
+                        narrativeMemory = rebuilt.narrative,
+                        personalityMemory = rebuilt.personality
+                    )
+                } ?: throw IllegalStateException("No se pudo confirmar la transacción del historial.")
+                suppressAutoOpening = true
+                storyMemory = rebuilt.story
+                segmentedMemory = rebuilt.segmented
+                narrativeMemory = rebuilt.narrative
+                personalityMemory = rebuilt.personality
+                messages = saved
+                messageCounts[story.id] = saved.size
+                undoMessages = previousMessages
+                undoStoryMemory = previousStoryMemory
+                undoSegmentedMemory = previousSegmentedMemory
+                undoNarrativeMemory = previousNarrativeMemory
+                undoPersonalityMemory = previousPersonalityMemory
+                notice = if (includeFollowing) "Mensaje y mensajes posteriores eliminados. La memoria narrativa se ha reconstruido."
+                    else "Mensaje eliminado. La memoria narrativa se ha reconstruido."
+            } catch (error: Exception) {
+                notice = error.message ?: "No se pudo modificar el historial. No se han aplicado los cambios en pantalla."
+            } finally {
+                historyMutationInProgress = false
             }
         }
-        narrativeMemory = rebuilt
-        vault.writeNarrativeMemory(story.id, rebuilt)
-        var rebuiltPersonality = CharacterPersonalityMemory()
-        updated.filter { it.role == "user" }.forEach { playerMessage ->
-            rebuiltPersonality = rebuiltPersonality.applyParentheticalText(playerMessage.text, rebuilt)
-        }
-        personalityMemory = rebuiltPersonality
-        vault.writePersonalityMemory(story.id, rebuiltPersonality)
-        notice = if (includeFollowing) "Mensaje y mensajes posteriores eliminados. La memoria narrativa se ha reconstruido."
-            else "Mensaje eliminado. La memoria narrativa se ha reconstruido."
     }
 
     fun undoDelete() {
         val story = activeStory ?: return
+        if (historyMutationInProgress || busy || orchestratorActive) return
         val previousMessages = undoMessages ?: return
-        persist(previousMessages, story, invalidateMemoryUpdate = true)
-        // Restoring history and invalidating its recovery cursor were committed atomically.
-        undoStoryMemory?.let { storyMemory = it; vault.writeStoryMemory(story.id, it) }
-        undoSegmentedMemory?.let { segmentedMemory = it; vault.writeSegmentedStoryMemory(story.id, it) }
-        undoNarrativeMemory?.let { narrativeMemory = it; vault.writeNarrativeMemory(story.id, it) }
-        undoPersonalityMemory?.let { personalityMemory = it; vault.writePersonalityMemory(story.id, it) }
-        undoMessages = null
-        undoStoryMemory = null
-        undoSegmentedMemory = null
-        undoNarrativeMemory = null
-        undoPersonalityMemory = null
-        notice = "Último borrado deshecho."
+        val restored = HistoryMemorySnapshot(
+            undoStoryMemory ?: storyMemory,
+            undoSegmentedMemory ?: segmentedMemory,
+            undoNarrativeMemory ?: narrativeMemory,
+            undoPersonalityMemory ?: personalityMemory
+        )
+        historyMutationInProgress = true
+        notice = "Restaurando historial y memorias…"
+        scope.launch {
+            try {
+                val saved = withContext(Dispatchers.IO) {
+                    vault.commitHistoryMutation(
+                        storyId = story.id,
+                        messages = previousMessages,
+                        storyMemory = restored.story,
+                        segmentedMemory = restored.segmented,
+                        narrativeMemory = restored.narrative,
+                        personalityMemory = restored.personality
+                    )
+                } ?: throw IllegalStateException("No se pudo confirmar la restauración del historial.")
+                storyMemory = restored.story
+                segmentedMemory = restored.segmented
+                narrativeMemory = restored.narrative
+                personalityMemory = restored.personality
+                messages = saved
+                messageCounts[story.id] = saved.size
+                undoMessages = null
+                undoStoryMemory = null
+                undoSegmentedMemory = null
+                undoNarrativeMemory = null
+                undoPersonalityMemory = null
+                notice = "Último borrado deshecho."
+            } catch (error: Exception) {
+                notice = error.message ?: "No se pudo deshacer el borrado. El estado anterior se conserva."
+            } finally {
+                historyMutationInProgress = false
+            }
+        }
     }
 
     fun generateReply(
@@ -296,6 +356,10 @@ class MainActivity : FragmentActivity() {
         // Never send a native cancellation while the Narrator is active.
         // Invalidate the previous turn before cancelling background inference,
         // so the Orchestrator cannot commit stale memory during the handoff.
+        if (historyMutationInProgress) {
+            notice = "Espera a que termine la actualización del historial."
+            return
+        }
         if (busy) {
             notice = "El Narrador todavía está escribiendo."
             return
@@ -879,7 +943,7 @@ class MainActivity : FragmentActivity() {
                 vault.writePersonalityMemory(currentStory.id, updated)
                 notice = "Evolución contextual revertida."
             },
-            onBack = { activeStory = null },
+            onBack = { if (!historyMutationInProgress) activeStory = null },
             onStop = { engine.cancelGeneration() },
             onSend = { text ->
                 generateReply(currentStory, messages, text, true)
@@ -897,6 +961,7 @@ class MainActivity : FragmentActivity() {
             onUndo = { undoDelete() },
             onDeleteMessage = { index, includeFollowing -> deleteMessage(index, includeFollowing) },
             onRegenerate = {
+                if (historyMutationInProgress) return@StoryChatScreen
                 val lastUserIndex = messages.indexOfLast { it.role == "user" }
                 if (lastUserIndex >= 0) {
                     val base = messages.take(lastUserIndex + 1)
