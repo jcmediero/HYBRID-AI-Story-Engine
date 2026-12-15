@@ -57,3 +57,11 @@ internal fun buildNarratorTurnMessage(
         append("Continúa desde el último acontecimiento, sin resumir lo anterior.")
     }
 }.trim()
+
+/** True when an existing player message is being replayed for regeneration. */
+internal fun isExistingPlayerTurnReplay(
+    addUserMessage: Boolean,
+    isOpening: Boolean,
+    isContinuation: Boolean,
+    promptText: String
+): Boolean = !addUserMessage && !isOpening && !isContinuation && promptText.isNotBlank()
