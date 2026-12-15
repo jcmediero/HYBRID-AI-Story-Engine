@@ -76,6 +76,7 @@ class VaultStore(context: Context) {
         preferences.edit()
             .remove("messages_$storyId")
             .remove("story_memory_$storyId")
+            .remove("segmented_memory_$storyId")
             .remove("narrative_memory_$storyId")
             .remove("personality_memory_$storyId")
             .remove("diagnostic_report_$storyId")
@@ -140,6 +141,20 @@ class VaultStore(context: Context) {
 
     fun writeStoryMemory(storyId: String, memory: StoryMemory) {
         preferences.edit().putString("story_memory_$storyId", encrypt(memory.toJson())).apply()
+    }
+
+    fun readSegmentedStoryMemory(storyId: String): SegmentedStoryMemory {
+        val encoded = preferences.getString("segmented_memory_$storyId", null)
+            ?: return SegmentedStoryMemory()
+        return runCatching {
+            SegmentedStoryMemory.fromJson(decrypt(encoded)) ?: SegmentedStoryMemory()
+        }.getOrElse { SegmentedStoryMemory() }
+    }
+
+    fun writeSegmentedStoryMemory(storyId: String, memory: SegmentedStoryMemory) {
+        preferences.edit()
+            .putString("segmented_memory_$storyId", encrypt(memory.toJson()))
+            .apply()
     }
 
     fun readNarrativeMemory(storyId: String): NarrativeMemory {
