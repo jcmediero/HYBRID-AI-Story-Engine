@@ -1,0 +1,79 @@
+package com.hybridai.storyengine
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NarratorTurnContextTest {
+    @Test
+    fun keepsAllChangingContextAndPlayerActionInOneFinalMessage() {
+        val result = buildNarratorTurnMessage(
+            continuity = "Ecequiel conserva la llave.",
+            selectedMemoryBlocks = "Lysandra desconoce el origen de la llave.",
+            identities = "Liana es la hermana de Ecequiel.",
+            personality = "Lysandra mantiene su carácter reservado.",
+            playerInstructions = listOf("(Mantén el misterio)", "   "),
+            turnDirective = "",
+            playerAction = "Pregunto a Lysandra por la llave."
+        )
+
+        assertTrue(result.contains("CONTINUIDAD CANÓNICA:"))
+        assertTrue(result.contains("MEMORIA SEGMENTADA RECUPERADA:"))
+        assertTrue(result.contains("IDENTIDADES:"))
+        assertTrue(result.contains("PERSONALIDAD:"))
+        assertTrue(result.contains("(Mantén el misterio)"))
+        assertTrue(result.contains("Pregunto a Lysandra por la llave."))
+        assertTrue(result.indexOf("CONTEXTO DE REFERENCIA") < result.indexOf("ACCIÓN DEL JUGADOR"))
+        assertEquals(1, Regex("Pregunto a Lysandra por la llave\\.").findAll(result).count())
+        assertFalse(result.contains("CONTEXTO DE REFERENCIA", result.indexOf("ACCIÓN DEL JUGADOR")))
+    }
+
+    @Test
+    fun omitsEmptySectionsAndPreservesOpeningDirective() {
+        val result = buildNarratorTurnMessage(
+            continuity = "",
+            selectedMemoryBlocks = "",
+            identities = "",
+            personality = "",
+            playerInstructions = emptyList(),
+            turnDirective = "APERTURA: presenta el entorno sin decidir acciones del protagonista.",
+            playerAction = ""
+        )
+
+        assertFalse(result.contains("CONTEXTO DE REFERENCIA"))
+        assertFalse(result.contains("IDENTIDADES:"))
+        assertTrue(result.startsWith("APERTURA:"))
+        assertTrue(result.contains("sin decidir acciones del protagonista"))
+    }
+
+    @Test
+    fun preservesContinuationDirectiveAlongsidePlayerAction() {
+        val result = buildNarratorTurnMessage(
+            continuity = "",
+            selectedMemoryBlocks = "",
+            identities = "",
+            personality = "",
+            playerInstructions = emptyList(),
+            turnDirective = "CONTINUACIÓN: retoma el punto exacto.",
+            playerAction = ""
+        )
+
+        assertEquals("CONTINUACIÓN: retoma el punto exacto.", result)
+    }
+
+    @Test
+    fun addsSafeFallbackWhenNoContextOrDirectiveExists() {
+        val result = buildNarratorTurnMessage(
+            continuity = "",
+            selectedMemoryBlocks = "",
+            identities = "",
+            personality = "",
+            playerInstructions = emptyList(),
+            turnDirective = "",
+            playerAction = ""
+        )
+
+        assertEquals("Continúa desde el último acontecimiento, sin resumir lo anterior.", result)
+    }
+}
