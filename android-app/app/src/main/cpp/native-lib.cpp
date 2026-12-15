@@ -158,15 +158,19 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
     try {
         const std::string path = from_java(env, model_path);
         if (path.empty()) throw std::runtime_error("Ruta de modelo vacía.");
-        if (!g_backend_initialized) { llama_backend_init(); g_backend_initialized = true; }
         auto session = std::make_unique<ModelSession>();
         auto model_params = llama_model_default_params();
         model_params.n_gpu_layers = std::max(0, static_cast<int>(gpu_layers));
-        // Alpha 36: capture all relevant loader diagnostics, including KleidiAI
-        // kernel selection, unsupported tensor fallbacks and per-buffer model sizes.
+        // Alpha 37: capture backend initialization as well as model loading.
+        // KleidiAI detects CPU features and selects kernels during backend init,
+        // which previously happened before our log callback was installed.
         std::string kleidiai_load_log;
         {
             BackendLogCaptureScope log_capture(kleidiai_load_log);
+            if (!g_backend_initialized) {
+                llama_backend_init();
+                g_backend_initialized = true;
+            }
             session->model = llama_model_load_from_file(path.c_str(), model_params);
         }
         g_kleidiai_runtime_info = kleidiai_load_log.empty()
