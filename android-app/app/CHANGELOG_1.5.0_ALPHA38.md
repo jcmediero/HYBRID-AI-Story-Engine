@@ -10,6 +10,8 @@
 - Makes Orchestrator updates incremental, limits the number of new blocks per turn, and reduces prompt history/context to leave room for valid JSON output.
 - Limits Orchestrator generation to 320 tokens and at most two generation/batch threads to reduce CPU contention and peak thermal load.
 - Strips complete, empty or unfinished `<think>` blocks from Narrator output before it is shown or saved.
+- Filters internal reasoning tags from the live stream as well as the final saved response.
+- Compacts permanent Narrator rules, recent history and default retrieved-memory budget to reduce prefill work while preserving a relevant long block intact.
 - Keeps Narrator Core Rules, segmented memory and encrypted local storage.
 
 ## Validation required on device
