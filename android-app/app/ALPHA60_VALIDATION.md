@@ -6,6 +6,7 @@
 - Un fallo antiguo no puede reactivar una actualización más reciente ya completada.
 - Un fallo de la generación vigente conserva el estado pendiente.
 - La generación vigente puede completar y limpiar su estado.
+- El contador no puede desbordarse ni reutilizar identidades antiguas.
 - La migración desde el booleano pendiente antiguo conserva el trabajo pendiente.
 
 ## Revisión de persistencia
