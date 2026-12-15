@@ -68,6 +68,9 @@ data class SegmentedStoryMemory(
         if (blocks.isEmpty()) return ""
         val queryTokens = tokenize(sceneText)
         val query = sceneText.lowercase()
+        val mentionedOwners = blocks.map { it.owner }.filter { owner ->
+            owner.isNotBlank() && query.contains(owner.lowercase())
+        }.toSet()
         val ranked = blocks.map { block ->
             val searchable = (block.title + " " + block.owner + " " + block.tags.joinToString(" ") + " " + block.content.take(1800)).lowercase()
             val blockTokens = tokenize(searchable)
@@ -84,7 +87,13 @@ data class SegmentedStoryMemory(
                 else -> 0
             }
             val recency = if (block.updatedAt > 0L) 1 else 0
-            val score = overlap * 2 + categoryBoost + block.importance.coerceIn(1, 5) + recency
+            val ownerPenalty = if (
+                mentionedOwners.isNotEmpty() &&
+                block.category in setOf("character", "relationship") &&
+                block.owner.isNotBlank() &&
+                block.owner !in mentionedOwners
+            ) 24 else 0
+            val score = overlap * 2 + categoryBoost + block.importance.coerceIn(1, 5) + recency - ownerPenalty
             block to score
         }.sortedWith(compareByDescending<Pair<StoryMemoryBlock, Int>> { it.second }
             .thenByDescending { it.first.importance }
@@ -161,7 +170,7 @@ data class SegmentedStoryMemory(
     }
 
     companion object {
-        const val DEFAULT_CONTEXT_CHARS = 5200
+        const val DEFAULT_CONTEXT_CHARS = 3200
         private const val MAX_BLOCKS = 500
 
         private fun tokenize(value: String): Set<String> =
