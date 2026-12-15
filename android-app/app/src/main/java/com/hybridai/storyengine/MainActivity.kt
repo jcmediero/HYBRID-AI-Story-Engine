@@ -567,12 +567,8 @@ class MainActivity : FragmentActivity() {
                                 protagonistBackground = updatedMemory.protagonistBackground.ifBlank {
                                     memoryBeforeTurn.protagonistBackground.ifBlank { story.characterBackground }
                                 },
-                                protagonistBackgroundUnknowns = updatedMemory.protagonistBackgroundUnknowns.ifEmpty {
-                                    memoryBeforeTurn.protagonistBackgroundUnknowns
-                                },
-                                protagonistBackgroundHypotheses = updatedMemory.protagonistBackgroundHypotheses.ifEmpty {
-                                    memoryBeforeTurn.protagonistBackgroundHypotheses
-                                },
+                                protagonistBackgroundUnknowns = updatedMemory.protagonistBackgroundUnknowns,
+                                protagonistBackgroundHypotheses = updatedMemory.protagonistBackgroundHypotheses,
                                 updatedAt = System.currentTimeMillis()
                             )
                             vault.writeStoryMemory(story.id, savedMemory)
