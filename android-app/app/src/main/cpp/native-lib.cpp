@@ -121,8 +121,8 @@ std::string make_metrics(size_t prompt_tokens, size_t reused_tokens, int generat
 
 bool decode_base64(const std::string & encoded, std::string & decoded) {
     decoded.clear();
-    int accumulator = 0;
-    int bits = -8;
+    uint32_t accumulator = 0;
+    int bits = 0;
     for (unsigned char ch : encoded) {
         if (ch == '=') break;
         int value = -1;
@@ -131,15 +131,16 @@ bool decode_base64(const std::string & encoded, std::string & decoded) {
         else if (ch >= '0' && ch <= '9') value = ch - '0' + 52;
         else if (ch == '+') value = 62;
         else if (ch == '/') value = 63;
-        else continue;
-        accumulator = (accumulator << 6) | value;
+        else return false;
+        accumulator = (accumulator << 6) | static_cast<uint32_t>(value);
         bits += 6;
-        if (bits >= 0) {
-            decoded.push_back(static_cast<char>((accumulator >> bits) & 0xFF));
+        if (bits >= 8) {
             bits -= 8;
+            decoded.push_back(static_cast<char>((accumulator >> bits) & 0xFFu));
+            accumulator = bits == 0 ? 0u : accumulator & ((1u << bits) - 1u);
         }
     }
-    return true;
+    return bits < 6;
 }
 
 bool parse_structured_chat(const std::string & input, std::string & system_prompt,
