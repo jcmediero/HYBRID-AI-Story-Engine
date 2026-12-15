@@ -194,6 +194,8 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         ModelSession & s = *found->second;
         active_session = &s;
         g_last_metrics.clear();
+        // Reset llama.cpp counters so the next snapshot describes this request only.
+        llama_perf_context_reset(s.context);
 
         jclass callback_class = callback ? env->GetObjectClass(callback) : nullptr;
         jmethodID progress_method = callback_class
@@ -427,6 +429,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         const auto prefill_finished = std::chrono::steady_clock::now();
         const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
             prefill_finished - prefill_started).count();
+        const auto prefill_perf = llama_perf_context(s.context);
         const long long chunk_avg_ms = chunk_count_total > 0
             ? chunk_total_ms / static_cast<long long>(chunk_count_total) : 0;
         const std::string prefill_profile =
@@ -436,7 +439,12 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             " · bloques " + std::to_string(chunk_count_total) +
             " · bloque min/media/max " + std::to_string(chunk_min_ms) + "/" +
             std::to_string(chunk_avg_ms) + "/" + std::to_string(chunk_max_ms) + " ms" +
-            " · diagnóstico KV: " + cache_diagnostic;
+            " · diagnóstico KV: " + cache_diagnostic +
+            " · ggml prefill interno " + std::to_string(prefill_perf.t_p_eval_ms) + " ms/" +
+            std::to_string(prefill_perf.n_p_eval) + " tokens · reutilización de grafo " +
+            std::to_string(prefill_perf.n_reused) + " · realloc grafo igual/distinto " +
+            std::to_string(prefill_perf.n_reallocs_same) + "/" +
+            std::to_string(prefill_perf.n_reallocs_diff);
         s.cached_prompt_tokens = tokens;
         s.cache_valid = true;
         report("Prompt procesado en " + std::to_string(prefill_ms) + " ms (" +
