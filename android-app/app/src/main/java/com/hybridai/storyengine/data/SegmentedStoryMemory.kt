@@ -139,13 +139,27 @@ data class SegmentedStoryMemory(
         return buildString {
             appendLine("BLOQUES DE MEMORIA RECUPERADOS (solo los pertinentes a esta escena):")
             selected.forEach { block ->
-                appendLine("[${block.category.uppercase()} · ${block.title} · certeza=${block.confidence}]")
+                val certaintyLabel = when (block.confidence.trim().lowercase()) {
+                    "confirmed", "confirmado", "confirmed_fact", "fact" -> "HECHO CONFIRMADO"
+                    "unknown", "unknown_fact", "incognito", "incógnita" -> "DATO DESCONOCIDO"
+                    "hypothesis", "hypótesis", "hipotesis", "unconfirmed", "no_confirmado" -> "HIPÓTESIS NO CONFIRMADA"
+                    "rumor", "rumour" -> "RUMOR"
+                    else -> "CERTEZA: ${block.confidence}"
+                }
+                appendLine("[${block.category.uppercase()} · ${block.title} · $certaintyLabel]")
                 if (block.owner.isNotBlank()) appendLine("Responsable: ${block.owner}")
                 appendLine(block.content)
                 if (block.tags.isNotEmpty()) appendLine("Etiquetas: ${block.tags.joinToString(", ")}")
                 appendLine()
             }
-            append("Usa estos bloques como canon. Respeta qué sabe cada personaje y no reveles información privada a quien no la conoce.")
+            append(
+                "REGLAS DE CERTEZA Y CONOCIMIENTO: trata como hechos únicamente los bloques marcados HECHO CONFIRMADO. " +
+                    "Los DATOS DESCONOCIDOS siguen sin respuesta. Las HIPÓTESIS NO CONFIRMADAS y los RUMORES nunca " +
+                    "se convierten en hechos por aparecer en la memoria: conserva la duda hasta que la historia aporte " +
+                    "pruebas explícitas. No deduzcas parentescos, identidades ni relaciones como confirmados por una " +
+                    "pregunta, parecido físico, sospecha o afirmación no verificada. Cada personaje solo conoce lo que " +
+                    "ha presenciado o aprendido. No reveles información privada a quien no la conoce."
+            )
         }.trim()
     }
 
