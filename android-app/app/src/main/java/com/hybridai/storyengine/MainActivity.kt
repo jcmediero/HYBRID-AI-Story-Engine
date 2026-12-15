@@ -246,14 +246,14 @@ class MainActivity : FragmentActivity() {
         val previousSegmentedMemory = segmentedMemory
         val previousNarrativeMemory = narrativeMemory
         val previousPersonalityMemory = personalityMemory
-        val updated = if (includeFollowing) previousMessages.take(index)
-            else previousMessages.filterIndexed { messageIndex, _ -> messageIndex != index }
         historyMutationInProgress = true
         notice = "Reconstruyendo memoria y guardando el historial de forma segura…"
         scope.launch {
             try {
-                val rebuilt = withContext(Dispatchers.Default) {
-                    // Rebuild every derived memory solely from surviving player turns.
+                val (updated, rebuilt) = withContext(Dispatchers.Default) {
+                    // Keep list filtering and all memory reconstruction off the UI thread.
+                    val updated = if (includeFollowing) previousMessages.take(index)
+                        else previousMessages.filterIndexed { messageIndex, _ -> messageIndex != index }
                     val resetStory = StoryMemory(protagonistBackground = story.characterBackground.take(1200))
                     val resetSegmented = SegmentedStoryMemory().mergeLegacy(resetStory, story)
                     var resetNarrative = NarrativeMemory()
@@ -267,7 +267,7 @@ class MainActivity : FragmentActivity() {
                     updated.filter { it.role == "user" }.forEach { playerMessage ->
                         resetPersonality = resetPersonality.applyParentheticalText(playerMessage.text, resetNarrative)
                     }
-                    HistoryMemorySnapshot(resetStory, resetSegmented, resetNarrative, resetPersonality)
+                    updated to HistoryMemorySnapshot(resetStory, resetSegmented, resetNarrative, resetPersonality)
                 }
                 val saved = withContext(Dispatchers.IO) {
                     vault.commitHistoryMutation(
