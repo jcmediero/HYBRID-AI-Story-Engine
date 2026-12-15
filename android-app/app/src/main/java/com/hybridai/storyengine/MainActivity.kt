@@ -584,25 +584,22 @@ class MainActivity : FragmentActivity() {
                                 message.text
                             }
                             "${message.role.uppercase()}: ${excerpt}"
-                        }.takeLast(2400)
+                        }.takeLast(1100)
+                        val orchestratorBlocks = memoryArchiveForTurn.selectForScene(
+                            sceneLookupText,
+                            memoryBeforeTurn.characters.map { it.substringBefore(":").trim() },
+                            maxChars = 900
+                        )
                         val memoryPrompt =
-                            "Eres el cerebro y archivista de continuidad de una novela interactiva. Gestionas el mundo y la memoria individual de cada personaje, como si cada uno tuviera recuerdos y conocimientos propios. " +
-                            "Actualiza la memoria canónica usando SOLO información explícita de la premisa, memoria previa e historial. " +
-                            "No escribas escenas ni diálogos. No inventes detalles ni conviertas hipótesis en hechos. " +
-                            "Las instrucciones explícitas del jugador entre paréntesis tienen prioridad absoluta: " +
-                            "consérvalas como hechos canónicos y nunca las contradigas ni las rebajes a hipótesis. " +
-                            "Distingue hechos confirmados, información desconocida y tramas pendientes. Separa los recuerdos y conocimientos por personaje: nadie conoce automáticamente lo que otro sabe. Organiza el canon en bloques semánticos autónomos por personaje, mundo, acontecimiento, cronología, relación, protagonista, lugar o trama. En memory_blocks, category debe contener una sola categoría de la lista. Los bloques pueden superar 1.000 palabras cuando el tema lo requiera; no los reduzcas a microresúmenes si se pierde información útil. " +
-                            "Registra cambios importantes de personajes, relaciones, conocimientos, lugares y acontecimientos. " +
-                            "Responde ÚNICAMENTE con un objeto JSON válido, sin Markdown ni texto adicional, con esta estructura exacta: " +
-                            """{"summary":"resumen acumulativo breve","characters":["personaje: rasgos y estado actual"],"relationships":["relación confirmada"],"facts":["hecho canónico"],"locations":["lugar conocido"],"open_threads":["trama o pregunta pendiente"],"protagonist_background":"trasfondo confirmado y acumulativo del protagonista","protagonist_background_unknowns":["aspecto del pasado aún desconocido"],"protagonist_background_hypotheses":["hipótesis no confirmada"],"memory_blocks":[{"category":"character|world|event|chronology|relationship|protagonist|location|plot","owner":"nombre del personaje o vacío","title":"tema concreto","content":"bloque de memoria autónomo, puede superar 1.000 palabras","tags":["etiqueta"],"confidence":"confirmed|hypothesis|unknown","importance":1}]}""" +
-                            "\nMantén los datos anteriores que sigan vigentes, corrige solo contradicciones explícitas y elimina duplicados. " +
-                            "Cada elemento debe ser breve y concreto. Limita cada lista a 20 elementos. " +
-                            "El trasfondo del protagonista debe crecer gradualmente a partir de datos revelados en la escena o aportados por el jugador. Si el Narrador acaba de revelar un recuerdo o dato del pasado, archívalo como confirmado. No inventes una biografía completa por rellenar espacio. " +
-                            "Separa hechos confirmados, incógnitas e hipótesis; nunca conviertas una hipótesis en recuerdo real. Si no hay datos nuevos, conserva el trasfondo previo sin cambios.\n" +
-                            "PREMISA: ${story.premise.take(700)}\nTRASFONDO INICIAL DEL JUGADOR: ${story.characterBackground.take(700)}\nMEMORIA PREVIA:\n${memoryBeforeTurn.toPromptText()}\nBLOQUES PREVIOS RELEVANTES:\n${selectedMemoryBlocks}\n" +
-                            "INSTRUCCIONES PRIORITARIAS DEL JUGADOR ENTRE PARÉNTESIS:\n" +
-                            (playerInstructions.joinToString("\n").ifBlank { "Ninguna en este turno." }) +
-                            "\nHISTORIAL RECIENTE:\n${memoryHistory}"
+                            "Eres el gestor de continuidad de una novela interactiva. No escribas escenas. Extrae solo cambios explícitos de este turno. " +
+                            "No inventes ni conviertas hipótesis en hechos. Separa lo que ocurrió, lo que cada personaje sabe, lo que cree y lo desconocido. " +
+                            "Las instrucciones meta del jugador entre paréntesis son canon prioritario. Mantén recuerdos separados por personaje. " +
+                            "Devuelve SOLO JSON válido. Actualización incremental: no repitas bloques previos; devuelve como máximo 2 bloques nuevos o modificados. Los bloques extensos pueden completarse en turnos posteriores. " +
+                            """{"summary":"cambio acumulativo breve","characters":[],"relationships":[],"facts":[],"locations":[],"open_threads":[],"protagonist_background":"","protagonist_background_unknowns":[],"protagonist_background_hypotheses":[],"memory_blocks":[{"category":"character|world|event|chronology|relationship|protagonist|location|plot","owner":"","title":"","content":"solo información nueva o corregida","tags":[],"confidence":"confirmed|hypothesis|unknown","importance":1}]}""" +
+                            "\nLas listas contienen solo novedades, máximo 6 elementos cada una. Si no hay cambios, devuelve listas vacías y conserva el resto. No resumas todo el historial. " +
+                            "PREMISA: ${story.premise.take(350)}\nTRASFONDO INICIAL: ${story.characterBackground.take(350)}\nESTADO PREVIO: ${memoryBeforeTurn.toPromptText().take(850)}\nBLOQUES RELEVANTES: ${orchestratorBlocks}\n" +
+                            "INSTRUCCIONES DEL JUGADOR: ${playerInstructions.joinToString("\n").take(450).ifBlank { "Ninguna." }}\n" +
+                            "EVENTO RECIENTE: ${memoryHistory}"
                         val rawMemory = withContext(Dispatchers.Default) {
                             engine.generate(memoryPrompt, EngineRole.ORCHESTRATOR)
                         }
