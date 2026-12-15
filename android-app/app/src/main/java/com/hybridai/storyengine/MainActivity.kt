@@ -279,7 +279,7 @@ class MainActivity : FragmentActivity() {
             try {
                 val recentMessages = updated.takeLast(10)
                 val duplicateRecentMessages = recentMessages
-                    .groupBy { "${it.role}:${it.text.trim().replace(Regex("""\\s+"""), " ")}" }
+                    .groupBy { "${it.role}:${it.text.trim().replace(Regex("""\s+"""), " ")}" }
                     .values.sumOf { (it.size - 1).coerceAtLeast(0) }
                 val recent = recentMessages.joinToString("\n") { message ->
                     val excerpt = if (message.role == "user") {
@@ -343,9 +343,9 @@ class MainActivity : FragmentActivity() {
                 check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
                 val repeatedPhrase = findRepeatedNarrativePhrase(answer)
                 val promptAudit = buildString {
-                    append("AUDITORÍA DEL TURNO\\n")
-                    append("Prompt Narrador: ${narratorPrompt.length} caracteres; saltos reales=${narratorPrompt.count { it == '\\n' }}; marcadores \\\\n literales=${countLiteralNewlineMarkers(narratorPrompt)}.\\n")
-                    append("Historial: ${updated.size} mensajes totales; ${recentMessages.size} incluidos; duplicados exactos entre los últimos diez=${duplicateRecentMessages}.\\n")
+                    append("AUDITORÍA DEL TURNO\n")
+                    append("Prompt Narrador: ${narratorPrompt.length} caracteres; saltos reales=${narratorPrompt.count { it == '\n' }}; marcadores \\\n literales=${countLiteralNewlineMarkers(narratorPrompt)}.\n")
+                    append("Historial: ${updated.size} mensajes totales; ${recentMessages.size} incluidos; duplicados exactos entre los últimos diez=${duplicateRecentMessages}.\n")
                     append("Fragmento repetido en la respuesta (6+ palabras): ${repeatedPhrase}.")
                 }
                 val answerParts = splitNarrativeSegments(answer)
@@ -936,7 +936,7 @@ private fun ModelChoice(options: List<String>, selected: String, onSelected: (St
 }
 
 private fun countLiteralNewlineMarkers(text: String): Int =
-    Regex("""\\\\n""").findAll(text).count()
+    Regex("""\\n""").findAll(text).count()
 
 private fun findRepeatedNarrativePhrase(text: String): String {
     val words = Regex("""[\\p{L}\\p{N}]+""")
