@@ -122,6 +122,29 @@ class SegmentedStoryMemoryTest {
         val result = SegmentedStoryMemory(listOf(ana, leila))
             .selectForScene("LEILA entra en la sala.", knownCharacterNames = listOf("Leila", "Ana"), maxChars = 1000)
 
-        assertTrue(result.indexOf("Ficha de Leila") < result.indexOf("Ficha de Ana"))
+        assertTrue(result.contains("Ficha de Leila"))
+        assertTrue(!result.contains("Ficha de Ana"))
+    }
+
+    @Test
+    fun legacyMigrationKeepsUnknownsAndHypothesesUnconfirmedAcrossReloads() {
+        val legacy = StoryMemory(
+            protagonistBackground = "Creció en una ciudad costera.",
+            protagonistBackgroundUnknowns = listOf("No se conoce quién lo encontró."),
+            protagonistBackgroundHypotheses = listOf("Podría tener un vínculo con la familia real.")
+        )
+        val story = Story(title = "Prueba", premise = "Fantasía", characterName = "Ethequiel")
+
+        val migrated = SegmentedStoryMemory().mergeLegacy(legacy, story)
+        val reloaded = SegmentedStoryMemory.fromJson(migrated.toJson())!!
+            .mergeLegacy(legacy, story)
+
+        val unknown = reloaded.blocks.first { it.title == "Incógnita del pasado 1" }
+        val hypothesis = reloaded.blocks.first { it.title == "Hipótesis del pasado 1" }
+        val confirmed = reloaded.blocks.first { it.title == "Trasfondo confirmado del protagonista" }
+
+        assertTrue(unknown.confidence == "unknown")
+        assertTrue(hypothesis.confidence == "hypothesis")
+        assertTrue(confirmed.confidence == "confirmed")
     }
 }
