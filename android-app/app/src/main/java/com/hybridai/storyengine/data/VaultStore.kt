@@ -72,7 +72,7 @@ class VaultStore(context: Context) {
         preferences.edit().putString("stories", encrypt(array.toString())).apply()
     }
 
-    fun deleteStory(storyId: String) {
+    fun deleteStory(storyId: String) = synchronized(memoryUpdateLock) {
         preferences.edit()
             .remove("messages_$storyId")
             .remove("story_memory_$storyId")
@@ -81,16 +81,119 @@ class VaultStore(context: Context) {
             .remove("personality_memory_$storyId")
             .remove("diagnostic_report_$storyId")
             .remove("memory_update_pending_$storyId")
+            .remove("memory_update_generation_$storyId")
             .remove("opening_suppressed_$storyId")
             .apply()
     }
 
-    /** A pending flag survives process death; original chat messages remain the durable event log. */
+    /** Legacy boolean remains readable while generation metadata is introduced. */
     fun readMemoryUpdatePending(storyId: String): Boolean =
-        preferences.getBoolean("memory_update_pending_$storyId", false)
+        readMemoryUpdateState(storyId).pending
 
-    fun writeMemoryUpdatePending(storyId: String, pending: Boolean) {
-        preferences.edit().putBoolean("memory_update_pending_$storyId", pending).apply()
+    fun readMemoryUpdateState(storyId: String): MemoryUpdateState = synchronized(memoryUpdateLock) {
+        MemoryUpdateState(
+            generation = preferences.getLong("memory_update_generation_$storyId", 0L),
+            pending = preferences.getBoolean("memory_update_pending_$storyId", false)
+        )
+    }
+
+    /** Persist a new latest-wins ticket before background analysis begins. */
+    fun beginMemoryUpdate(storyId: String): MemoryUpdateTicket = synchronized(memoryUpdateLock) {
+        val (next, generation) = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId))
+        val saved = preferences.edit()
+            .putLong("memory_update_generation_$storyId", next.generation)
+            .putBoolean("memory_update_pending_$storyId", true)
+            .commit()
+        if (!saved) {
+            // Keep the in-memory pending marker and retry persistence asynchronously.
+            preferences.edit()
+                .putLong("memory_update_generation_$storyId", next.generation)
+                .putBoolean("memory_update_pending_$storyId", true)
+                .apply()
+        }
+        MemoryUpdateTicket(storyId, generation)
+    }
+
+    fun isCurrentMemoryUpdate(ticket: MemoryUpdateTicket): Boolean = synchronized(memoryUpdateLock) {
+        MemoryUpdateLedger.isCurrent(readMemoryUpdateState(ticket.storyId), ticket)
+    }
+
+    /** A stale task cannot change the pending state owned by a newer ticket. */
+    fun markMemoryUpdatePending(ticket: MemoryUpdateTicket): Boolean = synchronized(memoryUpdateLock) {
+        val current = readMemoryUpdateState(ticket.storyId)
+        if (!MemoryUpdateLedger.isCurrent(current, ticket)) return@synchronized false
+        if (current.pending) return@synchronized true
+        val next = MemoryUpdateLedger.markPending(current, ticket)
+        preferences.edit()
+            .putBoolean("memory_update_pending_${ticket.storyId}", next.pending)
+            .commit()
+    }
+
+    /** Clear pending only when this exact generation still owns the update. */
+    fun completeMemoryUpdate(ticket: MemoryUpdateTicket): Boolean = synchronized(memoryUpdateLock) {
+        val current = readMemoryUpdateState(ticket.storyId)
+        if (!MemoryUpdateLedger.isCurrent(current, ticket)) return@synchronized false
+        val next = MemoryUpdateLedger.complete(current, ticket)
+        preferences.edit()
+            .putBoolean("memory_update_pending_${ticket.storyId}", next.pending)
+            .commit()
+    }
+
+    /**
+     * Commit all continuity documents and clear the pending flag in one
+     * SharedPreferences transaction, but only for the current turn and ticket.
+     */
+    fun commitMemoryUpdate(
+        ticket: MemoryUpdateTicket,
+        storyMemory: StoryMemory,
+        segmentedMemory: SegmentedStoryMemory,
+        personalityMemory: CharacterPersonalityMemory?,
+        shouldCommit: () -> Boolean
+    ): MemoryUpdateWriteResult = synchronized(memoryUpdateLock) {
+        val current = readMemoryUpdateState(ticket.storyId)
+        if (!MemoryUpdateLedger.isCurrent(current, ticket) || !shouldCommit()) {
+            return@synchronized MemoryUpdateWriteResult.STALE
+        }
+        val completedState = MemoryUpdateLedger.complete(current, ticket)
+        val editor = preferences.edit()
+            .putString("story_memory_${ticket.storyId}", encrypt(storyMemory.toJson()))
+            .putString("segmented_memory_${ticket.storyId}", encrypt(segmentedMemory.toJson()))
+            .putBoolean("memory_update_pending_${ticket.storyId}", completedState.pending)
+        if (personalityMemory != null) {
+            editor.putString("personality_memory_${ticket.storyId}", encrypt(personalityMemory.toJson()))
+        }
+        val saved = editor.commit()
+        if (!saved) {
+            // A failed disk commit must never leave the in-memory queue marked complete.
+            preferences.edit().putBoolean("memory_update_pending_${ticket.storyId}", true).apply()
+            return@synchronized MemoryUpdateWriteResult.PENDING_RETRY
+        }
+        MemoryUpdateWriteResult.COMMITTED
+    }
+
+    /** Persist personality-only output and complete this ticket when no StoryMemory JSON was returned. */
+    fun writePersonalityMemoryForUpdate(
+        ticket: MemoryUpdateTicket,
+        memory: CharacterPersonalityMemory,
+        shouldCommit: () -> Boolean
+    ): MemoryUpdateWriteResult = synchronized(memoryUpdateLock) {
+        if (!MemoryUpdateLedger.isCurrent(readMemoryUpdateState(ticket.storyId), ticket) || !shouldCommit()) {
+            return@synchronized MemoryUpdateWriteResult.STALE
+        }
+        val saved = preferences.edit()
+            .putString("personality_memory_${ticket.storyId}", encrypt(memory.toJson()))
+            .putBoolean("memory_update_pending_${ticket.storyId}", false)
+            .commit()
+        if (saved) {
+            MemoryUpdateWriteResult.COMMITTED
+        } else {
+            // SharedPreferences updates its in-memory map before disk I/O. Restore the
+            // pending marker there as well, so a failed commit cannot hide the retry.
+            preferences.edit()
+                .putBoolean("memory_update_pending_${ticket.storyId}", true)
+                .apply()
+            MemoryUpdateWriteResult.PENDING_RETRY
+        }
     }
 
     fun readOpeningSuppressed(storyId: String): Boolean =
@@ -184,6 +287,11 @@ class VaultStore(context: Context) {
 
     fun writePersonalityMemory(storyId: String, memory: CharacterPersonalityMemory) {
         preferences.edit().putString("personality_memory_$storyId", encrypt(memory.toJson())).apply()
+    }
+
+    companion object {
+        /** Shared by all VaultStore instances to serialize generation checks and commits. */
+        private val memoryUpdateLock = Any()
     }
 
     private fun encrypt(value: String): String {
