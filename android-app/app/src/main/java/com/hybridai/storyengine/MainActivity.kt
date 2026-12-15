@@ -208,9 +208,17 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    fun persist(updated: List<ChatMessage>, story: Story? = activeStory): List<ChatMessage> {
+    fun persist(
+        updated: List<ChatMessage>,
+        story: Story? = activeStory,
+        invalidateMemoryUpdate: Boolean = false
+    ): List<ChatMessage> {
         val saved = story?.let {
-            vault.writeMessages(it.id, updated).also { persisted ->
+            (if (invalidateMemoryUpdate) {
+                vault.writeMessagesAndInvalidateMemoryUpdate(it.id, updated)
+            } else {
+                vault.writeMessages(it.id, updated)
+            }).also { persisted ->
                 messageCounts[it.id] = persisted.size
             }
         } ?: updated
@@ -230,9 +238,8 @@ class MainActivity : FragmentActivity() {
         undoPersonalityMemory = personalityMemory
         val updated = if (includeFollowing) messages.take(index)
             else messages.filterIndexed { messageIndex, _ -> messageIndex != index }
-        persist(updated, story)
-        // The derived memory is rebuilt below, so any previous recovery position is invalid.
-        vault.invalidateMemoryUpdateForHistoryMutation(story.id)
+        persist(updated, story, invalidateMemoryUpdate = true)
+        // The derived memory is rebuilt below; history and cursor invalidation were committed atomically.
 
         // A deletion invalidates the Orchestrator's accumulated summary. Reset it
         // rather than allowing facts from erased turns to leak into future prompts.
@@ -264,9 +271,8 @@ class MainActivity : FragmentActivity() {
     fun undoDelete() {
         val story = activeStory ?: return
         val previousMessages = undoMessages ?: return
-        persist(previousMessages, story)
-        // Restoring history changes the canonical event stream as well.
-        vault.invalidateMemoryUpdateForHistoryMutation(story.id)
+        persist(previousMessages, story, invalidateMemoryUpdate = true)
+        // Restoring history and invalidating its recovery cursor were committed atomically.
         undoStoryMemory?.let { storyMemory = it; vault.writeStoryMemory(story.id, it) }
         undoSegmentedMemory?.let { segmentedMemory = it; vault.writeSegmentedStoryMemory(story.id, it) }
         undoNarrativeMemory?.let { narrativeMemory = it; vault.writeNarrativeMemory(story.id, it) }
@@ -676,7 +682,8 @@ class MainActivity : FragmentActivity() {
                                     ticket = memoryTicket,
                                     memory = personalityWithProposals,
                                     shouldCommit = { turnGate.isCurrent(thisTurnId) },
-                                    recoveryCursor = recoveryPlan.nextCursor
+                                    recoveryCursor = recoveryPlan.nextCursor,
+                                    pendingAfterCommit = recoveryPlan.hasMorePending
                                 )
                             }
                             if (savedProposals != MemoryUpdateWriteResult.STALE) {
@@ -722,7 +729,8 @@ class MainActivity : FragmentActivity() {
                                     segmentedMemory = updatedSegmentedMemory,
                                     personalityMemory = personalityWithProposals.takeIf { it != personalityMemory },
                                     shouldCommit = { turnGate.isCurrent(thisTurnId) },
-                                    recoveryCursor = recoveryPlan.nextCursor
+                                    recoveryCursor = recoveryPlan.nextCursor,
+                                    pendingAfterCommit = recoveryPlan.hasMorePending
                                 )
                             }
                             when (committed) {
