@@ -55,30 +55,13 @@ void hybrid_capture_backend_log(ggml_log_level level, const char * text, void * 
     }
 }
 
-class BackendLogCaptureScope {
-public:
-    explicit BackendLogCaptureScope(std::string & destination) {
-        capture_.captured_text = &destination;
-        llama_log_get(&capture_.previous_callback, &capture_.previous_user_data);
-        llama_log_set(hybrid_capture_backend_log, &capture_);
-        active_ = true;
-    }
+BackendLogCapture g_backend_log_capture;
+std::string g_backend_log_history;
 
-    ~BackendLogCaptureScope() {
-        restore();
-    }
-
-    void restore() {
-        if (active_) {
-            llama_log_set(capture_.previous_callback, capture_.previous_user_data);
-            active_ = false;
-        }
-    }
-
-private:
-    BackendLogCapture capture_;
-    bool active_ = false;
-};
+std::string snapshot_backend_log() {
+    std::lock_guard<std::mutex> lock(g_backend_log_capture.capture_mutex);
+    return g_backend_log_history;
+}
 
 bool hybrid_abort_callback(void *) {
     return g_cancel_requested.load(std::memory_order_relaxed);
@@ -145,6 +128,20 @@ std::string from_java(JNIEnv * env, jstring value) {
 }
 }
 
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM * vm, void *) {
+    (void) vm;
+#ifdef HYBRID_WITH_LLAMA_CPP
+    // Install the process-wide callback as soon as Android loads this library.
+    // This captures GGML/KleidiAI diagnostics even if backend initialization
+    // occurs before NativeBridge.nativeLoadModel is entered.
+    llama_log_get(&g_backend_log_capture.previous_callback,
+                  &g_backend_log_capture.previous_user_data);
+    g_backend_log_capture.captured_text = &g_backend_log_history;
+    llama_log_set(hybrid_capture_backend_log, &g_backend_log_capture);
+#endif
+    return JNI_VERSION_1_6;
+}
+
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
     JNIEnv * env, jobject, jstring model_path, jint context_size, jint thread_count, jint gpu_layers) {
@@ -161,21 +158,17 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
         auto session = std::make_unique<ModelSession>();
         auto model_params = llama_model_default_params();
         model_params.n_gpu_layers = std::max(0, static_cast<int>(gpu_layers));
-        // Alpha 37: capture backend initialization as well as model loading.
-        // KleidiAI detects CPU features and selects kernels during backend init,
-        // which previously happened before our log callback was installed.
-        std::string kleidiai_load_log;
-        {
-            BackendLogCaptureScope log_capture(kleidiai_load_log);
-            if (!g_backend_initialized) {
-                llama_backend_init();
-                g_backend_initialized = true;
-            }
-            session->model = llama_model_load_from_file(path.c_str(), model_params);
+        // Alpha 38: the process-wide logger is installed from JNI_OnLoad,
+        // before any model/backend initialization can emit diagnostics.
+        if (!g_backend_initialized) {
+            llama_backend_init();
+            g_backend_initialized = true;
         }
+        session->model = llama_model_load_from_file(path.c_str(), model_params);
+        const std::string kleidiai_load_log = snapshot_backend_log();
         g_kleidiai_runtime_info = kleidiai_load_log.empty()
-            ? "sin mensajes de asignación/KleidiAI en el registro de carga"
-            : "carga del modelo:\n" + kleidiai_load_log;
+            ? "sin mensajes de asignación/KleidiAI desde la carga de la biblioteca nativa"
+            : "registro backend desde JNI_OnLoad:\n" + kleidiai_load_log;
         if (!session->model) throw std::runtime_error("llama.cpp no pudo abrir el modelo GGUF.");
         auto context_params = llama_context_default_params();
         context_params.n_ctx = static_cast<uint32_t>(std::clamp(static_cast<int>(context_size), 512, 32768));
@@ -430,8 +423,6 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         // Capture diagnostics emitted while llama.cpp plans and executes the
         // prefill graph. This can reveal unsupported quant types that fall back
         // to the ordinary CPU path even when KleidiAI is compiled in.
-        std::string kleidiai_prefill_log;
-        BackendLogCaptureScope prefill_log_capture(kleidiai_prefill_log);
         int decode_status = 0;
         size_t processed_tokens = 0;
         // Measure each outer llama_decode call at microsecond resolution.
@@ -507,9 +498,9 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
                    std::to_string(new_token_count) + " tokens nuevos, " +
                    std::to_string(reuse_tokens) + " reutilizados)…", "");
         }
-        prefill_log_capture.restore();
-        if (!kleidiai_prefill_log.empty()) {
-            g_kleidiai_runtime_info += "\nregistro durante prefill:\n" + kleidiai_prefill_log;
+        const std::string backend_log_snapshot = snapshot_backend_log();
+        if (!backend_log_snapshot.empty()) {
+            g_kleidiai_runtime_info = "registro backend desde JNI_OnLoad:\n" + backend_log_snapshot;
         }
         const auto prefill_finished = std::chrono::steady_clock::now();
         const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
