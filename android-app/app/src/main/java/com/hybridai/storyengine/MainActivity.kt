@@ -31,6 +31,7 @@ import com.hybridai.storyengine.data.ModelRepository
 import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.Story
 import com.hybridai.storyengine.data.VaultStore
+import com.hybridai.storyengine.data.MemoryUpdateWriteResult
 import com.hybridai.storyengine.data.StoryMemory
 import com.hybridai.storyengine.data.NarrativeMemory
 import com.hybridai.storyengine.data.CharacterPersonalityMemory
@@ -638,7 +639,12 @@ class MainActivity : FragmentActivity() {
                                     turnGate.isCurrent(thisTurnId)
                                 }
                             }
-                            if (savedProposals) personalityMemory = personalityWithProposals
+                            if (savedProposals != MemoryUpdateWriteResult.STALE) {
+                                personalityMemory = personalityWithProposals
+                                if (savedProposals == MemoryUpdateWriteResult.PENDING_RETRY) {
+                                    memoryUpdateNotice = " · propuestas guardadas en sesión; persistencia pendiente de reintento"
+                                }
+                            }
                         }
                         if (updatedMemory != null) {
                             val savedMemory = updatedMemory.copy(
@@ -678,15 +684,26 @@ class MainActivity : FragmentActivity() {
                                     shouldCommit = { turnGate.isCurrent(thisTurnId) }
                                 )
                             }
-                            if (committed) {
-                                if (personalityWithProposals != personalityMemory) {
-                                    personalityMemory = personalityWithProposals
+                            when (committed) {
+                                MemoryUpdateWriteResult.COMMITTED -> {
+                                    if (personalityWithProposals != personalityMemory) {
+                                        personalityMemory = personalityWithProposals
+                                    }
+                                    storyMemory = savedMemory
+                                    segmentedMemory = updatedSegmentedMemory
+                                    memoryUpdateNotice = " · continuidad segmentada actualizada (${segmentedMemory.blocks.size} bloques)"
                                 }
-                                storyMemory = savedMemory
-                                segmentedMemory = updatedSegmentedMemory
-                                memoryUpdateNotice = " · continuidad segmentada actualizada (${segmentedMemory.blocks.size} bloques)"
-                            } else {
-                                memoryUpdateNotice = " · memoria pendiente: una actualización más reciente tiene prioridad"
+                                MemoryUpdateWriteResult.PENDING_RETRY -> {
+                                    if (personalityWithProposals != personalityMemory) {
+                                        personalityMemory = personalityWithProposals
+                                    }
+                                    storyMemory = savedMemory
+                                    segmentedMemory = updatedSegmentedMemory
+                                    memoryUpdateNotice = " · continuidad actualizada en sesión; persistencia pendiente de reintento"
+                                }
+                                MemoryUpdateWriteResult.STALE -> {
+                                    memoryUpdateNotice = " · memoria pendiente: una actualización más reciente tiene prioridad"
+                                }
                             }
                         } else {
                             memoryUpdateNotice = " · continuidad pendiente de revisar"
