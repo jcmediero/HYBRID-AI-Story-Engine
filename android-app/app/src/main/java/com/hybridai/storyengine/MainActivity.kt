@@ -355,18 +355,18 @@ class MainActivity : FragmentActivity() {
                         "El historial es memoria de lo sucedido, no texto que debas reescribir. Responde a la intervención más reciente; no recapitules ni repitas frases, descripciones o advertencias ya narradas. " +
                         "Haz avanzar la escena con consecuencias concretas y coherentes. Distingue hechos confirmados de posibilidades; no inventes la ubicación, estado o identidad de personajes sin fundamento. " +
                         "Responde preguntas concretas con información concreta cuando el canon la permita. Si algo se desconoce, conserva esa incertidumbre sin sustituirla por frases vagas repetidas. " +
-                        "Respeta hechos, conocimientos, continuidad y personalidad. Los paréntesis son instrucciones meta, no diálogo.\\n\\n"
+                        "Respeta hechos, conocimientos, continuidad y personalidad. Los paréntesis son instrucciones meta, no diálogo.\n\n"
                     )
-                    append("TÍTULO: ${story.title.take(100)}\\n")
-                    if (story.premise.isNotBlank()) append("PREMISA: ${story.premise.take(700)}\\n")
-                    if (story.characterName.isNotBlank()) append("PROTAGONISTA: ${story.characterName}\\n")
-                    if (story.characterDescription.isNotBlank()) append("DESCRIPCIÓN: ${story.characterDescription.take(700)}\\n")
-                    if (story.characterBackground.isNotBlank()) append("TRASFONDO: ${story.characterBackground.take(700)}\\n")
-                    if (hasCanonicalContinuity) append("CONTINUIDAD CANÓNICA:\\n${continuity}\\n")
-                    if (narrativeMemory.characters.isNotEmpty()) append("IDENTIDADES:\\n${identityContinuity}\\n")
-                    if (personalityMemory.directives.isNotEmpty()) append("PERSONALIDAD:\\n${personalityContinuity}\\n")
+                    append("TÍTULO: ${story.title.take(100)}\n")
+                    if (story.premise.isNotBlank()) append("PREMISA: ${story.premise.take(700)}\n")
+                    if (story.characterName.isNotBlank()) append("PROTAGONISTA: ${story.characterName}\n")
+                    if (story.characterDescription.isNotBlank()) append("DESCRIPCIÓN: ${story.characterDescription.take(700)}\n")
+                    if (story.characterBackground.isNotBlank()) append("TRASFONDO: ${story.characterBackground.take(700)}\n")
+                    if (hasCanonicalContinuity) append("CONTINUIDAD CANÓNICA:\n${continuity}\n")
+                    if (narrativeMemory.characters.isNotEmpty()) append("IDENTIDADES:\n${identityContinuity}\n")
+                    if (personalityMemory.directives.isNotEmpty()) append("PERSONALIDAD:\n${personalityContinuity}\n")
                     if (narratorInstructions.isNotEmpty()) {
-                        append("INSTRUCCIONES DEL JUGADOR:\\n${narratorInstructions.joinToString("\\n")}\\n")
+                        append("INSTRUCCIONES DEL JUGADOR:\n${narratorInstructions.joinToString("\n")}\n")
                     }
                     if (isOpening) {
                         append("Escribe una apertura inmersiva de 80-140 palabras. Presenta el entorno y algo que ocurre, sin decidir acciones del protagonista.")
@@ -393,9 +393,9 @@ class MainActivity : FragmentActivity() {
                 // Human-readable form is retained only for aggregate diagnostics.
                 // The native layer receives actual system/user/assistant messages.
                 val narratorPrompt = buildString {
-                    append("SYSTEM: ").append(narratorSystemPrompt).append("\\n")
+                    append("SYSTEM: ").append(narratorSystemPrompt).append("\n")
                     chatMessages.forEach { (role, content) ->
-                        append(role.uppercase()).append(": ").append(content).append("\\n")
+                        append(role.uppercase()).append(": ").append(content).append("\n")
                     }
                 }
                 val structuredNarratorPayload = encodeStructuredChatPrompt(narratorSystemPrompt, chatMessages)
@@ -452,7 +452,7 @@ class MainActivity : FragmentActivity() {
                 val narrativeNoveltyPercent = calculateNgramNoveltyPercent(answer, previousNarration, 8)
                 val promptAudit = buildString {
                     append("AUDITORÍA DEL TURNO\n")
-                    append("Prompt Narrador: ${narratorPrompt.length} caracteres; saltos reales=${narratorPrompt.count { it == '\n' }}; marcadores \\n literales=${countLiteralNewlineMarkers(narratorPrompt)}.\n")
+                    append("Prompt Narrador: ${narratorPrompt.length} caracteres; saltos reales=${narratorPrompt.count { it == '\n' }}; marcadores \n literales=${countLiteralNewlineMarkers(narratorPrompt)}.\n")
                     append("Historial: ${updated.size} mensajes totales; ${promptHistoryMessages.size} mensajes previos incluidos + ${if (latestPlayerAction.isNotBlank()) "última intervención separada" else "sin intervención nueva"}; duplicados exactos entre los últimos diez=${duplicateRecentMessages}.\n")
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, answer, 8)}; por sección=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre secciones (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
@@ -1092,18 +1092,18 @@ private fun encodeStructuredChatPrompt(systemPrompt: String, messages: List<Pair
         encoder.NO_WRAP
     )
     return buildString {
-        append("HYBRID_CHAT_V1\\n")
-        append(encode(systemPrompt)).append('\\n')
-        append(messages.size).append('\\n')
+        append("HYBRID_CHAT_V1\n")
+        append(encode(systemPrompt)).append('\n')
+        append(messages.size).append('\n')
         messages.forEach { (role, content) ->
-            append(if (role == "assistant") "assistant" else "user").append('\\n')
-            append(encode(content)).append('\\n')
+            append(if (role == "assistant") "assistant" else "user").append('\n')
+            append(encode(content)).append('\n')
         }
     }
 }
 
 private fun countLiteralNewlineMarkers(text: String): Int =
-    Regex("""\\n""").findAll(text).count()
+    Regex("""\n""").findAll(text).count()
 
 private fun countSharedNgrams(first: String, second: String, size: Int): Int {
     fun ngrams(value: String): Set<String> {
@@ -1146,7 +1146,7 @@ private fun findRepeatedNgramPositions(text: String): String {
 
 private fun countSharedSentences(previous: String, current: String): Int {
     fun sentences(value: String): Set<String> = value
-        .split(Regex("[.!?\\n]+"))
+        .split(Regex("[.!?\n]+"))
         .map { it.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim() }
         .filter { it.length >= 24 }
         .toSet()
