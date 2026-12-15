@@ -322,4 +322,18 @@ class SegmentedStoryMemoryTest {
         assertTrue(restored.evolution.isEmpty())
     }
 
+
+    @Test
+    fun rejectedEvolutionIsRetainedForAuditButNeverSentToNarrator() {
+        val identities = NarrativeMemory(listOf(CharacterIdentity(name = "Leila")))
+        val proposed = CharacterPersonalityMemory().proposeEvolution(
+            "Leila", "Se muestra distante.", "Leila se aleja tras la discusión.", identities
+        )
+        val rejected = proposed.rejectEvolution(proposed.pendingEvolution.single().id)
+        assertTrue(rejected.evolution.single().status == "rejected")
+        assertTrue(!rejected.hasContent)
+        assertTrue(rejected.toPromptText().contains("No hay cambios"))
+        assertTrue(!rejected.toPromptText().contains("Se muestra distante"))
+    }
+
 }

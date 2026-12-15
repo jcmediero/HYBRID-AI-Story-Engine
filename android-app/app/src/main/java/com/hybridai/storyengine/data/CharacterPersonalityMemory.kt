@@ -32,7 +32,7 @@ data class CharacterPersonalityMemory(
         get() = evolution.filter { it.status == "active" }
     val pendingEvolution: List<CharacterPersonalityEvolution>
         get() = evolution.filter { it.status == "proposed" }
-    val hasContent: Boolean get() = directives.isNotEmpty() || evolution.isNotEmpty()
+    val hasContent: Boolean get() = directives.isNotEmpty() || activeEvolution.isNotEmpty() || pendingEvolution.isNotEmpty()
     fun toJson(): String = JSONObject().put("version", 2).put(
         "directives",
         JSONArray().apply {
