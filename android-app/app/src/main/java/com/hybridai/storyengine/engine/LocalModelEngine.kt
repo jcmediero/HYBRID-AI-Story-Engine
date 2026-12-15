@@ -75,7 +75,7 @@ class NativeLlamaEngine(
                 throw BackgroundWorkDeferredException()
             }
             if (isCriticalThermalStatus(thermalStatus)) {
-                throw ThermalProtectionException(diagnostics = lastMetrics)
+                throw ThermalProtectionException()
             }
             val profile = resolveThermalThreadProfile(
                 thermalStatus,
@@ -134,7 +134,7 @@ class NativeLlamaEngine(
             }
             if (isCriticalThermalStatus(thermalStatus)) {
                 lastMetrics = preflightMetricsLabel(role.name, "bloqueada antes de inferencia", thermalStatus)
-                throw ThermalProtectionException()
+                throw ThermalProtectionException(diagnostics = lastMetrics)
             }
             val profile = resolveThermalThreadProfile(
                 thermalStatus,
@@ -162,7 +162,7 @@ class NativeLlamaEngine(
             if (shouldContinue?.invoke() == false) {
                 bridge.nativeCancelGeneration()
                 lastMetrics = preflightMetricsLabel(role.name, "cancelada antes de inferencia", currentThermalStatus())
-                throw GenerationCancelledException("")
+                throw GenerationCancelledException("", lastMetrics)
             }
             val callback = onProgress?.let { listener ->
                 object : NativeGenerationCallback {
