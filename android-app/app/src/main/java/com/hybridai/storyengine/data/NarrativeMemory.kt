@@ -33,22 +33,28 @@ data class NarrativeMemory(
 
     fun toPromptText(): String {
         if (characters.isEmpty()) return "No hay identidades secundarias confirmadas todavía."
+        val confirmed = characters.filter { it.confidence.equals("confirmed", ignoreCase = true) }
+        val uncertain = characters.filterNot { it.confidence.equals("confirmed", ignoreCase = true) }
         return buildString {
-            appendLine("IDENTIDADES Y RELACIONES CONOCIDAS (memoria local):")
-            characters.take(24).forEach { character ->
-                append("- ${character.name}")
-                if (character.aliases.isNotEmpty()) append(" | referencias: ${character.aliases.joinToString(", ")}")
-                if (character.relationshipToProtagonist.isNotBlank()) {
-                    append(" | relación: ${character.relationshipToProtagonist}")
+            if (confirmed.isNotEmpty()) {
+                appendLine("IDENTIDADES CONFIRMADAS:")
+                confirmed.take(24).forEach { character ->
+                    append("- ${character.name}")
+                    if (character.aliases.isNotEmpty()) append(" | referencias confirmadas: ${character.aliases.joinToString(", ")}")
+                    if (character.relationshipToProtagonist.isNotBlank()) append(" | relación confirmada: ${character.relationshipToProtagonist}")
+                    appendLine()
                 }
-                append(" | certeza: ${character.confidence}")
-                appendLine()
             }
-            append("Usa estas equivalencias de forma natural. No confundas a estos personajes con el protagonista. ")
-            append("No asignes una identidad a pronombres o descripciones ambiguas si hay más de un candidato.")
-        }.take(1000)
+            if (uncertain.isNotEmpty()) {
+                appendLine("IDENTIDADES O RELACIONES AÚN NO CONFIRMADAS:")
+                uncertain.take(12).forEach { character ->
+                    appendLine("- Posible identidad: ${character.name}; relación propuesta: ${character.relationshipToProtagonist.ifBlank { "desconocida" }}; certeza: ${character.confidence}.")
+                }
+                append("No uses estos nombres como alias, parentescos ni identidades establecidos. No los presentes como hechos ni permitas que una sospecha resuelva una pregunta pendiente. ")
+            }
+            append("Solo las identidades de la sección confirmada pueden utilizarse como equivalencias. No confundas secundarios con el protagonista y no resuelvas pronombres o descripciones ambiguas sin pruebas.")
+        }.take(1200)
     }
-
     /** Adds only clear first-person family/social identity statements from player text. */
     fun learnFromPlayerText(text: String, contextText: String = ""): NarrativeMemory {
         if (text.isBlank()) return this

@@ -93,13 +93,14 @@ class SegmentedStoryMemoryTest {
                     content = "No se conoce quién lo encontró.", confidence = "unknown", importance = 5
                 ),
                 StoryMemoryBlock(
-                    id = "hypothesis", category = "relationship", title = "Posible parentesco",
-                    content = "Podrían ser hermanos, pero no hay pruebas.", confidence = "hypothesis", importance = 5
+                    id = "hypothesis", category = "relationship", owner = "Ethequiel", title = "Posible parentesco",
+                    content = "Podrían ser hermanos, pero no hay pruebas.", confidence = "hypothesis",
+                    knownBy = listOf("Ethequiel"), importance = 5
                 )
             )
         )
 
-        val result = memory.selectForScene("puerta sótano origen hermanos", maxChars = 5000)
+        val result = memory.selectForScene("Ethequiel puerta sótano origen hermanos", knownCharacterNames = listOf("Ethequiel"), maxChars = 5000)
 
         assertTrue(result.contains("HECHO CONFIRMADO"))
         assertTrue(result.contains("DATO DESCONOCIDO"))
@@ -138,7 +139,7 @@ class SegmentedStoryMemoryTest {
         )
         val relationship = StoryMemoryBlock(
             id = "ana-link", category = "relationship", owner = "Ana",
-            title = "Secreto de Ana", content = "Ana oculta una alianza.", importance = 5
+            title = "Secreto de Ana", content = "Ana oculta una alianza.", knownBy = listOf("Ana"), importance = 5
         )
 
         val leilaOnly = SegmentedStoryMemory(listOf(ana, relationship, leila))
@@ -175,4 +176,73 @@ class SegmentedStoryMemoryTest {
         assertTrue(hypothesis.confidence == "hypothesis")
         assertTrue(confirmed.confidence == "confirmed")
     }
+
+    @Test
+    fun relationshipKnowledgeIsLimitedToCharactersInKnownBy() {
+        val secret = StoryMemoryBlock(
+            id = "secret", category = "secret", owner = "Leila",
+            title = "La alianza secreta", content = "Leila pactó con el guardián.",
+            knownBy = listOf("Leila"), importance = 5
+        )
+        val shared = StoryMemoryBlock(
+            id = "shared", category = "relationship", owner = "Leila",
+            title = "Vínculo conocido", content = "Leila y Ana son hermanas.",
+            knownBy = listOf("Ana"), importance = 5
+        )
+        val leilaScene = SegmentedStoryMemory(listOf(secret, shared))
+            .selectForScene("Leila entra en la sala.", maxChars = 2000)
+        assertTrue(leilaScene.contains("La alianza secreta"))
+        assertTrue(!leilaScene.contains("Vínculo conocido"))
+        val anaScene = SegmentedStoryMemory(listOf(secret, shared))
+            .selectForScene("Ana entra en la sala.", maxChars = 2000)
+        assertTrue(!anaScene.contains("La alianza secreta"))
+        assertTrue(anaScene.contains("Vínculo conocido"))
+    }
+
+    @Test
+    fun knownBySurvivesJsonRoundTrip() {
+        val original = SegmentedStoryMemory(listOf(StoryMemoryBlock(
+            id = "secret", category = "secret", owner = "Leila",
+            title = "Secreto", content = "Dato privado.", knownBy = listOf("Leila", "Ana")
+        )))
+        val restored = SegmentedStoryMemory.fromJson(original.toJson())!!
+        assertTrue(restored.blocks.single().knownBy == listOf("Leila", "Ana"))
+    }
+
+    @Test
+    fun probableIdentityIsNeverPresentedAsConfirmedAlias() {
+        val memory = NarrativeMemory(listOf(CharacterIdentity(
+            name = "Leila", aliases = listOf("mi hermana", "hermana"),
+            relationshipToProtagonist = "hermana", confidence = "probable"
+        )))
+        val prompt = memory.toPromptText()
+        assertTrue(prompt.contains("AÚN NO CONFIRMADAS"))
+        assertTrue(prompt.contains("No uses estos nombres como alias"))
+        assertTrue(!prompt.contains("referencias confirmadas: mi hermana"))
+    }
+
+    @Test
+    fun personalityDirectivesCannotTargetAnUnconfirmedIdentity() {
+        val identities = NarrativeMemory(listOf(CharacterIdentity(
+            name = "Leila", aliases = listOf("mi hermana"), confidence = "probable"
+        )))
+        val result = CharacterPersonalityMemory().applyParentheticalText(
+            "(Leila tiene una personalidad sarcástica.)", identities
+        )
+        assertTrue(result.directives.isEmpty())
+    }
+
+
+    @Test
+    fun privateKnowledgeIsNotInjectedWhenSceneHasNoIdentifiedCharacter() {
+        val secret = StoryMemoryBlock(
+            id = "secret", category = "secret", owner = "Leila",
+            title = "Alianza oculta", content = "Leila pactó con el guardián.",
+            knownBy = listOf("Leila"), importance = 5
+        )
+        val result = SegmentedStoryMemory(listOf(secret))
+            .selectForScene("La figura entra en la sala y mira alrededor.", maxChars = 2000)
+        assertTrue(!result.contains("Alianza oculta"))
+    }
+
 }
