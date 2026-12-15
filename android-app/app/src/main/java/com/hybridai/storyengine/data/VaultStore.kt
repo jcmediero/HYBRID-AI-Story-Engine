@@ -149,10 +149,10 @@ class VaultStore(context: Context) {
         segmentedMemory: SegmentedStoryMemory,
         personalityMemory: CharacterPersonalityMemory?,
         shouldCommit: () -> Boolean
-    ): Boolean = synchronized(memoryUpdateLock) {
+    ): MemoryUpdateWriteResult = synchronized(memoryUpdateLock) {
         val current = readMemoryUpdateState(ticket.storyId)
         if (!MemoryUpdateLedger.isCurrent(current, ticket) || !shouldCommit()) {
-            return@synchronized false
+            return@synchronized MemoryUpdateWriteResult.STALE
         }
         val completedState = MemoryUpdateLedger.complete(current, ticket)
         val editor = preferences.edit()
@@ -166,9 +166,9 @@ class VaultStore(context: Context) {
         if (!saved) {
             // A failed disk commit must never leave the in-memory queue marked complete.
             preferences.edit().putBoolean("memory_update_pending_${ticket.storyId}", true).apply()
-            return@synchronized false
+            return@synchronized MemoryUpdateWriteResult.PENDING_RETRY
         }
-        true
+        MemoryUpdateWriteResult.COMMITTED
     }
 
     /** Persist valid character proposals without clearing an unfinished continuity update. */
@@ -176,13 +176,14 @@ class VaultStore(context: Context) {
         ticket: MemoryUpdateTicket,
         memory: CharacterPersonalityMemory,
         shouldCommit: () -> Boolean
-    ): Boolean = synchronized(memoryUpdateLock) {
+    ): MemoryUpdateWriteResult = synchronized(memoryUpdateLock) {
         if (!MemoryUpdateLedger.isCurrent(readMemoryUpdateState(ticket.storyId), ticket) || !shouldCommit()) {
-            return@synchronized false
+            return@synchronized MemoryUpdateWriteResult.STALE
         }
-        preferences.edit()
+        val saved = preferences.edit()
             .putString("personality_memory_${ticket.storyId}", encrypt(memory.toJson()))
             .commit()
+        if (saved) MemoryUpdateWriteResult.COMMITTED else MemoryUpdateWriteResult.PENDING_RETRY
     }
 
     fun readOpeningSuppressed(storyId: String): Boolean =
