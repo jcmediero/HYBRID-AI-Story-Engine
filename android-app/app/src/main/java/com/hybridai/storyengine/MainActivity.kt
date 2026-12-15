@@ -77,7 +77,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.41", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.42", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -407,7 +407,7 @@ class MainActivity : FragmentActivity() {
                     if (hasCanonicalContinuity) append("CONTINUIDAD CANÓNICA:\n${continuity}\n")
                     if (selectedMemoryBlocks.isNotBlank()) append("MEMORIA SEGMENTADA RECUPERADA:\n${selectedMemoryBlocks}\n")
                     if (narrativeMemory.characters.isNotEmpty()) append("IDENTIDADES:\n${identityContinuity}\n")
-                    if (personalityMemory.directives.isNotEmpty()) append("PERSONALIDAD:\n${personalityContinuity}\n")
+                    if (personalityMemory.hasContent) append("PERSONALIDAD:\n${personalityContinuity}\n")
                     if (narratorInstructions.isNotEmpty()) {
                         append("INSTRUCCIONES DEL JUGADOR:\n${narratorInstructions.joinToString("\n")}\n")
                     }

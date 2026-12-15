@@ -245,4 +245,81 @@ class SegmentedStoryMemoryTest {
         assertTrue(!result.contains("Alianza oculta"))
     }
 
+
+    @Test
+    fun personalityEvolutionIsStoredSeparatelyAndRequiresApproval() {
+        val identities = NarrativeMemory(listOf(CharacterIdentity(name = "Leila")))
+        val memory = CharacterPersonalityMemory()
+            .applyParentheticalText("(Leila es sarcástica.)", identities)
+            .proposeEvolution(
+                target = "Leila",
+                change = "Está más cautelosa tras la traición.",
+                evidence = "Leila retrocedió y rechazó confiar en el guardián.",
+                identities = identities
+            )
+        assertTrue(memory.canonicalDirectives.size == 1)
+        assertTrue(memory.pendingEvolution.size == 1)
+        assertTrue(memory.activeEvolution.isEmpty())
+        assertTrue(memory.toPromptText().contains("Ignóralas al narrar"))
+        assertTrue(!memory.toPromptText().contains("Está más cautelosa"))
+    }
+
+    @Test
+    fun approvedEvolutionDoesNotOverwriteCanonicalPersonality() {
+        val identities = NarrativeMemory(listOf(CharacterIdentity(name = "Leila")))
+        val memory = CharacterPersonalityMemory()
+            .applyParentheticalText("(Leila es sarcástica.)", identities)
+            .proposeEvolution(
+                "Leila",
+                "Se muestra desconfiada por ahora.",
+                "Leila evita responder tras una amenaza.",
+                identities
+            )
+        val approved = memory.approveEvolution(memory.pendingEvolution.single().id, identities)
+        val prompt = approved.toPromptText()
+        assertTrue(approved.canonicalDirectives.size == 1)
+        assertTrue(approved.activeEvolution.size == 1)
+        assertTrue(prompt.contains("NÚCLEO CANÓNICO"))
+        assertTrue(prompt.contains("EVOLUCIÓN NARRATIVA ACTUAL"))
+        assertTrue(prompt.contains("No reescribas el núcleo canónico"))
+    }
+
+    @Test
+    fun evolutionCannotBeProposedOrApprovedForUnconfirmedIdentity() {
+        val uncertain = NarrativeMemory(listOf(CharacterIdentity(name = "Leila", confidence = "probable")))
+        val empty = CharacterPersonalityMemory().proposeEvolution(
+            "Leila", "Se muestra desconfiada.", "Evita responder.", uncertain
+        )
+        assertTrue(empty.evolution.isEmpty())
+        val confirmed = NarrativeMemory(listOf(CharacterIdentity(name = "Leila")))
+        val proposal = empty.proposeEvolution(
+            "Leila", "Se muestra desconfiada.", "Evita responder.", confirmed
+        )
+        val demoted = NarrativeMemory(listOf(CharacterIdentity(name = "Leila", confidence = "probable")))
+        val blocked = proposal.approveEvolution(proposal.pendingEvolution.single().id, demoted)
+        assertTrue(blocked.pendingEvolution.size == 1)
+        assertTrue(blocked.activeEvolution.isEmpty())
+    }
+
+    @Test
+    fun personalityEvolutionSurvivesJsonRoundTripAndCanBeRejected() {
+        val identities = NarrativeMemory(listOf(CharacterIdentity(name = "Leila")))
+        val memory = CharacterPersonalityMemory().proposeEvolution(
+            "Leila", "Está más reservada.", "Leila evita hablar del pasado.", identities
+        )
+        val restored = CharacterPersonalityMemory.fromJson(memory.toJson())!!
+        assertTrue(restored.pendingEvolution.size == 1)
+        val rejected = restored.rejectEvolution(restored.pendingEvolution.single().id)
+        assertTrue(rejected.pendingEvolution.isEmpty())
+        assertTrue(rejected.evolution.single().status == "rejected")
+    }
+
+    @Test
+    fun legacyPersonalityDirectivesLoadAsCanonicalCore() {
+        val legacy = """{"version":1,"directives":[{"target":"Leila","instruction":"Leila es sarcástica."}]}"""
+        val restored = CharacterPersonalityMemory.fromJson(legacy)!!
+        assertTrue(restored.canonicalDirectives.single().target == "Leila")
+        assertTrue(restored.evolution.isEmpty())
+    }
+
 }
