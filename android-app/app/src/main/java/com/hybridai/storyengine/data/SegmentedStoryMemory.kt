@@ -137,7 +137,7 @@ data class SegmentedStoryMemory(
             val recency = if (block.updatedAt > 0L) 1 else 0
             val ownerPenalty = if (
                 mentionedOwners.isNotEmpty() &&
-                block.category in setOf("character", "relationship") &&
+                block.category == "character" &&
                 block.owner.isNotBlank() &&
                 block.owner.trim().lowercase() !in mentionedOwners
             ) 24 else 0
