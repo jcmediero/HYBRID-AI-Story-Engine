@@ -1,0 +1,211 @@
+package com.hybridai.storyengine.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.nio.charset.StandardCharsets
+import java.util.UUID
+
+/**
+ * Long-form, semantic memory blocks. A block is an independently retrievable
+ * piece of canon; its content is deliberately not limited to 1,000 words.
+ */
+data class StoryMemoryBlock(
+    val id: String,
+    val category: String,
+    val owner: String = "",
+    val title: String,
+    val content: String,
+    val tags: List<String> = emptyList(),
+    val confidence: String = "confirmed",
+    val importance: Int = 3,
+    val updatedAt: Long = System.currentTimeMillis()
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("category", category)
+        .put("owner", owner)
+        .put("title", title)
+        .put("content", content)
+        .put("tags", JSONArray(tags))
+        .put("confidence", confidence)
+        .put("importance", importance)
+        .put("updated_at", updatedAt)
+}
+
+data class SegmentedStoryMemory(
+    val blocks: List<StoryMemoryBlock> = emptyList(),
+    val updatedAt: Long = System.currentTimeMillis()
+) {
+    fun toJson(): String = JSONObject()
+        .put("version", 1)
+        .put("updated_at", updatedAt)
+        .put("blocks", JSONArray().apply { blocks.forEach { put(it.toJson()) } })
+        .toString()
+
+    fun isEmpty(): Boolean = blocks.isEmpty()
+
+    fun upsert(block: StoryMemoryBlock): SegmentedStoryMemory {
+        val next = blocks.filterNot { it.id == block.id } + block
+        return copy(blocks = next.takeLast(MAX_BLOCKS), updatedAt = System.currentTimeMillis())
+    }
+
+    fun merge(other: SegmentedStoryMemory): SegmentedStoryMemory {
+        var result = this
+        other.blocks.forEach { result = result.upsert(it) }
+        return result.copy(updatedAt = System.currentTimeMillis())
+    }
+
+    /**
+     * Retrieves semantically relevant blocks using cheap local lexical matching.
+     * The character budget is soft: one relevant long-form block may exceed it,
+     * so a memory section longer than 1,000 words is never silently discarded.
+     */
+    fun selectForScene(
+        sceneText: String,
+        knownCharacterNames: List<String> = emptyList(),
+        maxChars: Int = DEFAULT_CONTEXT_CHARS
+    ): String {
+        if (blocks.isEmpty()) return ""
+        val queryTokens = tokenize(sceneText)
+        val query = sceneText.lowercase()
+        val ranked = blocks.map { block ->
+            val searchable = (block.title + " " + block.owner + " " + block.tags.joinToString(" ") + " " + block.content.take(1800)).lowercase()
+            val blockTokens = tokenize(searchable)
+            val overlap = queryTokens.count { it in blockTokens }
+            val namedCharacter = knownCharacterNames.any { name ->
+                name.isNotBlank() && (query.contains(name.lowercase()) || block.owner.equals(name, true))
+            }
+            val categoryBoost = when (block.category) {
+                "character" -> if (namedCharacter) 12 else 0
+                "world" -> 2
+                "protagonist" -> if (query.contains("yo") || query.contains("mi ") || query.contains("recuerdo")) 5 else 1
+                "event", "chronology" -> 3
+                "relationship" -> if (namedCharacter) 8 else 1
+                else -> 0
+            }
+            val recency = if (block.updatedAt > 0L) 1 else 0
+            val score = overlap * 2 + categoryBoost + block.importance.coerceIn(1, 5) + recency
+            block to score
+        }.sortedWith(compareByDescending<Pair<StoryMemoryBlock, Int>> { it.second }
+            .thenByDescending { it.first.importance }
+            .thenByDescending { it.first.updatedAt })
+
+        val selected = mutableListOf<StoryMemoryBlock>()
+        var chars = 0
+        for ((block, score) in ranked) {
+            if (score <= 0) continue
+            if (selected.isNotEmpty() && chars + block.content.length > maxChars) break
+            selected += block
+            chars += block.content.length
+            if (chars >= maxChars) break
+        }
+        if (selected.isEmpty()) {
+            ranked.firstOrNull()?.first?.let { selected += it }
+        }
+        return buildString {
+            appendLine("BLOQUES DE MEMORIA RECUPERADOS (solo los pertinentes a esta escena):")
+            selected.forEach { block ->
+                appendLine("[${block.category.uppercase()} · ${block.title} · certeza=${block.confidence}]")
+                if (block.owner.isNotBlank()) appendLine("Responsable: ${block.owner}")
+                appendLine(block.content)
+                if (block.tags.isNotEmpty()) appendLine("Etiquetas: ${block.tags.joinToString(", ")}")
+                appendLine()
+            }
+            append("Usa estos bloques como canon. Respeta qué sabe cada personaje y no reveles información privada a quien no la conoce.")
+        }.trim()
+    }
+
+    fun mergeLegacy(memory: StoryMemory, story: Story): SegmentedStoryMemory {
+        var result = this
+        fun add(category: String, title: String, content: String, owner: String = "", tags: List<String> = emptyList(), importance: Int = 3) {
+            if (content.isBlank()) return
+            val id = stableId(category, owner, title)
+            result = result.upsert(StoryMemoryBlock(
+                id = id, category = category, owner = owner, title = title,
+                content = content, tags = tags, importance = importance
+            ))
+        }
+        add("world", "Premisa del mundo", story.premise, tags = listOf("premisa", "mundo"), importance = 4)
+        if (story.characterBackground.isNotBlank()) {
+            add("protagonist", "Trasfondo inicial del protagonista", story.characterBackground,
+                owner = story.characterName, tags = listOf("origen", "pasado", "protagonista"), importance = 5)
+        }
+        add("world", "Resumen canónico", memory.summary, tags = listOf("resumen", "canon"), importance = 4)
+        memory.characters.forEach { value ->
+            val name = value.substringBefore(":").trim().ifBlank { "Personaje" }
+            add("character", "Ficha de $name", value, owner = name, tags = listOf("personaje", name.lowercase()), importance = 4)
+        }
+        memory.relationships.forEachIndexed { index, value ->
+            add("relationship", "Relación ${index + 1}", value, tags = listOf("relación", "vínculo"), importance = 3)
+        }
+        memory.facts.forEachIndexed { index, value ->
+            add("world", "Hecho canónico ${index + 1}", value, tags = listOf("hecho", "canon"), importance = 3)
+        }
+        memory.locations.forEach { value ->
+            add("world", "Localización: ${value.take(70)}", value, tags = listOf("lugar", "localización"), importance = 3)
+        }
+        memory.openThreads.forEachIndexed { index, value ->
+            add("plot", "Trama pendiente ${index + 1}", value, tags = listOf("trama", "pendiente"), importance = 3)
+        }
+        add("protagonist", "Trasfondo confirmado del protagonista", memory.protagonistBackground,
+            owner = story.characterName, tags = listOf("pasado", "recuerdo", "origen"), importance = 5)
+        memory.protagonistBackgroundUnknowns.forEachIndexed { index, value ->
+            add("protagonist", "Incógnita del pasado ${index + 1}", value, owner = story.characterName,
+                tags = listOf("incógnita", "misterio"), importance = 3)
+        }
+        memory.protagonistBackgroundHypotheses.forEachIndexed { index, value ->
+            add("protagonist", "Hipótesis del pasado ${index + 1}", value, owner = story.characterName,
+                tags = listOf("hipótesis", "no confirmado"), importance = 2)
+        }
+        return result
+    }
+
+    companion object {
+        const val DEFAULT_CONTEXT_CHARS = 5200
+        private const val MAX_BLOCKS = 500
+
+        private fun tokenize(value: String): Set<String> =
+            Regex("""[\p{L}\p{N}]{3,}""").findAll(value.lowercase())
+                .map { it.value }.toSet()
+
+        private fun stableId(category: String, owner: String, title: String): String =
+            UUID.nameUUIDFromBytes("$category|$owner|$title".toByteArray(StandardCharsets.UTF_8)).toString()
+
+        fun fromJson(raw: String): SegmentedStoryMemory? = runCatching {
+            val json = JSONObject(raw)
+            val array = json.optJSONArray("blocks") ?: JSONArray()
+            val parsed = (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val title = item.optString("title").trim()
+                val content = item.optString("content").trim()
+                if (title.isBlank() || content.isBlank()) return@mapNotNull null
+                val tagsArray = item.optJSONArray("tags") ?: JSONArray()
+                val tags = (0 until tagsArray.length()).map { tagsArray.optString(it) }
+                    .filter { it.isNotBlank() }.distinct().take(24)
+                val category = item.optString("category", "world").take(32)
+                val owner = item.optString("owner").take(100)
+                StoryMemoryBlock(
+                    id = item.optString("id").ifBlank { stableId(category, owner, title) },
+                    category = category,
+                    owner = owner,
+                    title = title.take(160),
+                    content = content.take(30000),
+                    tags = tags,
+                    confidence = item.optString("confidence", "confirmed").take(24),
+                    importance = item.optInt("importance", 3).coerceIn(1, 5),
+                    updatedAt = item.optLong("updated_at", System.currentTimeMillis())
+                )
+            }.takeLast(MAX_BLOCKS)
+            SegmentedStoryMemory(parsed, json.optLong("updated_at", System.currentTimeMillis()))
+        }.getOrNull()
+
+        /** Accepts the Orchestrator's JSON response while preserving older blocks. */
+        fun mergeOrchestratorJson(raw: String, previous: SegmentedStoryMemory): SegmentedStoryMemory {
+            val start = raw.indexOf('{')
+            val end = raw.lastIndexOf('}')
+            if (start < 0 || end <= start) return previous
+            val parsed = fromJson(raw.substring(start, end + 1)) ?: return previous
+            return previous.merge(parsed)
+        }
+    }
+}
