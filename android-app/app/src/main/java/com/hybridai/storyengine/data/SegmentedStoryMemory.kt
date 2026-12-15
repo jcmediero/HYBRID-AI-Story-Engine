@@ -102,8 +102,7 @@ data class SegmentedStoryMemory(
                 "character" -> owner.isBlank() || owner in mentionedOwners
                 "relationship", "secret", "knowledge" -> {
                     val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
-                    readers.any { it in mentionedOwners } ||
-                        (readers.isEmpty() && owner.isNotBlank() && owner in mentionedOwners)
+                    readers.any { it in mentionedOwners }
                 }
                 else -> true
             }
