@@ -106,7 +106,13 @@ class VaultStore(context: Context) {
             .putLong("memory_update_generation_$storyId", next.generation)
             .putBoolean("memory_update_pending_$storyId", true)
             .commit()
-        check(saved) { "No se pudo guardar el estado pendiente de memoria." }
+        if (!saved) {
+            // Keep the in-memory pending marker and retry persistence asynchronously.
+            preferences.edit()
+                .putLong("memory_update_generation_$storyId", next.generation)
+                .putBoolean("memory_update_pending_$storyId", true)
+                .apply()
+        }
         MemoryUpdateTicket(storyId, generation)
     }
 
@@ -157,7 +163,12 @@ class VaultStore(context: Context) {
         if (personalityMemory != null) {
             editor.putString("personality_memory_${ticket.storyId}", encrypt(personalityMemory.toJson()))
         }
-        check(editor.commit()) { "No se pudo guardar la actualización de memoria." }
+        val saved = editor.commit()
+        if (!saved) {
+            // A failed disk commit must never leave the in-memory queue marked complete.
+            preferences.edit().putBoolean("memory_update_pending_${ticket.storyId}", true).apply()
+            return@synchronized false
+        }
         true
     }
 
