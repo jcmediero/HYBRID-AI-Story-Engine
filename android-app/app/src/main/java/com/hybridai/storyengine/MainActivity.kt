@@ -358,6 +358,7 @@ class MainActivity : FragmentActivity() {
                         "Narra en español natural el mundo y los personajes secundarios. El jugador controla al protagonista: nunca decidas sus palabras, pensamientos, emociones ni acciones. " +
                         "El historial es memoria de lo sucedido, no texto que debas reescribir. Responde a la intervención más reciente; no recapitules ni repitas frases, descripciones o advertencias ya narradas. " +
                         "Haz avanzar la escena con consecuencias concretas y coherentes. Distingue hechos confirmados de posibilidades; no inventes la ubicación, estado o identidad de personajes sin fundamento. " +
+                        "Si el trasfondo del protagonista está vacío o incompleto, puedes desarrollarlo gradualmente mediante recuerdos, pistas, conversaciones y revelaciones coherentes; no lo vuelques de golpe ni contradigas datos aportados. " +
                         "Responde preguntas concretas con información concreta cuando el canon la permita. Si algo se desconoce, conserva esa incertidumbre sin sustituirla por frases vagas repetidas. " +
                         "Respeta hechos, conocimientos, continuidad y personalidad. Los paréntesis son instrucciones meta, no diálogo.\n\n"
                     )
@@ -532,10 +533,12 @@ class MainActivity : FragmentActivity() {
                             "Distingue hechos confirmados, información desconocida y tramas pendientes. " +
                             "Registra cambios importantes de personajes, relaciones, conocimientos, lugares y acontecimientos. " +
                             "Responde ÚNICAMENTE con un objeto JSON válido, sin Markdown ni texto adicional, con esta estructura exacta: " +
-                            """{"summary":"resumen acumulativo breve","characters":["personaje: rasgos y estado actual"],"relationships":["relación confirmada"],"facts":["hecho canónico"],"locations":["lugar conocido"],"open_threads":["trama o pregunta pendiente"]}""" +
+                            """{"summary":"resumen acumulativo breve","characters":["personaje: rasgos y estado actual"],"relationships":["relación confirmada"],"facts":["hecho canónico"],"locations":["lugar conocido"],"open_threads":["trama o pregunta pendiente"],"protagonist_background":"trasfondo confirmado y acumulativo del protagonista","protagonist_background_unknowns":["aspecto del pasado aún desconocido"],"protagonist_background_hypotheses":["hipótesis no confirmada"]}""" +
                             "\nMantén los datos anteriores que sigan vigentes, corrige solo contradicciones explícitas y elimina duplicados. " +
-                            "Cada elemento debe ser breve y concreto. Limita cada lista a 20 elementos.\n" +
-                            "PREMISA: ${story.premise.take(700)}\nMEMORIA PREVIA:\n${memoryBeforeTurn.toPromptText()}\n" +
+                            "Cada elemento debe ser breve y concreto. Limita cada lista a 20 elementos. " +
+                            "El trasfondo del protagonista debe crecer gradualmente a partir de datos revelados en la escena o aportados por el jugador. Si el Narrador acaba de revelar un recuerdo o dato del pasado, archívalo como confirmado. No inventes una biografía completa por rellenar espacio. " +
+                            "Separa hechos confirmados, incógnitas e hipótesis; nunca conviertas una hipótesis en recuerdo real. Si no hay datos nuevos, conserva el trasfondo previo sin cambios.\n" +
+                            "PREMISA: ${story.premise.take(700)}\nTRASFONDO INICIAL DEL JUGADOR: ${story.characterBackground.take(700)}\nMEMORIA PREVIA:\n${memoryBeforeTurn.toPromptText()}\n" +
                             "INSTRUCCIONES PRIORITARIAS DEL JUGADOR ENTRE PARÉNTESIS:\n" +
                             (playerInstructions.joinToString("\n").ifBlank { "Ninguna en este turno." }) +
                             "\nHISTORIAL RECIENTE:\n${memoryHistory}"
