@@ -182,6 +182,11 @@ class NativeLlamaEngine(
                 powerManager?.addThermalStatusListener(appContext.mainExecutor, thermalListener)
             }
             val result = try {
+                // Close the small race between the initial thermal check and
+                // listener registration before entering native inference.
+                if (role == EngineRole.ORCHESTRATOR && shouldDeferBackgroundWork(currentThermalStatus())) {
+                    throw BackgroundWorkDeferredException()
+                }
                 bridge.nativeGenerate(
                     handle,
                     prompt,
