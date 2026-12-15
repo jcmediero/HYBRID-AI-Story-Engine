@@ -332,6 +332,7 @@ class MainActivity : FragmentActivity() {
                 check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
                 val answerParts = splitNarrativeSegments(answer)
                 val narratorMetrics = engine.lastMetrics
+                val narratorModelInfo = engine.lastModelInfo
                 persist(updated + answerParts.map { ChatMessage(role = "assistant", text = it) }, story)
                 val responseNotice = if (answerParts.size > 1) {
                     "Escena dividida automáticamente en ${answerParts.size} mensajes."
@@ -340,6 +341,7 @@ class MainActivity : FragmentActivity() {
                 }
 
                 var memoryUpdateNotice = ""
+                var orchestratorDiagnostics = ""
                 if (shouldRunOrchestrator) {
                     notice = "Respuesta guardada. Actualizando continuidad…"
                     streamingStatus = "El Orquestador está archivando los cambios importantes…"
@@ -373,6 +375,9 @@ class MainActivity : FragmentActivity() {
                         val rawMemory = withContext(Dispatchers.Default) {
                             engine.generate(memoryPrompt, EngineRole.ORCHESTRATOR)
                         }
+                        val orchestratorMetrics = engine.lastMetrics
+                        val orchestratorModelInfo = engine.lastModelInfo
+                        orchestratorDiagnostics = " · Orquestador [$orchestratorModelInfo] · $orchestratorMetrics"
                         val updatedMemory = StoryMemory.fromJson(rawMemory)
                         if (updatedMemory != null) {
                             val savedMemory = updatedMemory.copy(
@@ -403,7 +408,9 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 notice = responseNotice +
+                    " · Narrador [$narratorModelInfo]" +
                     narratorMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() +
+                    orchestratorDiagnostics +
                     memoryUpdateNotice
             } catch (error: ThermalProtectionException) {
                 streamingText = ""
