@@ -419,6 +419,9 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
                 formatted_input += message_roles[i] + ": " + message_contents[i] + "\n";
             }
         }
+        if (structured_chat && chat_template && formatted_input == input) {
+            throw std::runtime_error("La plantilla de chat GGUF no pudo procesar los mensajes estructurados.");
+        }
 
         const auto tokenization_started = std::chrono::steady_clock::now();
         const int cap = std::max(512, static_cast<int>(formatted_input.size()) * 4 + 16);
