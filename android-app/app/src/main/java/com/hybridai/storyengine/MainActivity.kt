@@ -299,7 +299,7 @@ class MainActivity : FragmentActivity() {
             diagnosticReport = ""
             val continuityTrigger = shouldUpdateContinuity(promptText, storyMemory)
             val backgroundClueTrigger = !isOpening && !isContinuation &&
-                Regex("""(?iu)\\b(recuerdo|recordé|recordaba|pasado|antes|infancia|niñez|familia|madre|padre|hermana|hermano|nací|crecí|vivía|trabajaba|origen|cuando era|de pequeño|de pequeña)\\b""")
+                Regex("""(?iu)\b(recuerdo|recordé|recordaba|pasado|antes|infancia|niñez|familia|madre|padre|hermana|hermano|nací|crecí|vivía|trabajaba|origen|cuando era|de pequeño|de pequeña)\b""")
                     .containsMatchIn(promptText)
             val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation &&
                 (continuityTrigger || backgroundClueTrigger)
@@ -348,7 +348,10 @@ class MainActivity : FragmentActivity() {
                 val hasCanonicalContinuity = memoryBeforeTurn.summary.isNotBlank() ||
                     memoryBeforeTurn.characters.isNotEmpty() || memoryBeforeTurn.relationships.isNotEmpty() ||
                     memoryBeforeTurn.facts.isNotEmpty() || memoryBeforeTurn.locations.isNotEmpty() ||
-                    memoryBeforeTurn.openThreads.isNotEmpty()
+                    memoryBeforeTurn.openThreads.isNotEmpty() ||
+                    memoryBeforeTurn.protagonistBackground.isNotBlank() ||
+                    memoryBeforeTurn.protagonistBackgroundUnknowns.isNotEmpty() ||
+                    memoryBeforeTurn.protagonistBackgroundHypotheses.isNotEmpty()
                 narratorPhase = true
                 notice = "El Narrador está escribiendo la respuesta…"
                 streamingText = ""
@@ -441,6 +444,9 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                 }.trim()
+                val narratorRevealsBackstory = !isOpening && orchestratorLoaded &&
+                    Regex("""(?iu)\b(recuerdo|recordó|recordaba|infancia|niñez|de pequeño|de pequeña|años atrás|cuando era niño|cuando era niña|su madre|su padre|su familia|antes de llegar|en el pasado)\b""")
+                        .containsMatchIn(answer)
                 streamingText = ""
                 streamingStatus = ""
                 check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
@@ -509,7 +515,7 @@ class MainActivity : FragmentActivity() {
 
                 var memoryUpdateNotice = ""
                 var orchestratorDiagnostics = ""
-                if (shouldRunOrchestrator) {
+                if (shouldRunOrchestrator || narratorRevealsBackstory) {
                     val orchestratorModelBeforeRun = engine.modelInfo(EngineRole.ORCHESTRATOR)
                     orchestratorDiagnostics = " · Orquestador INICIADO [$orchestratorModelBeforeRun]"
                     notice = "Respuesta guardada. Actualizando continuidad…"
