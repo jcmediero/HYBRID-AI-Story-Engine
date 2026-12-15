@@ -221,7 +221,7 @@ class MainActivity : FragmentActivity() {
 
         // A deletion invalidates the Orchestrator's accumulated summary. Reset it
         // rather than allowing facts from erased turns to leak into future prompts.
-        storyMemory = StoryMemory()
+        storyMemory = StoryMemory(protagonistBackground = story.characterBackground.take(1200))
         vault.writeStoryMemory(story.id, storyMemory)
 
         // Rebuild lightweight identity memory only from the surviving player turns.
@@ -339,6 +339,11 @@ class MainActivity : FragmentActivity() {
                 } else {
                     ""
                 }
+                // Preserve user-supplied protagonist background as confirmed canon even when the Orchestrator is not loaded.
+                if (story.characterBackground.isNotBlank() && storyMemory.protagonistBackground.isBlank()) {
+                    storyMemory = storyMemory.copy(protagonistBackground = story.characterBackground.take(1200))
+                    vault.writeStoryMemory(story.id, storyMemory)
+                }
                 val memoryBeforeTurn = storyMemory
                 val playerInstructions = extractParentheticalInstructions(promptText)
                 val narratorInstructions = playerInstructions.filterNot(::isPersonalityOnlyDirection)
@@ -360,9 +365,12 @@ class MainActivity : FragmentActivity() {
                     append(
                         "Narra en español natural el mundo y los personajes secundarios. El jugador controla al protagonista: nunca decidas sus palabras, pensamientos, emociones ni acciones. " +
                         "El historial es memoria de lo sucedido, no texto que debas reescribir. Responde a la intervención más reciente; no recapitules ni repitas frases, descripciones o advertencias ya narradas. " +
+                        "Atiende primero la acción, pregunta o descubrimiento más reciente del jugador. Desarrolla su consecuencia directa antes de cambiar de foco o introducir una amenaza nueva. " +
                         "Haz avanzar la escena con consecuencias concretas y coherentes. Distingue hechos confirmados de posibilidades; no inventes la ubicación, estado o identidad de personajes sin fundamento. " +
                         "Si el trasfondo del protagonista está vacío o incompleto, puedes desarrollarlo gradualmente mediante recuerdos, pistas, conversaciones y revelaciones coherentes; no lo vuelques de golpe ni contradigas datos aportados. " +
                         "Responde preguntas concretas con información concreta cuando el canon la permita. Si algo se desconoce, conserva esa incertidumbre sin sustituirla por frases vagas repetidas. " +
+                        "Usa longitud narrativa adaptativa: normalmente 30-100 palabras. Diálogos, reacciones y acciones sencillas: 30-60; escenas normales: 50-80; descubrimientos importantes: 70-100. No rellenes para alcanzar un mínimo y supera ese rango solo si la escena lo necesita. " +
+                        "Prefiere prosa clara, directa y visual; evita metáforas encadenadas, monólogos internos extensos, recapitulaciones y reflexiones profundas que no hagan avanzar la escena. " +
                         "Respeta hechos, conocimientos, continuidad y personalidad. Los paréntesis son instrucciones meta, no diálogo.\n\n"
                     )
                     append("TÍTULO: ${story.title.take(100)}\n")
@@ -377,7 +385,7 @@ class MainActivity : FragmentActivity() {
                         append("INSTRUCCIONES DEL JUGADOR:\n${narratorInstructions.joinToString("\n")}\n")
                     }
                     if (isOpening) {
-                        append("Escribe una apertura inmersiva de 80-140 palabras. Presenta el entorno y algo que ocurre, sin decidir acciones del protagonista.")
+                        append("Escribe una apertura inmersiva de 60-100 palabras. Presenta el entorno y un acontecimiento concreto, sin decidir acciones del protagonista.")
                     }
                 }
                 // Old Narrator turns may contain a repeated loop. Keep the newest occurrence
@@ -826,7 +834,12 @@ class MainActivity : FragmentActivity() {
                         undoNarrativeMemory = null
                         undoPersonalityMemory = null
                         suppressAutoOpening = vault.readOpeningSuppressed(story.id)
-                        storyMemory = vault.readStoryMemory(story.id)
+                        val loadedStoryMemory = vault.readStoryMemory(story.id)
+                        storyMemory = if (loadedStoryMemory.protagonistBackground.isBlank() && story.characterBackground.isNotBlank()) {
+                            loadedStoryMemory.copy(protagonistBackground = story.characterBackground.take(1200)).also {
+                                vault.writeStoryMemory(story.id, it)
+                            }
+                        } else loadedStoryMemory
                         narrativeMemory = vault.readNarrativeMemory(story.id)
                         personalityMemory = vault.readPersonalityMemory(story.id)
                         undoPersonalityMemory = null
