@@ -5,7 +5,7 @@ package com.hybridai.storyengine
  * It is kept separate from story memory and included in every Narrator prompt.
  */
 internal object NarratorCoreRules {
-    const val VERSION = 2
+    const val VERSION = 3
 
     private val commandments = listOf(
         "AGENCIA: nunca decidas ni inventes palabras, pensamientos, emociones, decisiones o acciones del protagonista controlado por el jugador.",
