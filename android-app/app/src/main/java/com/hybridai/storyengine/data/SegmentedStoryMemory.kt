@@ -88,7 +88,16 @@ data class SegmentedStoryMemory(
         val mentionedOwners = blocks.map { it.owner.trim().lowercase() }
             .filter { owner -> owner.isNotBlank() && mentionsPhrase(owner) }
             .toSet()
-        val ranked = blocks.map { block ->
+        // When a scene explicitly names one or more characters, do not expose
+        // another character's private character/relationship blocks as fallback.
+        // Ownerless world facts remain eligible, and scenes naming several
+        // characters can still retrieve each of their respective profiles.
+        val eligibleBlocks = if (mentionedOwners.isEmpty()) blocks else blocks.filter { block ->
+            block.category !in setOf("character", "relationship") ||
+                block.owner.isBlank() ||
+                block.owner.trim().lowercase() in mentionedOwners
+        }
+        val ranked = eligibleBlocks.map { block ->
             // Search beyond the opening paragraph: long memories often place a key
             // name or event well after the first 1,800 characters.
             val searchable = (
