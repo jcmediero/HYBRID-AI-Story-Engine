@@ -108,9 +108,9 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
         // Match the Narrator's larger context so a full initial prompt can be
         // evaluated in one logical batch instead of hitting the old 2048-token cap.
         context_params.n_batch = std::min<uint32_t>(context_params.n_ctx, 4096);
-        // Enable llama.cpp's internal timing counters for the Alpha 33 profiling build.
-        // The library defaults no_perf=true, which leaves prompt timing at zero.
-        context_params.no_perf = false;
+        // Use the app's steady_clock measurements around llama_decode for profiling.
+        // Keep llama.cpp's optional internal counters disabled to avoid their overhead.
+        context_params.no_perf = true;
         context_params.n_threads = std::clamp(static_cast<int>(thread_count), 1, 16);
         context_params.n_threads_batch = context_params.n_threads;
         session->generation_threads = context_params.n_threads;
@@ -197,9 +197,6 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         ModelSession & s = *found->second;
         active_session = &s;
         g_last_metrics.clear();
-        // Reset llama.cpp counters so the next snapshot describes this request only.
-        llama_perf_context_reset(s.context);
-
         jclass callback_class = callback ? env->GetObjectClass(callback) : nullptr;
         jmethodID progress_method = callback_class
             ? env->GetMethodID(callback_class, "onProgress", "(Ljava/lang/String;Ljava/lang/String;)V")
@@ -358,9 +355,11 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         const auto prefill_started = std::chrono::steady_clock::now();
         int decode_status = 0;
         size_t processed_tokens = 0;
-        long long chunk_min_ms = std::numeric_limits<long long>::max();
-        long long chunk_max_ms = 0;
-        long long chunk_total_ms = 0;
+        // Measure each outer llama_decode call at microsecond resolution.
+        // This includes llama.cpp's internal ubatches.
+        long long decode_min_us = std::numeric_limits<long long>::max();
+        long long decode_max_us = 0;
+        long long decode_total_us = 0;
         size_t chunk_count_total = 0;
         while (processed_tokens < new_token_count) {
             if (g_cancel_requested.load()) {
@@ -396,11 +395,11 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             const auto chunk_started = std::chrono::steady_clock::now();
             decode_status = llama_decode(s.context, batch);
             const auto chunk_finished = std::chrono::steady_clock::now();
-            const auto chunk_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            const auto decode_us = std::chrono::duration_cast<std::chrono::microseconds>(
                 chunk_finished - chunk_started).count();
-            chunk_min_ms = std::min(chunk_min_ms, chunk_ms);
-            chunk_max_ms = std::max(chunk_max_ms, chunk_ms);
-            chunk_total_ms += chunk_ms;
+            decode_min_us = std::min(decode_min_us, decode_us);
+            decode_max_us = std::max(decode_max_us, decode_us);
+            decode_total_us += decode_us;
             ++chunk_count_total;
             processed_tokens += chunk_count;
             if (decode_status == 2 || g_cancel_requested.load()) {
@@ -432,22 +431,26 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         const auto prefill_finished = std::chrono::steady_clock::now();
         const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
             prefill_finished - prefill_started).count();
-        const auto prefill_perf = llama_perf_context(s.context);
-        const long long chunk_avg_ms = chunk_count_total > 0
-            ? chunk_total_ms / static_cast<long long>(chunk_count_total) : 0;
+        const long long decode_avg_us = chunk_count_total > 0
+            ? decode_total_us / static_cast<long long>(chunk_count_total) : 0;
+        const long long prefill_overhead_us = std::max<long long>(
+            0, prefill_ms * 1000 - decode_total_us);
+        const double decode_tokens_per_second = decode_total_us > 0
+            ? static_cast<double>(new_token_count) * 1000000.0 /
+                static_cast<double>(decode_total_us)
+            : 0.0;
         const std::string prefill_profile =
             " · lote " + std::to_string(llama_n_batch(s.context)) +
             " · micro-lote " + std::to_string(llama_n_ubatch(s.context)) +
             " · hilos gen/batch " + std::to_string(s.generation_threads) + "/" + std::to_string(s.batch_threads) +
-            " · bloques " + std::to_string(chunk_count_total) +
-            " · bloque min/media/max " + std::to_string(chunk_min_ms) + "/" +
-            std::to_string(chunk_avg_ms) + "/" + std::to_string(chunk_max_ms) + " ms" +
-            " · diagnóstico KV: " + cache_diagnostic +
-            " · ggml prefill interno " + std::to_string(prefill_perf.t_p_eval_ms) + " ms/" +
-            std::to_string(prefill_perf.n_p_eval) + " tokens · reutilización de grafo " +
-            std::to_string(prefill_perf.n_reused) + " · realloc grafo igual/distinto " +
-            std::to_string(prefill_perf.n_reallocs_same) + "/" +
-            std::to_string(prefill_perf.n_reallocs_diff);
+            " · llamadas llama_decode " + std::to_string(chunk_count_total) +
+            " · tokens nuevos prefill " + std::to_string(new_token_count) +
+            " · llama_decode total/min/media/max " + std::to_string(decode_total_us) + "/" +
+            std::to_string(decode_min_us) + "/" + std::to_string(decode_avg_us) + "/" +
+            std::to_string(decode_max_us) + " us" +
+            " · rendimiento decode " + std::to_string(decode_tokens_per_second) + " tokens/s" +
+            " · preparación fuera de decode " + std::to_string(prefill_overhead_us) + " us" +
+            " · diagnóstico KV: " + cache_diagnostic;
         s.cached_prompt_tokens = tokens;
         s.cache_valid = true;
         report("Prompt procesado en " + std::to_string(prefill_ms) + " ms (" +
