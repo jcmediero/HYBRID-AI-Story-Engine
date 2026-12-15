@@ -410,6 +410,77 @@ class VaultStore(context: Context) {
         }
     }
 
+    /**
+     * Atomically persist an edited history, all derived memory documents, and a
+     * fresh Orchestrator generation/cursor. Call from Dispatchers.IO because
+     * commit() is synchronous. Failure returns null without a partial apply().
+     */
+    fun commitHistoryMutation(
+        storyId: String,
+        messages: List<ChatMessage>,
+        storyMemory: StoryMemory,
+        segmentedMemory: SegmentedStoryMemory,
+        narrativeMemory: NarrativeMemory,
+        personalityMemory: CharacterPersonalityMemory
+    ): List<ChatMessage>? = synchronized(memoryUpdateLock) {
+        val encoded = preferences.getString("messages_$storyId", null)
+        val existing = encoded?.let { runCatching { JSONArray(decrypt(it)) }.getOrNull() }
+        val knownSequences = mutableMapOf<String, Long>()
+        if (existing != null) {
+            for (index in 0 until existing.length()) {
+                val item = existing.getJSONObject(index)
+                val id = item.optString("id")
+                val sequence = item.optLong("sequence", 0L)
+                if (id.isNotBlank() && sequence > 0L) knownSequences[id] = sequence
+            }
+        }
+        var next = maxOf(
+            preferences.getLong("message_sequence_counter_$storyId", 0L),
+            knownSequences.values.maxOrNull() ?: 0L,
+            messages.maxOfOrNull { it.sequence } ?: 0L
+        )
+        val usedSequences = mutableSetOf<Long>()
+        val assigned = messages.map { message ->
+            val stable = knownSequences[message.id] ?: message.sequence.takeIf { it > 0L }
+            val sequence = if (stable != null && usedSequences.add(stable)) {
+                stable
+            } else {
+                check(next < Long.MAX_VALUE) { "Se agotó la secuencia de mensajes de esta historia." }
+                next += 1L
+                while (!usedSequences.add(next)) {
+                    check(next < Long.MAX_VALUE) { "Se agotó la secuencia de mensajes de esta historia." }
+                    next += 1L
+                }
+                next
+            }
+            message.copy(sequence = sequence)
+        }
+        val messageArray = JSONArray()
+        assigned.forEach { message ->
+            messageArray.put(JSONObject()
+                .put("id", message.id)
+                .put("role", message.role)
+                .put("text", message.text)
+                .put("timestamp", message.timestamp)
+                .put("isIncomplete", message.isIncomplete)
+                .put("sequence", message.sequence))
+        }
+        val generation = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId)).first.generation
+        val editor = preferences.edit()
+            .putString("messages_$storyId", encrypt(messageArray.toString()))
+            .putLong("message_sequence_counter_$storyId", maxOf(next, assigned.maxOfOrNull { it.sequence } ?: 0L))
+            .putInt("message_sequence_schema_$storyId", 1)
+            .putLong("memory_update_generation_$storyId", generation)
+            .putBoolean("memory_update_pending_$storyId", true)
+            .putLong("orchestrator_recovery_cursor_$storyId", 0L)
+            .putBoolean("opening_suppressed_$storyId", true)
+            .putString("story_memory_$storyId", encrypt(storyMemory.toJson()))
+            .putString("segmented_memory_$storyId", encrypt(segmentedMemory.toJson()))
+            .putString("narrative_memory_$storyId", encrypt(narrativeMemory.toJson()))
+            .putString("personality_memory_$storyId", encrypt(personalityMemory.toJson()))
+        if (editor.commit()) assigned else null
+    }
+
     fun readDiagnosticReport(storyId: String): String {
         val encoded = preferences.getString("diagnostic_report_$storyId", null) ?: return ""
         return runCatching { decrypt(encoded) }.getOrElse { "" }
