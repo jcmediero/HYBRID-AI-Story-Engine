@@ -19,7 +19,8 @@ data class MemoryUpdateState(
  */
 internal object MemoryUpdateLedger {
     fun begin(state: MemoryUpdateState): Pair<MemoryUpdateState, Long> {
-        val nextGeneration = if (state.generation == Long.MAX_VALUE) 1L else state.generation + 1L
+        check(state.generation < Long.MAX_VALUE) { "Se agotó el contador de actualizaciones de memoria." }
+        val nextGeneration = state.generation + 1L
         return MemoryUpdateState(nextGeneration, pending = true) to nextGeneration
     }
 
