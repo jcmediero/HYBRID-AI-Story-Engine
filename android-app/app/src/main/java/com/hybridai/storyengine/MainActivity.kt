@@ -570,7 +570,11 @@ class MainActivity : FragmentActivity() {
                 var memoryUpdateNotice = ""
                 var orchestratorDiagnostics = ""
                 if (shouldRunOrchestrator || narratorRevealsBackstory) {
-                    vault.writeMemoryUpdatePending(story.id, true)
+                    // Persist the generation before background work. Older attempts can no
+                    // longer clear or reopen the state owned by a newer update.
+                    val memoryTicket = withContext(Dispatchers.IO) {
+                        vault.beginMemoryUpdate(story.id)
+                    }
                     // Give the player a short head start. If another turn arrives,
                     // its entry point cancels this work and leaves the memory pending.
                     delay(1200)
@@ -622,16 +626,19 @@ class MainActivity : FragmentActivity() {
                         orchestratorActive = false
                         if (!turnGate.isCurrent(thisTurnId)) {
                             memoryUpdateNotice = " · memoria pendiente: se priorizó una nueva intervención"
-                            vault.writeMemoryUpdatePending(story.id, true)
                         } else {
                         val orchestratorMetrics = engine.lastMetrics
                         val orchestratorModelInfo = engine.modelInfo(EngineRole.ORCHESTRATOR)
                         orchestratorDiagnostics = " · Orquestador COMPLETADO [$orchestratorModelInfo] · $orchestratorMetrics"
                         val updatedMemory = StoryMemory.fromJson(rawMemory)
                         val personalityWithProposals = personalityMemory.mergeProposalsFromOrchestrator(rawMemory, narrativeMemory)
-                        if (personalityWithProposals != personalityMemory) {
-                            personalityMemory = personalityWithProposals
-                            vault.writePersonalityMemory(story.id, personalityWithProposals)
+                        if (updatedMemory == null && personalityWithProposals != personalityMemory) {
+                            val savedProposals = withContext(Dispatchers.IO) {
+                                vault.writePersonalityMemoryForUpdate(memoryTicket, personalityWithProposals) {
+                                    turnGate.isCurrent(thisTurnId)
+                                }
+                            }
+                            if (savedProposals) personalityMemory = personalityWithProposals
                         }
                         if (updatedMemory != null) {
                             val savedMemory = updatedMemory.copy(
@@ -660,39 +667,48 @@ class MainActivity : FragmentActivity() {
                                     .distinctBy { it.trim().lowercase() }.takeLast(30),
                                 updatedAt = System.currentTimeMillis()
                             )
-                            vault.writeStoryMemory(story.id, savedMemory)
-                            storyMemory = savedMemory
-                            segmentedMemory = SegmentedStoryMemory.mergeOrchestratorJson(rawMemory, memoryArchiveForTurn)
+                            val updatedSegmentedMemory = SegmentedStoryMemory.mergeOrchestratorJson(rawMemory, memoryArchiveForTurn)
                                 .mergeLegacy(savedMemory, story)
-                            vault.writeSegmentedStoryMemory(story.id, segmentedMemory)
-                            vault.writeMemoryUpdatePending(story.id, false)
-                            memoryUpdateNotice = " · continuidad segmentada actualizada (${segmentedMemory.blocks.size} bloques)"
+                            val committed = withContext(Dispatchers.IO) {
+                                vault.commitMemoryUpdate(
+                                    ticket = memoryTicket,
+                                    storyMemory = savedMemory,
+                                    segmentedMemory = updatedSegmentedMemory,
+                                    personalityMemory = personalityWithProposals.takeIf { it != personalityMemory },
+                                    shouldCommit = { turnGate.isCurrent(thisTurnId) }
+                                )
+                            }
+                            if (committed) {
+                                if (personalityWithProposals != personalityMemory) {
+                                    personalityMemory = personalityWithProposals
+                                }
+                                storyMemory = savedMemory
+                                segmentedMemory = updatedSegmentedMemory
+                                memoryUpdateNotice = " · continuidad segmentada actualizada (${segmentedMemory.blocks.size} bloques)"
+                            } else {
+                                memoryUpdateNotice = " · memoria pendiente: una actualización más reciente tiene prioridad"
+                            }
                         } else {
                             memoryUpdateNotice = " · continuidad pendiente de revisar"
                         }
                         }
                     } catch (error: CancellationException) {
                         orchestratorActive = false
-                        vault.writeMemoryUpdatePending(story.id, true)
                         throw error
                     } catch (error: GenerationCancelledException) {
                         orchestratorActive = false
-                        vault.writeMemoryUpdatePending(story.id, true)
                         orchestratorDiagnostics = " · Orquestador DETENIDO [$orchestratorModelBeforeRun] · ${engine.lastMetrics}"
                         memoryUpdateNotice = " · actualización de continuidad pendiente; se priorizó la conversación"
                     } catch (error: BackgroundWorkDeferredException) {
                         orchestratorActive = false
-                        vault.writeMemoryUpdatePending(story.id, true)
                         orchestratorDiagnostics = " · Orquestador APLAZADO POR TEMPERATURA [$orchestratorModelBeforeRun] · ${engine.lastMetrics}"
                         memoryUpdateNotice = " · actualización de memoria aplazada para reducir la carga térmica"
                     } catch (error: ThermalProtectionException) {
                         orchestratorActive = false
-                        vault.writeMemoryUpdatePending(story.id, true)
                         orchestratorDiagnostics = " · Orquestador INTERRUMPIDO POR TEMPERATURA [$orchestratorModelBeforeRun] · ${engine.lastMetrics}"
                         memoryUpdateNotice = " · memoria pendiente por protección térmica"
                     } catch (error: Exception) {
                         orchestratorActive = false
-                        vault.writeMemoryUpdatePending(story.id, true)
                         orchestratorDiagnostics = " · Orquestador ERROR [$orchestratorModelBeforeRun] · ${error.message ?: "error sin detalle"} · ${engine.lastMetrics}"
                         memoryUpdateNotice = " · memoria pendiente de actualizar"
                     } finally {
