@@ -70,6 +70,10 @@ jobs:
             echo "::warning::Persistent signing secrets are incomplete. This APK will use the ephemeral runner debug key and cannot be assumed update-compatible."
           fi
 
+      - name: Run JVM regression tests
+        working-directory: android-app
+        run: gradle --no-daemon :app:testDebugUnitTest
+
       - name: Build installable debug APK
         working-directory: android-app
         run: gradle --no-daemon :app:assembleDebug
