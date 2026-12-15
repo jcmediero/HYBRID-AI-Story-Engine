@@ -116,7 +116,7 @@ class SegmentedStoryMemoryTest {
         )
         val ana = StoryMemoryBlock(
             id = "ana", category = "character", owner = "Ana",
-            title = "Ficha de Ana", content = "Ana conoce el camino.", importance = 3
+            title = "Ficha de Ana", content = "Leila entra en la sala y Ana conoce el camino. Leila entra en la sala.", importance = 5
         )
 
         val result = SegmentedStoryMemory(listOf(ana, leila))
@@ -124,6 +124,34 @@ class SegmentedStoryMemoryTest {
 
         assertTrue(result.contains("Ficha de Leila"))
         assertTrue(!result.contains("Ficha de Ana"))
+    }
+
+    @Test
+    fun explicitlyMentionedCharactersAreIsolatedEvenWhenOtherProfilesMatchStrongly() {
+        val leila = StoryMemoryBlock(
+            id = "leila", category = "character", owner = "Leila",
+            title = "Ficha de Leila", content = "Leila entra en la sala.", importance = 3
+        )
+        val ana = StoryMemoryBlock(
+            id = "ana", category = "character", owner = "Ana",
+            title = "Ficha de Ana", content = "Leila entra en la sala y Ana conoce el camino.", importance = 5
+        )
+        val relationship = StoryMemoryBlock(
+            id = "ana-link", category = "relationship", owner = "Ana",
+            title = "Secreto de Ana", content = "Ana oculta una alianza.", importance = 5
+        )
+
+        val leilaOnly = SegmentedStoryMemory(listOf(ana, relationship, leila))
+            .selectForScene("LEILA entra en la sala.", knownCharacterNames = listOf("Leila", "Ana"), maxChars = 2000)
+        assertTrue(leilaOnly.contains("Ficha de Leila"))
+        assertTrue(!leilaOnly.contains("Ficha de Ana"))
+        assertTrue(!leilaOnly.contains("Secreto de Ana"))
+
+        val both = SegmentedStoryMemory(listOf(ana, relationship, leila))
+            .selectForScene("LEILA habla con ANA.", knownCharacterNames = listOf("Leila", "Ana"), maxChars = 2000)
+        assertTrue(both.contains("Ficha de Leila"))
+        assertTrue(both.contains("Ficha de Ana"))
+        assertTrue(both.contains("Secreto de Ana"))
     }
 
     @Test
