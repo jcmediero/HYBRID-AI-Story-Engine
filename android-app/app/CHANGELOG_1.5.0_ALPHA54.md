@@ -2,6 +2,9 @@
 
 - Carry request-scoped diagnostic snapshots in cancellation, thermal-block, and background-deferral exceptions.
 - Prevent a later engine request from overwriting the Orchestrator's metrics before its catch handler records the result.
-- Add regression tests proving exception diagnostics remain attached to their originating request.
+- Return an immutable `EngineGenerationResult` containing text and diagnostics before releasing the engine mutex; keep the legacy text-only API compatible.
+- Remove shared-metric reads from MainActivity success and error reporting paths.
+- Add regression tests for exception snapshots, result snapshots, canonical names, player agency, physical continuity, gradual reveals, and non-repetitive NPC dialogue.
 - Preserve Narrator/Orchestrator scheduling, thermal thresholds, thread profiles, inference parameters, and KV-cache behavior.
+- Extend the compact permanent Narrator rules without adding history or memory payload to the prompt.
 - Android versionCode: 70.
