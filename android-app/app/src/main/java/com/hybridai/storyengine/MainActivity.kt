@@ -263,8 +263,15 @@ class MainActivity : FragmentActivity() {
         }
         scope.launch {
             busy = true
-            val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation &&
-                shouldUpdateContinuity(promptText, storyMemory)
+            val continuityTrigger = shouldUpdateContinuity(promptText, storyMemory)
+            val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation && continuityTrigger
+            val orchestratorSkipReason = when {
+                !orchestratorLoaded -> "modelo no cargado"
+                isOpening -> "apertura inicial"
+                isContinuation -> "continuación manual"
+                !continuityTrigger -> "el turno no requiere actualizar la continuidad"
+                else -> ""
+            }
             notice = if (shouldRunOrchestrator) "El Orquestador está revisando un cambio importante…" else "El Narrador está preparando la escena…"
             streamingText = ""
             streamingStatus = "Iniciando motor nativo…"
@@ -343,6 +350,8 @@ class MainActivity : FragmentActivity() {
                 var memoryUpdateNotice = ""
                 var orchestratorDiagnostics = ""
                 if (shouldRunOrchestrator) {
+                    val orchestratorModelBeforeRun = engine.modelInfo(EngineRole.ORCHESTRATOR)
+                    orchestratorDiagnostics = " · Orquestador INICIADO [$orchestratorModelBeforeRun]"
                     notice = "Respuesta guardada. Actualizando continuidad…"
                     streamingStatus = "El Orquestador está archivando los cambios importantes…"
                     try {
@@ -377,7 +386,7 @@ class MainActivity : FragmentActivity() {
                         }
                         val orchestratorMetrics = engine.lastMetrics
                         val orchestratorModelInfo = engine.modelInfo(EngineRole.ORCHESTRATOR)
-                        orchestratorDiagnostics = " · Orquestador [$orchestratorModelInfo] · $orchestratorMetrics"
+                        orchestratorDiagnostics = " · Orquestador COMPLETADO [$orchestratorModelInfo] · $orchestratorMetrics"
                         val updatedMemory = StoryMemory.fromJson(rawMemory)
                         if (updatedMemory != null) {
                             val savedMemory = updatedMemory.copy(
@@ -398,14 +407,19 @@ class MainActivity : FragmentActivity() {
                     } catch (error: CancellationException) {
                         throw error
                     } catch (error: GenerationCancelledException) {
+                        orchestratorDiagnostics = " · Orquestador DETENIDO [$orchestratorModelBeforeRun] · ${engine.lastMetrics}"
                         memoryUpdateNotice = " · actualización de continuidad detenida"
                     } catch (error: ThermalProtectionException) {
+                        orchestratorDiagnostics = " · Orquestador INTERRUMPIDO POR TEMPERATURA [$orchestratorModelBeforeRun] · ${engine.lastMetrics}"
                         memoryUpdateNotice = " · memoria pendiente por protección térmica"
                     } catch (error: Exception) {
+                        orchestratorDiagnostics = " · Orquestador ERROR [$orchestratorModelBeforeRun] · ${error.message ?: "error sin detalle"} · ${engine.lastMetrics}"
                         memoryUpdateNotice = " · memoria pendiente de actualizar"
                     } finally {
                         streamingStatus = ""
                     }
+                } else {
+                    orchestratorDiagnostics = " · Orquestador NO EJECUTADO: $orchestratorSkipReason"
                 }
                 notice = responseNotice +
                     " · Narrador [$narratorModelInfo]" +
@@ -699,6 +713,7 @@ private fun StoryChatScreen(
 ) {
     var deleteTarget by remember(story.id) { mutableStateOf<Pair<Int, ChatMessage>?>(null) }
     var draft by remember(story.id) { mutableStateOf("") }
+    var diagnosticsDialogOpen by remember(story.id) { mutableStateOf(false) }
     val listState = rememberLazyListState()
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
@@ -814,7 +829,30 @@ private fun StoryChatScreen(
             onClick = { val text = draft.trim(); draft = ""; onSend(text) },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
         ) { Text(if (busy) "Generando…" else "Enviar mensaje") }
-        Text(notice, Modifier.padding(horizontal = 12.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall)
+        Text(
+            notice.take(150) + if (notice.length > 150) "…" else "",
+            Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 2
+        )
+        OutlinedButton(
+            onClick = { diagnosticsDialogOpen = true },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)
+        ) { Text("Ver diagnóstico completo") }
+    }
+    if (diagnosticsDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { diagnosticsDialogOpen = false },
+            title = { Text("Diagnóstico de motores") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    Text(notice, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { diagnosticsDialogOpen = false }) { Text("Cerrar") }
+            }
+        )
     }
     deleteTarget?.let { (index, message) ->
         AlertDialog(
