@@ -128,7 +128,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
         auto session = std::make_unique<ModelSession>();
         auto model_params = llama_model_default_params();
         model_params.n_gpu_layers = std::max(0, static_cast<int>(gpu_layers));
-        // Capture llama.cpp's CPU_KLEIDIAI buffer message during model loading.
+        // Alpha 35: capture llama.cpp's CPU_KLEIDIAI buffer message during model loading.
         // This verifies whether KleidiAI actually receives model tensors at runtime;
         // the CMake option alone only makes the kernels available.
         std::string kleidiai_log_line;
