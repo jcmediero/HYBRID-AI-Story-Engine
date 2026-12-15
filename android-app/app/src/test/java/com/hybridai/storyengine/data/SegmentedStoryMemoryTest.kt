@@ -61,7 +61,7 @@ class SegmentedStoryMemoryTest {
     fun skipsAnOversizedIntermediateBlockWhenLaterRelevantBlockFits() {
         val first = StoryMemoryBlock(
             id = "first", category = "world", title = "Alpha",
-            content = "a".repeat(45), importance = 5
+            content = "a".repeat(35), importance = 5
         )
         val tooLarge = StoryMemoryBlock(
             id = "middle", category = "world", title = "Beta",
