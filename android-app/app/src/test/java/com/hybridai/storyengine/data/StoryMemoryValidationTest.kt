@@ -55,15 +55,15 @@ class StoryMemoryValidationTest {
     }
 
     @Test
-    fun rejectsNonStringElementsInsideContinuityArrays() {
+        val malformed = completeEmptyResponse.replace("\"facts\": [],", "\"facts\": [42],")
         val malformed = completeEmptyResponse.replace("\\"facts\\": [],", "\\"facts\\": [42],")
         assertNull(StoryMemory.fromOrchestratorJson(malformed))
     }
 
     @Test
     fun rejectsMalformedCharacterDevelopmentEntries() {
-        val malformed = completeEmptyResponse.replace(
-            "\\"character_developments\\": [],",
+            "\"character_developments\": [],"
+            "\"character_developments\": [{\"target\":\"NPC\"}],"
             "\\"character_developments\\": [{\\"target\\":\\"NPC\\"}],"
         )
         assertNull(StoryMemory.fromOrchestratorJson(malformed))
@@ -71,8 +71,8 @@ class StoryMemoryValidationTest {
 
     @Test
     fun rejectsMalformedMemoryBlockEntries() {
-        val malformed = completeEmptyResponse.replace(
-            "\\"memory_blocks\\": []",
+            "\"memory_blocks\": []",
+            "\"memory_blocks\": [{\"title\":\"Secreto\",\"content\":\"No tiene estructura completa\"}]"
             "\\"memory_blocks\\": [{\\"title\\":\\"Secreto\\",\\"content\\":\\"No tiene estructura completa\\"}]"
         )
         assertNull(StoryMemory.fromOrchestratorJson(malformed))
