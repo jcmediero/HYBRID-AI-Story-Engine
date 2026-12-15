@@ -20,7 +20,9 @@ data class StoryMemoryBlock(
     val importance: Int = 3,
     val updatedAt: Long = System.currentTimeMillis(),
     /** Characters explicitly established as knowing this fact or relationship. */
-    val knownBy: List<String> = emptyList()
+    val knownBy: List<String> = emptyList(),
+    /** Legacy relationship without per-character visibility metadata. */
+    val legacyRelationship: Boolean = false
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -33,6 +35,7 @@ data class StoryMemoryBlock(
         .put("importance", importance)
         .put("updated_at", updatedAt)
         .put("known_by", JSONArray(knownBy))
+        .put("legacy_relationship", legacyRelationship)
 }
 
 data class SegmentedStoryMemory(
@@ -40,7 +43,7 @@ data class SegmentedStoryMemory(
     val updatedAt: Long = System.currentTimeMillis()
 ) {
     fun toJson(): String = JSONObject()
-        .put("version", 1)
+        .put("version", 2)
         .put("updated_at", updatedAt)
         .put("blocks", JSONArray().apply { blocks.forEach { put(it.toJson()) } })
         .toString()
@@ -57,7 +60,8 @@ data class SegmentedStoryMemory(
             existing.tags == block.tags &&
             existing.confidence == block.confidence &&
             existing.importance == block.importance &&
-            existing.knownBy == block.knownBy
+            existing.knownBy == block.knownBy &&
+            existing.legacyRelationship == block.legacyRelationship
         ) return this
         val next = blocks.filterNot { it.id == block.id } + block.copy(updatedAt = System.currentTimeMillis())
         return copy(blocks = next.takeLast(MAX_BLOCKS), updatedAt = System.currentTimeMillis())
@@ -84,11 +88,12 @@ data class SegmentedStoryMemory(
         val hasProtagonistCue = Regex(
             """(?iu)(?<![\p{L}\p{N}])(?:yo|mi|mis|recuerdo|recordé|recordaba|pasado|infancia|familia|madre|padre|hermana|hermano|origen)(?![\p{L}\p{N}])"""
         ).containsMatchIn(sceneText)
-        fun mentionsPhrase(value: String): Boolean {
+        fun containsPhrase(text: String, value: String): Boolean {
             if (value.isBlank()) return false
             val pattern = Regex("""(?iu)(?<![\p{L}\p{N}])${Regex.escape(value.trim())}(?![\p{L}\p{N}])""")
-            return pattern.containsMatchIn(sceneText)
+            return pattern.containsMatchIn(text)
         }
+        fun mentionsPhrase(value: String): Boolean = containsPhrase(sceneText, value)
         val candidateOwners = (
             blocks.flatMap { block -> listOf(block.owner) + block.knownBy } +
                 knownCharacterNames
@@ -107,8 +112,16 @@ data class SegmentedStoryMemory(
                 // Owner-less generic blocks remain eligible as shared context.
                 "character" -> owner.isBlank() || owner in mentionedOwners
                 "relationship", "secret", "knowledge" -> {
-                    val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
-                    mentionedOwners.isNotEmpty() && readers.any { it in mentionedOwners }
+                    if (block.legacyRelationship && block.category == "relationship") {
+                        // Legacy records have no trustworthy reader list. Recover only
+                        // when a named participant is present in the scene and in the fact.
+                        knownCharacterNames.any { name ->
+                            name.isNotBlank() && mentionsPhrase(name) && containsPhrase(block.content, name)
+                        }
+                    } else {
+                        val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
+                        mentionedOwners.isNotEmpty() && readers.any { it in mentionedOwners }
+                    }
                 }
                 else -> true
             }
@@ -196,13 +209,15 @@ data class SegmentedStoryMemory(
             owner: String = "",
             tags: List<String> = emptyList(),
             importance: Int = 3,
-            confidence: String = "confirmed"
+            confidence: String = "confirmed",
+            legacyRelationship: Boolean = false
         ) {
             if (content.isBlank()) return
             val id = stableId(category, owner, title)
             result = result.upsert(StoryMemoryBlock(
                 id = id, category = category, owner = owner, title = title,
-                content = content, tags = tags, importance = importance, confidence = confidence
+                content = content, tags = tags, importance = importance, confidence = confidence,
+                legacyRelationship = legacyRelationship
             ))
         }
         add("world", "Premisa del mundo", story.premise, tags = listOf("premisa", "mundo"), importance = 4)
@@ -216,7 +231,11 @@ data class SegmentedStoryMemory(
             add("character", "Ficha de $name", value, owner = name, tags = listOf("personaje", name.lowercase()), importance = 4)
         }
         memory.relationships.forEachIndexed { index, value ->
-            add("relationship", "Relación ${index + 1}", value, tags = listOf("relación", "vínculo"), importance = 3)
+            add(
+                "relationship", "Relación ${index + 1}", value,
+                tags = listOf("relación", "vínculo"), importance = 3,
+                legacyRelationship = true
+            )
         }
         memory.facts.forEachIndexed { index, value ->
             add("world", "Hecho canónico ${index + 1}", value, tags = listOf("hecho", "canon"), importance = 3)
@@ -279,7 +298,8 @@ data class SegmentedStoryMemory(
                     confidence = item.optString("confidence", "confirmed").take(24),
                     importance = item.optInt("importance", 3).coerceIn(1, 5),
                     updatedAt = item.optLong("updated_at", System.currentTimeMillis()),
-                    knownBy = knownBy
+                    knownBy = knownBy,
+                    legacyRelationship = item.optBoolean("legacy_relationship", false)
                 )
             }.takeLast(MAX_BLOCKS)
             SegmentedStoryMemory(parsed, json.optLong("updated_at", System.currentTimeMillis()))

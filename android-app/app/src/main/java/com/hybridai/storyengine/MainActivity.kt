@@ -470,7 +470,10 @@ class MainActivity : FragmentActivity() {
                 val sceneLookupText = SceneMemoryContextBuilder.build(promptText, previousNarratorReply)
                 val selectedMemoryBlocks = memoryArchiveForTurn.selectForScene(
                     sceneLookupText,
-                    memoryBeforeTurn.characters.map { it.substringBefore(":").trim() }
+                    (
+                        listOf(story.characterName).filter { it.isNotBlank() } +
+                            memoryBeforeTurn.characters.map { it.substringBefore(":").trim() }
+                    ).distinct()
                 )
                 val playerInstructions = extractParentheticalInstructions(promptText)
                 val narratorInstructions = playerInstructions.filterNot(::isPersonalityOnlyDirection)

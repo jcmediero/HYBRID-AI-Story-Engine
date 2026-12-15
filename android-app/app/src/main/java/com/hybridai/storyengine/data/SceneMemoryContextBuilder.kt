@@ -16,7 +16,7 @@ object SceneMemoryContextBuilder {
         require(maxChars > 0) { "maxChars must be positive" }
         val current = currentPlayerAction.trim()
         val previous = previousNarratorReply.trim()
-        if (current.length >= maxChars) return current.takeLast(maxChars)
+        if (current.length >= maxChars) return current.take(maxChars)
         val previousBudget = (maxChars - current.length - if (current.isNotEmpty() && previous.isNotEmpty()) 1 else 0)
             .coerceAtLeast(0)
         val boundedPrevious = previous.takeLast(previousBudget)

@@ -433,4 +433,69 @@ class SegmentedStoryMemoryTest {
         assertTrue(reverted.pendingEvolution.size == 1)
     }
 
+    @Test
+    fun legacyRelationshipIsRecoveredOnlyWhenNamedParticipantIsInScene() {
+        val legacy = StoryMemory(
+            relationships = listOf("Ana conoce el pasado de Leila."),
+            characters = listOf("Ana: exploradora", "Leila: guardiana")
+        )
+        val story = Story(title = "Prueba", premise = "Fantasía", characterName = "Ethequiel")
+        val restored = SegmentedStoryMemory.fromJson(
+            SegmentedStoryMemory().mergeLegacy(legacy, story).toJson()
+        )!!
+
+        val anaScene = restored.selectForScene("Ana entra en la sala.", knownCharacterNames = listOf("Ana", "Leila"))
+        assertTrue(anaScene.contains("Relación 1"))
+        val unrelatedScene = restored.selectForScene("Mara entra en la sala.", knownCharacterNames = listOf("Ana", "Leila"))
+        assertTrue(!unrelatedScene.contains("Relación 1"))
+    }
+
+    @Test
+    fun legacyRelationshipRequiresParticipantMentionInsideRelationshipText() {
+        val legacy = StoryMemory(
+            relationships = listOf("Existe una alianza antigua."),
+            characters = listOf("Ana: exploradora")
+        )
+        val story = Story(title = "Prueba", premise = "Fantasía", characterName = "Ethequiel")
+        val migrated = SegmentedStoryMemory().mergeLegacy(legacy, story)
+        val result = migrated.selectForScene("Ana entra en la sala.", knownCharacterNames = listOf("Ana"))
+        assertTrue(!result.contains("Relación 1"))
+    }
+
+    @Test
+    fun newRelationshipWithEmptyKnownByRemainsPrivate() {
+        val relationship = StoryMemoryBlock(
+            id = "new-private", category = "relationship", owner = "Ana",
+            title = "Relación privada", content = "Ana conoce un secreto.",
+            knownBy = emptyList()
+        )
+        val result = SegmentedStoryMemory(listOf(relationship))
+            .selectForScene("Ana entra en la sala.", knownCharacterNames = listOf("Ana"))
+        assertTrue(!result.contains("Relación privada"))
+    }
+
+    @Test
+    fun legacyRelationshipMarkerSurvivesJsonRoundTrip() {
+        val legacy = StoryMemory(relationships = listOf("Ana conoce el pasado de Leila."))
+        val migrated = SegmentedStoryMemory().mergeLegacy(
+            legacy, Story(title = "Prueba", premise = "Fantasía", characterName = "Ethequiel")
+        )
+        val restored = SegmentedStoryMemory.fromJson(migrated.toJson())!!
+        assertTrue(restored.blocks.single { it.category == "relationship" }.legacyRelationship)
+    }
+
+    @Test
+    fun legacyRelationshipCanBeRecoveredThroughProtagonistName() {
+        val story = Story(title = "Prueba", premise = "Fantasía", characterName = "Ethequiel")
+        val legacy = StoryMemory(
+            relationships = listOf("Ethequiel conoce el secreto de la antigua fortaleza.")
+        )
+        val migrated = SegmentedStoryMemory().mergeLegacy(legacy, story)
+        val result = migrated.selectForScene(
+            "Ethequiel entra en la fortaleza.",
+            knownCharacterNames = listOf(story.characterName)
+        )
+        assertTrue(result.contains("Relación 1"))
+    }
+
 }
