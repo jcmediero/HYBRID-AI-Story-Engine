@@ -87,6 +87,7 @@ class OrchestratorRecoveryPlannerTest {
             // Expected.
         }
     }
+
     @Test
     fun emptyHistoryProducesAnEmptyBatchWithoutChangingCursor() {
         val batch = OrchestratorRecoveryPlanner.plan(emptyList(), lastProcessedSequence = 12L)
@@ -96,4 +97,29 @@ class OrchestratorRecoveryPlannerTest {
         assertFalse(batch.hasMorePending)
     }
 
+    @Test
+    fun incompleteNarratorOutputIsExcludedFromBacklogAndRecentContext() {
+        val history = listOf(
+            RecoveryMessage(1L, "user", "prompt"),
+            RecoveryMessage(2L, "assistant", "partial", isIncomplete = true),
+            RecoveryMessage(3L, "user", "next turn")
+        )
+        val batch = OrchestratorRecoveryPlanner.plan(history, lastProcessedSequence = 0L)
+        assertEquals(listOf(1L, 3L), batch.pendingMessages.map { it.sequence })
+        assertEquals(listOf(1L, 3L), batch.recentContext.map { it.sequence })
+        assertEquals(3L, batch.nextCursor)
+        assertFalse(batch.hasMorePending)
+    }
+
+    @Test
+    fun incompleteTailDoesNotAdvanceCursorUntilACompleteMessageArrives() {
+        val history = listOf(
+            RecoveryMessage(1L, "user", "prompt"),
+            RecoveryMessage(2L, "assistant", "partial", isIncomplete = true)
+        )
+        val batch = OrchestratorRecoveryPlanner.plan(history, lastProcessedSequence = 1L)
+        assertTrue(batch.pendingMessages.isEmpty())
+        assertEquals(1L, batch.nextCursor)
+        assertFalse(batch.hasMorePending)
+    }
 }
