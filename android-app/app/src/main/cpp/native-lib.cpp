@@ -71,6 +71,7 @@ std::string g_last_metrics;
 std::string g_last_error = "llama.cpp no está incluido. Añade el código upstream revisado en app/src/main/cpp/llama.cpp.";
 #ifdef HYBRID_WITH_LLAMA_CPP
 struct ModelSession {
+    std::string model_path;
     llama_model * model = nullptr;
     llama_context * context = nullptr;
     const llama_vocab * vocab = nullptr;
@@ -156,6 +157,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
         const std::string path = from_java(env, model_path);
         if (path.empty()) throw std::runtime_error("Ruta de modelo vacía.");
         auto session = std::make_unique<ModelSession>();
+        session->model_path = path;
         auto model_params = llama_model_default_params();
         model_params.n_gpu_layers = std::max(0, static_cast<int>(gpu_layers));
         // Alpha 38: the process-wide logger is installed from JNI_OnLoad,
@@ -642,7 +644,16 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeModelInfo(
     }
     const ModelSession & session = *found->second;
     const int32_t trained_context = llama_model_n_ctx_train(session.model);
-    return to_java(env, "Contexto activo: " + std::to_string(session.context_tokens) +
+    char model_description[256] = {};
+    llama_model_desc(session.model, model_description, sizeof(model_description));
+    const char * file_type_name = llama_ftype_name(llama_model_ftype(session.model));
+    const size_t file_name_start = session.model_path.find_last_of("/\\");
+    const std::string file_name = file_name_start == std::string::npos
+        ? session.model_path : session.model_path.substr(file_name_start + 1);
+    return to_java(env, "Modelo: " + file_name +
+        " · descripción: " + std::string(model_description) +
+        " · cuantización GGUF: " + (file_type_name ? file_type_name : "desconocida") +
+        " · Contexto activo: " + std::to_string(session.context_tokens) +
         " tokens · contexto de entrenamiento GGUF: " + std::to_string(trained_context) +
         " tokens · lote: " + std::to_string(llama_n_batch(session.context)) +
         " · micro-lote: " + std::to_string(llama_n_ubatch(session.context)));
