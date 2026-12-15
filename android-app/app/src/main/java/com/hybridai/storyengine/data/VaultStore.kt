@@ -232,10 +232,13 @@ class VaultStore(context: Context) {
         val encoded = preferences.getString("messages_$storyId", null) ?: return@synchronized emptyList()
         runCatching {
             val array = JSONArray(decrypt(encoded))
+            var repairedMissingIds = false
             val raw = (0 until array.length()).map { index ->
                 val item = array.getJSONObject(index)
+                val storedId = item.optString("id")
+                if (storedId.isBlank()) repairedMissingIds = true
                 ChatMessage(
-                    id = item.optString("id").ifBlank { UUID.randomUUID().toString() },
+                    id = storedId.ifBlank { UUID.randomUUID().toString() },
                     role = item.optString("role", "assistant"),
                     text = item.optString("text", ""),
                     timestamp = item.optLong("timestamp", System.currentTimeMillis()),
@@ -260,7 +263,7 @@ class VaultStore(context: Context) {
                 }
             }
             val nextCounter = maxOf(counter, migrated.maxOfOrNull { it.sequence } ?: 0L)
-            if (schema < 1 || migrated != raw || nextCounter != counter) {
+            if (schema < 1 || repairedMissingIds || migrated != raw || nextCounter != counter) {
                 val serialized = JSONArray()
                 migrated.forEach { message ->
                     serialized.put(JSONObject()
@@ -302,7 +305,11 @@ class VaultStore(context: Context) {
                 }
             }
             var next = preferences.getLong("message_sequence_counter_$storyId", 0L)
-            next = maxOf(next, knownSequences.values.maxOrNull() ?: 0L)
+            next = maxOf(
+                next,
+                knownSequences.values.maxOrNull() ?: 0L,
+                messages.maxOfOrNull { it.sequence } ?: 0L
+            )
             val assigned = messages.map { message ->
                 val stable = message.sequence.takeIf { it > 0L } ?: knownSequences[message.id]
                 if (stable != null) message.copy(sequence = stable)
