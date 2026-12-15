@@ -327,10 +327,22 @@ class VaultStore(context: Context) {
     fun readOrchestratorRecoveryCursor(storyId: String): Long =
         preferences.getLong("orchestrator_recovery_cursor_$storyId", 0L)
 
-    /** Invalidate derived continuity after message deletion; sequence counter is never reset. */
-    fun resetOrchestratorRecoveryCursor(storyId: String) {
-        synchronized(memoryUpdateLock) {
-            preferences.edit().putLong("orchestrator_recovery_cursor_$storyId", 0L).apply()
+    /**
+     * A history mutation invalidates both the recovery cursor and any in-flight
+     * Orchestrator ticket. Keep work pending so the rebuilt history is replayed.
+     */
+    fun invalidateMemoryUpdateForHistoryMutation(storyId: String) = synchronized(memoryUpdateLock) {
+        val (next, _) = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId))
+        val editor = preferences.edit()
+            .putLong("memory_update_generation_$storyId", next.generation)
+            .putBoolean("memory_update_pending_$storyId", true)
+            .putLong("orchestrator_recovery_cursor_$storyId", 0L)
+        if (!editor.commit()) {
+            preferences.edit()
+                .putLong("memory_update_generation_$storyId", next.generation)
+                .putBoolean("memory_update_pending_$storyId", true)
+                .putLong("orchestrator_recovery_cursor_$storyId", 0L)
+                .apply()
         }
     }
 
