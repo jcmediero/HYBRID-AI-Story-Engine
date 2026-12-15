@@ -81,6 +81,34 @@ class SegmentedStoryMemoryTest {
     }
 
     @Test
+    fun recoveredMemoryPreservesConfirmedUnknownAndHypothesisLevels() {
+        val memory = SegmentedStoryMemory(
+            listOf(
+                StoryMemoryBlock(
+                    id = "confirmed", category = "world", title = "La puerta existe",
+                    content = "La puerta está en el sótano.", confidence = "confirmed", importance = 5
+                ),
+                StoryMemoryBlock(
+                    id = "unknown", category = "protagonist", title = "Origen desconocido",
+                    content = "No se conoce quién lo encontró.", confidence = "unknown", importance = 5
+                ),
+                StoryMemoryBlock(
+                    id = "hypothesis", category = "relationship", title = "Posible parentesco",
+                    content = "Podrían ser hermanos, pero no hay pruebas.", confidence = "hypothesis", importance = 5
+                )
+            )
+        )
+
+        val result = memory.selectForScene("puerta sótano origen hermanos", maxChars = 5000)
+
+        assertTrue(result.contains("HECHO CONFIRMADO"))
+        assertTrue(result.contains("DATO DESCONOCIDO"))
+        assertTrue(result.contains("HIPÓTESIS NO CONFIRMADA"))
+        assertTrue(result.contains("nunca se convierten en hechos"))
+        assertTrue(result.contains("No deduzcas parentescos, identidades"))
+    }
+
+    @Test
     fun characterOwnerMatchingIsCaseInsensitiveAndDoesNotMatchSubstrings() {
         val leila = StoryMemoryBlock(
             id = "leila", category = "character", owner = "Leila",
