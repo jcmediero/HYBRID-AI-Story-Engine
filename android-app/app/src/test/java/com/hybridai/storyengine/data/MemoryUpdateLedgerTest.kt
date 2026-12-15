@@ -79,6 +79,28 @@ class MemoryUpdateLedgerTest {
     }
 
     @Test
+    fun successfulBatchKeepsPendingWhenMoreRecoveryMessagesRemain() {
+        val begun = MemoryUpdateLedger.begin(MemoryUpdateState())
+        val ticket = MemoryUpdateTicket("story", begun.second)
+
+        val afterBatch = MemoryUpdateLedger.complete(begun.first, ticket, pendingAfterCommit = true)
+
+        assertTrue(afterBatch.pending)
+        assertEquals(ticket.generation, afterBatch.generation)
+    }
+
+    @Test
+    fun finalSuccessfulBatchClearsPending() {
+        val begun = MemoryUpdateLedger.begin(MemoryUpdateState())
+        val ticket = MemoryUpdateTicket("story", begun.second)
+
+        val afterBatch = MemoryUpdateLedger.complete(begun.first, ticket, pendingAfterCommit = false)
+
+        assertFalse(afterBatch.pending)
+        assertEquals(ticket.generation, afterBatch.generation)
+    }
+
+    @Test
     fun legacyPendingFlagCanBeMigratedWithoutLosingThePendingWork() {
         val legacyState = MemoryUpdateState(generation = 0L, pending = true)
         val begun = MemoryUpdateLedger.begin(legacyState)
