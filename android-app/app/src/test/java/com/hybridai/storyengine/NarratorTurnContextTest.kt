@@ -63,6 +63,24 @@ class NarratorTurnContextTest {
     }
 
     @Test
+    fun detectsRegenerationAsReplayOfExistingPlayerAction() {
+        assertTrue(isExistingPlayerTurnReplay(
+            addUserMessage = false,
+            isOpening = false,
+            isContinuation = false,
+            promptText = "Pregunto por la llave."
+        ))
+    }
+
+    @Test
+    fun doesNotTreatNewTurnsOpeningsOrContinuationsAsRegeneration() {
+        assertFalse(isExistingPlayerTurnReplay(true, false, false, "Nueva acción"))
+        assertFalse(isExistingPlayerTurnReplay(false, true, false, ""))
+        assertFalse(isExistingPlayerTurnReplay(false, false, true, ""))
+        assertFalse(isExistingPlayerTurnReplay(false, false, false, ""))
+    }
+
+    @Test
     fun addsSafeFallbackWhenNoContextOrDirectiveExists() {
         val result = buildNarratorTurnMessage(
             continuity = "",
