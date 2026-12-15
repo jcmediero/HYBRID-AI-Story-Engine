@@ -122,6 +122,17 @@ class MainActivity : FragmentActivity() {
     var notice by remember { mutableStateOf("Preparando los modelos integrados. Las conversaciones se guardan cifradas en este dispositivo.") }
     var diagnosticReport by remember { mutableStateOf("") }
 
+    fun copyHomeReport(story: Story) {
+        val report = vault.readDiagnosticReport(story.id)
+        if (report.isBlank()) {
+            Toast.makeText(context, "Esta historia todavía no tiene un informe diagnóstico.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Informe técnico · ${story.title}", report))
+        Toast.makeText(context, "Informe diagnóstico copiado.", Toast.LENGTH_SHORT).show()
+    }
+
     LaunchedEffect(Unit) {
         models = withContext(Dispatchers.IO) { repository.list() }
         narratorModel = models.firstOrNull { it.fileName.contains("4B", ignoreCase = true) }?.fileName.orEmpty()
@@ -478,6 +489,7 @@ class MainActivity : FragmentActivity() {
                     orchestratorDiagnostics +
                     memoryUpdateNotice +
                     "\n\n" + promptAudit
+                vault.writeDiagnosticReport(story.id, diagnosticReport)
                 notice = diagnosticReport
             } catch (error: ThermalProtectionException) {
                 streamingText = ""
@@ -699,6 +711,7 @@ class MainActivity : FragmentActivity() {
                         val savedMessages = vault.readMessages(story.id)
                         activeStory = story
                         messages = savedMessages
+                        diagnosticReport = vault.readDiagnosticReport(story.id)
                         undoMessages = null
                         undoStoryMemory = null
                         undoNarrativeMemory = null
@@ -720,7 +733,10 @@ class MainActivity : FragmentActivity() {
                         Text("${vault.readMessages(story.id).size} mensajes · Abrir historia", style = MaterialTheme.typography.labelSmall)
                     }
                 }
-                TextButton(onClick = { storyToDelete = story }) { Text("Eliminar") }
+                Column(horizontalAlignment = Alignment.End) {
+                    TextButton(onClick = { copyHomeReport(story) }) { Text("Copiar informe") }
+                    TextButton(onClick = { storyToDelete = story }) { Text("Eliminar") }
+                }
             }
         }
         storyToDelete?.let { story ->
