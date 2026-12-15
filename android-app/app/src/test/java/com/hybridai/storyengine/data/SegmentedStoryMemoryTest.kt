@@ -361,4 +361,30 @@ class SegmentedStoryMemoryTest {
         assertTrue(original.mergeProposalsFromOrchestrator("no es json", NarrativeMemory()) == original)
     }
 
+
+    @Test
+    fun rejectedOrActiveEvolutionCannotBeReapprovedOrRejectedAgain() {
+        val identities = NarrativeMemory(listOf(CharacterIdentity(name = "Leila")))
+        val proposed = CharacterPersonalityMemory().proposeEvolution(
+            "Leila", "Se muestra distante.", "Leila se aleja.", identities
+        )
+        val id = proposed.pendingEvolution.single().id
+        val rejected = proposed.rejectEvolution(id)
+        assertTrue(rejected.approveEvolution(id, identities).evolution.single().status == "rejected")
+        val active = proposed.approveEvolution(id, identities)
+        assertTrue(active.rejectEvolution(id).evolution.single().status == "active")
+    }
+
+    @Test
+    fun revertingActiveEvolutionPreservesPendingProposals() {
+        val identities = NarrativeMemory(listOf(CharacterIdentity(name = "Leila")))
+        val memory = CharacterPersonalityMemory()
+            .proposeEvolution("Leila", "Se muestra distante.", "Leila se aleja.", identities)
+        val active = memory.approveEvolution(memory.pendingEvolution.single().id, identities)
+            .proposeEvolution("Leila", "Habla con cautela.", "Leila evita responder.", identities)
+        val reverted = active.clearEvolution("Leila")
+        assertTrue(reverted.activeEvolution.isEmpty())
+        assertTrue(reverted.pendingEvolution.size == 1)
+    }
+
 }

@@ -112,7 +112,7 @@ data class CharacterPersonalityMemory(
 
     /** Approval is explicit and rechecks that the target is still a confirmed identity. */
     fun approveEvolution(id: String, identities: NarrativeMemory): CharacterPersonalityMemory {
-        val item = evolution.firstOrNull { it.id == id } ?: return this
+        val item = evolution.firstOrNull { it.id == id && it.status == "proposed" } ?: return this
         val confirmed = identities.characters.any {
             it.confidence.equals("confirmed", ignoreCase = true) &&
                 it.name.equals(item.target, ignoreCase = true)
@@ -125,11 +125,13 @@ data class CharacterPersonalityMemory(
 
     fun rejectEvolution(id: String): CharacterPersonalityMemory =
         copy(evolution = evolution.map {
-            if (it.id == id) it.copy(status = "rejected") else it
+            if (it.id == id && it.status == "proposed") it.copy(status = "rejected") else it
         })
 
     fun clearEvolution(target: String): CharacterPersonalityMemory =
-        copy(evolution = evolution.filterNot { it.target.equals(target, ignoreCase = true) })
+        copy(evolution = evolution.filterNot {
+            it.target.equals(target, ignoreCase = true) && it.status == "active"
+        })
 
     fun toPromptText(): String {
         if (!hasContent) return "No hay cambios de personalidad ni evolución contextual activos."
