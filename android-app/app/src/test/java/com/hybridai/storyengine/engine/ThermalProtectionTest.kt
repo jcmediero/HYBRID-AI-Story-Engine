@@ -59,6 +59,7 @@ class ThermalProtectionTest {
                 .contains("térmica=no disponible")
         )
     }
+
     @Test
     fun deferredWorkExceptionKeepsItsOwnRequestMetricsSnapshot() {
         val snapshot = "ORCHESTRATOR · aplazada antes de inferencia · térmica=moderado"
@@ -72,5 +73,12 @@ class ThermalProtectionTest {
         val error = ThermalProtectionException("texto parcial", snapshot)
         assertEquals(snapshot, error.diagnostics)
         assertEquals("texto parcial", error.partialText)
+    }
+    @Test
+    fun cancellationExceptionKeepsItsOwnRequestMetricsSnapshot() {
+        val snapshot = "ORCHESTRATOR · cancelada antes de inferencia · térmica=normal"
+        val error = GenerationCancelledException("fragmento", snapshot)
+        assertEquals(snapshot, error.diagnostics)
+        assertEquals("fragmento", error.partialText)
     }
 }
