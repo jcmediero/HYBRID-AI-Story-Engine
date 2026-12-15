@@ -102,7 +102,10 @@ data class SegmentedStoryMemory(
         val eligibleBlocks = blocks.filter { block ->
             val owner = block.owner.trim().lowercase()
             when (block.category) {
-                "character" -> mentionedOwners.isEmpty() || owner.isBlank() || owner in mentionedOwners
+                // Owned character profiles are scene-scoped. If no character is
+                // explicitly present, do not inject every profile into the Narrator.
+                // Owner-less generic blocks remain eligible as shared context.
+                "character" -> owner.isBlank() || owner in mentionedOwners
                 "relationship", "secret", "knowledge" -> {
                     val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
                     mentionedOwners.isNotEmpty() && readers.any { it in mentionedOwners }
@@ -132,13 +135,9 @@ data class SegmentedStoryMemory(
                 else -> 0
             }
             val recency = if (block.updatedAt > 0L) 1 else 0
-            val ownerPenalty = if (
-                mentionedOwners.isNotEmpty() &&
-                block.category in setOf("character", "relationship") &&
-                block.owner.isNotBlank() &&
-                block.owner.trim().lowercase() !in mentionedOwners
-            ) 24 else 0
-            val score = overlap * 2 + categoryBoost + block.importance.coerceIn(1, 5) + recency - ownerPenalty
+            // Eligibility already enforces owner presence for character profiles
+            // and known_by authorization for private relationship/knowledge blocks.
+            val score = overlap * 2 + categoryBoost + block.importance.coerceIn(1, 5) + recency
             block to score
         }.sortedWith(compareByDescending<Pair<StoryMemoryBlock, Int>> { it.second }
             .thenByDescending { it.first.importance }
