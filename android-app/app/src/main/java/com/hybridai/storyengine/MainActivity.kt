@@ -355,8 +355,12 @@ class MainActivity : FragmentActivity() {
                 }
                 val memoryBeforeTurn = storyMemory
                 val memoryArchiveForTurn = segmentedMemory.mergeLegacy(memoryBeforeTurn, story)
-                segmentedMemory = memoryArchiveForTurn
-                vault.writeSegmentedStoryMemory(story.id, memoryArchiveForTurn)
+                if (memoryArchiveForTurn != segmentedMemory) {
+                    segmentedMemory = memoryArchiveForTurn
+                    withContext(Dispatchers.IO) {
+                        vault.writeSegmentedStoryMemory(story.id, memoryArchiveForTurn)
+                    }
+                }
                 val sceneLookupText = (promptText + "\n" + updated.takeLast(5).joinToString("\n") { it.text }).takeLast(5000)
                 val selectedMemoryBlocks = memoryArchiveForTurn.selectForScene(
                     sceneLookupText,
