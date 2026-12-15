@@ -28,7 +28,9 @@ data class ChatMessage(
     val role: String,
     val text: String,
     val timestamp: Long = System.currentTimeMillis(),
-    val isIncomplete: Boolean = false
+    val isIncomplete: Boolean = false,
+    /** Monotonic per-story identity used by Orchestrator recovery; zero means legacy/unassigned. */
+    val sequence: Long = 0L
 )
 
 class VaultStore(context: Context) {
@@ -82,6 +84,9 @@ class VaultStore(context: Context) {
             .remove("diagnostic_report_$storyId")
             .remove("memory_update_pending_$storyId")
             .remove("memory_update_generation_$storyId")
+            .remove("orchestrator_recovery_cursor_$storyId")
+            .remove("message_sequence_counter_$storyId")
+            .remove("message_sequence_schema_$storyId")
             .remove("opening_suppressed_$storyId")
             .apply()
     }
@@ -148,7 +153,8 @@ class VaultStore(context: Context) {
         storyMemory: StoryMemory,
         segmentedMemory: SegmentedStoryMemory,
         personalityMemory: CharacterPersonalityMemory?,
-        shouldCommit: () -> Boolean
+        shouldCommit: () -> Boolean,
+        recoveryCursor: Long? = null
     ): MemoryUpdateWriteResult = synchronized(memoryUpdateLock) {
         val current = readMemoryUpdateState(ticket.storyId)
         if (!MemoryUpdateLedger.isCurrent(current, ticket) || !shouldCommit()) {
@@ -161,6 +167,12 @@ class VaultStore(context: Context) {
             .putBoolean("memory_update_pending_${ticket.storyId}", completedState.pending)
         if (personalityMemory != null) {
             editor.putString("personality_memory_${ticket.storyId}", encrypt(personalityMemory.toJson()))
+        }
+        if (recoveryCursor != null) {
+            require(recoveryCursor >= preferences.getLong("orchestrator_recovery_cursor_${ticket.storyId}", 0L)) {
+                "El cursor de recuperación no puede retroceder."
+            }
+            editor.putLong("orchestrator_recovery_cursor_${ticket.storyId}", recoveryCursor)
         }
         val saved = editor.commit()
         if (!saved) {
@@ -203,34 +215,116 @@ class VaultStore(context: Context) {
         preferences.edit().putBoolean("opening_suppressed_$storyId", suppressed).apply()
     }
 
-    fun readMessages(storyId: String): List<ChatMessage> {
-        val encoded = preferences.getString("messages_$storyId", null) ?: return emptyList()
-        return runCatching {
+    fun readMessages(storyId: String): List<ChatMessage> = synchronized(memoryUpdateLock) {
+        val encoded = preferences.getString("messages_$storyId", null) ?: return@synchronized emptyList()
+        runCatching {
             val array = JSONArray(decrypt(encoded))
-            (0 until array.length()).map { index ->
+            val raw = (0 until array.length()).map { index ->
                 val item = array.getJSONObject(index)
                 ChatMessage(
                     id = item.optString("id").ifBlank { UUID.randomUUID().toString() },
                     role = item.optString("role", "assistant"),
                     text = item.optString("text", ""),
                     timestamp = item.optLong("timestamp", System.currentTimeMillis()),
-                    isIncomplete = item.optBoolean("isIncomplete", false)
+                    isIncomplete = item.optBoolean("isIncomplete", false),
+                    sequence = item.optLong("sequence", 0L)
                 )
             }
+            val schema = preferences.getInt("message_sequence_schema_$storyId", 0)
+            val counter = preferences.getLong("message_sequence_counter_$storyId", 0L)
+            val migrated = if (schema < 1) {
+                // One-time migration: preserve the exact stored chronology.
+                raw.mapIndexed { index, message -> message.copy(sequence = index.toLong() + 1L) }
+            } else {
+                var next = maxOf(counter, raw.maxOfOrNull { it.sequence } ?: 0L)
+                raw.map { message ->
+                    if (message.sequence > 0L) message
+                    else {
+                        check(next < Long.MAX_VALUE) { "Se agotó la secuencia de mensajes de esta historia." }
+                        next += 1L
+                        message.copy(sequence = next)
+                    }
+                }
+            }
+            val nextCounter = maxOf(counter, migrated.maxOfOrNull { it.sequence } ?: 0L)
+            if (schema < 1 || migrated != raw || nextCounter != counter) {
+                val serialized = JSONArray()
+                migrated.forEach { message ->
+                    serialized.put(JSONObject()
+                        .put("id", message.id)
+                        .put("role", message.role)
+                        .put("text", message.text)
+                        .put("timestamp", message.timestamp)
+                        .put("isIncomplete", message.isIncomplete)
+                        .put("sequence", message.sequence))
+                }
+                preferences.edit()
+                    .putString("messages_$storyId", encrypt(serialized.toString()))
+                    .putLong("message_sequence_counter_$storyId", nextCounter)
+                    .putInt("message_sequence_schema_$storyId", 1)
+                    .putLong("orchestrator_recovery_cursor_$storyId", 0L)
+                    .apply()
+            }
+            migrated
         }.getOrElse { emptyList() }
     }
 
-    fun writeMessages(storyId: String, messages: List<ChatMessage>) {
-        val array = JSONArray()
-        messages.forEach { message ->
-            array.put(JSONObject()
-                .put("id", message.id)
-                .put("role", message.role)
-                .put("text", message.text)
-                .put("timestamp", message.timestamp)
-                .put("isIncomplete", message.isIncomplete))
+    /**
+     * Assign stable monotonic sequence numbers to new messages while preserving
+     * identities already present in the incoming list (including undo restores).
+     */
+    fun writeMessages(storyId: String, messages: List<ChatMessage>): List<ChatMessage> =
+        synchronized(memoryUpdateLock) {
+            val encoded = preferences.getString("messages_$storyId", null)
+            val existing = encoded?.let {
+                runCatching { JSONArray(decrypt(it)) }.getOrNull()
+            }
+            val knownSequences = mutableMapOf<String, Long>()
+            if (existing != null) {
+                for (index in 0 until existing.length()) {
+                    val item = existing.getJSONObject(index)
+                    val id = item.optString("id")
+                    val sequence = item.optLong("sequence", 0L)
+                    if (id.isNotBlank() && sequence > 0L) knownSequences[id] = sequence
+                }
+            }
+            var next = preferences.getLong("message_sequence_counter_$storyId", 0L)
+            next = maxOf(next, knownSequences.values.maxOrNull() ?: 0L)
+            val assigned = messages.map { message ->
+                val stable = message.sequence.takeIf { it > 0L } ?: knownSequences[message.id]
+                if (stable != null) message.copy(sequence = stable)
+                else {
+                    check(next < Long.MAX_VALUE) { "Se agotó la secuencia de mensajes de esta historia." }
+                    next += 1L
+                    message.copy(sequence = next)
+                }
+            }
+            val array = JSONArray()
+            assigned.forEach { message ->
+                array.put(JSONObject()
+                    .put("id", message.id)
+                    .put("role", message.role)
+                    .put("text", message.text)
+                    .put("timestamp", message.timestamp)
+                    .put("isIncomplete", message.isIncomplete)
+                    .put("sequence", message.sequence))
+            }
+            preferences.edit()
+                .putString("messages_$storyId", encrypt(array.toString()))
+                .putLong("message_sequence_counter_$storyId", maxOf(next, assigned.maxOfOrNull { it.sequence } ?: 0L))
+                .putInt("message_sequence_schema_$storyId", 1)
+                .apply()
+            assigned
         }
-        preferences.edit().putString("messages_$storyId", encrypt(array.toString())).apply()
+
+    fun readOrchestratorRecoveryCursor(storyId: String): Long =
+        preferences.getLong("orchestrator_recovery_cursor_$storyId", 0L)
+
+    /** Invalidate derived continuity after message deletion; sequence counter is never reset. */
+    fun resetOrchestratorRecoveryCursor(storyId: String) {
+        synchronized(memoryUpdateLock) {
+            preferences.edit().putLong("orchestrator_recovery_cursor_$storyId", 0L).apply()
+        }
     }
 
     fun readDiagnosticReport(storyId: String): String {
