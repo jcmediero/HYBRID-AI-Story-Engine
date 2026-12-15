@@ -247,6 +247,40 @@ class SegmentedStoryMemoryTest {
 
 
     @Test
+    fun ownedCharacterProfilesAreNotInjectedWhenSceneDoesNotIdentifyTheirOwner() {
+        val leila = StoryMemoryBlock(
+            id = "leila", category = "character", owner = "Leila",
+            title = "Ficha privada de Leila", content = "Leila oculta una alianza.",
+            importance = 5
+        )
+        val generic = StoryMemoryBlock(
+            id = "generic", category = "character",
+            title = "Contexto general de personajes", content = "Los viajeros desconfían de la guardia.",
+            importance = 3
+        )
+        val result = SegmentedStoryMemory(listOf(leila, generic))
+            .selectForScene(
+                "La figura entra en la sala y mira alrededor.",
+                knownCharacterNames = listOf("Leila"),
+                maxChars = 2000
+            )
+        assertTrue(!result.contains("Ficha privada de Leila"))
+        assertTrue(result.contains("Contexto general de personajes"))
+    }
+
+    @Test
+    fun explicitlyMentionedCharacterProfileRemainsAvailable() {
+        val leila = StoryMemoryBlock(
+            id = "leila", category = "character", owner = "Leila",
+            title = "Ficha de Leila", content = "Leila oculta una alianza.",
+            importance = 5
+        )
+        val result = SegmentedStoryMemory(listOf(leila))
+            .selectForScene("Leila observa la puerta.", knownCharacterNames = listOf("Leila"), maxChars = 2000)
+        assertTrue(result.contains("Ficha de Leila"))
+    }
+
+    @Test
     fun personalityEvolutionIsStoredSeparatelyAndRequiresApproval() {
         val identities = NarrativeMemory(listOf(CharacterIdentity(name = "Leila")))
         val memory = CharacterPersonalityMemory()
