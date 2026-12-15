@@ -33,7 +33,7 @@ class StoryMemoryValidationTest {
 
     @Test
     fun rejectsResponseMissingMemoryBlocks() {
-        val truncated = completeEmptyResponse.replace("\"memory_blocks\": [],", "")
+        val truncated = completeEmptyResponse.replace("\"memory_blocks\": []", "")
         assertNull(StoryMemory.fromOrchestratorJson(truncated))
     }
 
