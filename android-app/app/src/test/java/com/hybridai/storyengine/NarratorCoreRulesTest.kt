@@ -25,7 +25,7 @@ class NarratorCoreRulesTest {
         val prompt = NarratorCoreRules.toPromptText()
         assertTrue(prompt.contains("gradualmente mediante pistas"))
         assertTrue(prompt.contains("sin adelantar explicaciones decisivas"))
-        assertTrue(prompt.contains("cada intervención de un NPC"))
+        assertTrue(prompt.contains("Cada intervención de un NPC"))
         assertTrue(prompt.contains("evita evasivas vacías y frases repetidas"))
     }
 }
