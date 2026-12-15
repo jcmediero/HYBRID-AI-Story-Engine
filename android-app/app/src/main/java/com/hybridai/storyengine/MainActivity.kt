@@ -120,7 +120,9 @@ class MainActivity : FragmentActivity() {
     LaunchedEffect(Unit) {
         models = withContext(Dispatchers.IO) { repository.list() }
         narratorModel = models.firstOrNull { it.fileName.contains("4B", ignoreCase = true) }?.fileName.orEmpty()
-        orchestratorModel = models.firstOrNull { it.fileName.contains("1.7B", ignoreCase = true) }?.fileName.orEmpty()
+        orchestratorModel = models.firstOrNull { it.fileName == "Qwen3-1.7B-Q4_K_M.gguf" }
+            ?.fileName
+            ?: models.firstOrNull { it.fileName == "Qwen_Qwen3-1.7B-Q4_0.gguf" }?.fileName.orEmpty()
         notice = if (models.isEmpty()) "Aún no hay modelos instalados. Descarga el Narrador para empezar."
             else "Modelos detectados en el almacenamiento privado de la aplicación."
     }
@@ -500,12 +502,13 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.17 · Modelos integrados")
+        Text("Story Engine · Alpha 1.5.0-alpha.24 · Prueba Q4_0 del Orquestador")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
         val narratorInstalled = models.any { it.fileName == "Qwen3-4B-Q4_K_M.gguf" }
         val orchestratorInstalled = models.any { it.fileName == "Qwen3-1.7B-Q4_K_M.gguf" }
+        val orchestratorQ4_0Installed = models.any { it.fileName == "Qwen_Qwen3-1.7B-Q4_0.gguf" }
         ModelDownloadRow(
             title = "Narrador · Qwen3 4B",
             description = "Modelo principal de escritura · aproximadamente 2,5 GB",
@@ -523,6 +526,15 @@ class MainActivity : FragmentActivity() {
             progress = if (downloadingModel == "Qwen3-1.7B-Q4_K_M.gguf") downloadProgress else 0f,
             enabled = downloadingModel.isBlank(),
             onDownload = { downloadModel("Qwen3-1.7B-Q4_K_M.gguf", "https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf") }
+        )
+        ModelDownloadRow(
+            title = "Orquestador experimental · Qwen3 1.7B Q4_0",
+            description = "Prueba de compatibilidad con kernels ARM I8MM · 1,23 GB. Cuantización clásica con posible pérdida de calidad. No sustituye al Q4_K_M original.",
+            installed = orchestratorQ4_0Installed,
+            downloading = downloadingModel == "Qwen_Qwen3-1.7B-Q4_0.gguf",
+            progress = if (downloadingModel == "Qwen_Qwen3-1.7B-Q4_0.gguf") downloadProgress else 0f,
+            enabled = downloadingModel.isBlank(),
+            onDownload = { downloadModel("Qwen_Qwen3-1.7B-Q4_0.gguf", "https://huggingface.co/bartowski/Qwen_Qwen3-1.7B-GGUF/resolve/main/Qwen_Qwen3-1.7B-Q4_0.gguf") }
         )
         if (downloadingModel.isNotBlank()) {
             LinearProgressIndicator(progress = { downloadProgress }, modifier = Modifier.fillMaxWidth())
