@@ -620,16 +620,28 @@ class MainActivity : FragmentActivity() {
                         if (updatedMemory != null) {
                             val savedMemory = updatedMemory.copy(
                                 summary = updatedMemory.summary.ifBlank { memoryBeforeTurn.summary },
-                                characters = updatedMemory.characters.ifEmpty { memoryBeforeTurn.characters },
-                                relationships = updatedMemory.relationships.ifEmpty { memoryBeforeTurn.relationships },
-                                facts = updatedMemory.facts.ifEmpty { memoryBeforeTurn.facts },
-                                locations = updatedMemory.locations.ifEmpty { memoryBeforeTurn.locations },
-                                openThreads = updatedMemory.openThreads.ifEmpty { memoryBeforeTurn.openThreads },
-                                protagonistBackground = updatedMemory.protagonistBackground.ifBlank {
-                                    memoryBeforeTurn.protagonistBackground.ifBlank { story.characterBackground }
+                                // Incremental Orchestrator output must merge with canon, never replace it.
+                                characters = (memoryBeforeTurn.characters + updatedMemory.characters)
+                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
+                                relationships = (memoryBeforeTurn.relationships + updatedMemory.relationships)
+                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
+                                facts = (memoryBeforeTurn.facts + updatedMemory.facts)
+                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
+                                locations = (memoryBeforeTurn.locations + updatedMemory.locations)
+                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
+                                openThreads = (memoryBeforeTurn.openThreads + updatedMemory.openThreads)
+                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
+                                protagonistBackground = when {
+                                    updatedMemory.protagonistBackground.isBlank() -> memoryBeforeTurn.protagonistBackground.ifBlank { story.characterBackground }
+                                    memoryBeforeTurn.protagonistBackground.isBlank() -> updatedMemory.protagonistBackground
+                                    updatedMemory.protagonistBackground.contains(memoryBeforeTurn.protagonistBackground, ignoreCase = true) -> updatedMemory.protagonistBackground
+                                    memoryBeforeTurn.protagonistBackground.contains(updatedMemory.protagonistBackground, ignoreCase = true) -> memoryBeforeTurn.protagonistBackground
+                                    else -> (memoryBeforeTurn.protagonistBackground + "\n" + updatedMemory.protagonistBackground).take(1200)
                                 },
-                                protagonistBackgroundUnknowns = updatedMemory.protagonistBackgroundUnknowns,
-                                protagonistBackgroundHypotheses = updatedMemory.protagonistBackgroundHypotheses,
+                                protagonistBackgroundUnknowns = (memoryBeforeTurn.protagonistBackgroundUnknowns + updatedMemory.protagonistBackgroundUnknowns)
+                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
+                                protagonistBackgroundHypotheses = (memoryBeforeTurn.protagonistBackgroundHypotheses + updatedMemory.protagonistBackgroundHypotheses)
+                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
                                 updatedAt = System.currentTimeMillis()
                             )
                             vault.writeStoryMemory(story.id, savedMemory)
