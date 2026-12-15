@@ -54,6 +54,64 @@ data class StoryMemory(
     }
 
     companion object {
+        /**
+         * Strict parser for Orchestrator output. A syntactically valid but truncated
+         * object such as "{}" must not be mistaken for a completed memory update,
+         * otherwise the recovery cursor could skip an unprocessed batch.
+         */
+        fun fromOrchestratorJson(raw: String): StoryMemory? = runCatching {
+            val start = raw.indexOf("{")
+            val end = raw.lastIndexOf("}")
+            require(start >= 0 && end > start) { "El Orquestador no devolvió un objeto JSON." }
+            val json = JSONObject(raw.substring(start, end + 1))
+            val requiredStrings = listOf("summary", "protagonist_background")
+            val requiredArrays = listOf(
+                "characters", "relationships", "facts", "locations", "open_threads",
+                "protagonist_background_unknowns", "protagonist_background_hypotheses",
+                "character_developments", "memory_blocks"
+            )
+            require(requiredStrings.all { json.opt(it) is String })
+            require(requiredArrays.all { json.optJSONArray(it) != null })
+
+            val simpleStringArrays = listOf(
+                "characters", "relationships", "facts", "locations", "open_threads",
+                "protagonist_background_unknowns", "protagonist_background_hypotheses"
+            )
+            require(simpleStringArrays.all { key ->
+                val array = json.getJSONArray(key)
+                (0 until array.length()).all { array.opt(it) is String }
+            }) { "Las listas de continuidad contienen elementos con tipos incorrectos." }
+
+            val developments = json.getJSONArray("character_developments")
+            require((0 until developments.length()).all { index ->
+                val item = developments.optJSONObject(index) ?: return@all false
+                listOf("target", "change", "evidence").all { item.opt(it) is String } &&
+                    item.optString("target").isNotBlank() &&
+                    item.optString("change").isNotBlank() &&
+                    item.optString("evidence").isNotBlank()
+            }) { "La evolución de personajes contiene propuestas incompletas." }
+
+            val blocks = json.getJSONArray("memory_blocks")
+            require((0 until blocks.length()).all { index ->
+                val item = blocks.optJSONObject(index) ?: return@all false
+                val requiredBlockStrings = listOf("category", "owner", "title", "content", "confidence")
+                requiredBlockStrings.all { item.opt(it) is String } &&
+                    item.optString("title").isNotBlank() &&
+                    item.optString("content").isNotBlank() &&
+                    item.optJSONArray("tags") != null &&
+                    item.optJSONArray("known_by") != null &&
+                    item.opt("importance") is Number &&
+                    (0 until item.getJSONArray("tags").length()).all {
+                        item.getJSONArray("tags").opt(it) is String
+                    } &&
+                    (0 until item.getJSONArray("known_by").length()).all {
+                        item.getJSONArray("known_by").opt(it) is String
+                    }
+            }) { "Los bloques de memoria contienen elementos incompletos o mal formados." }
+
+            fromJson(raw) ?: error("La memoria del Orquestador no se pudo interpretar.")
+        }.getOrNull()
+
         fun fromJson(raw: String): StoryMemory? = runCatching {
             val start = raw.indexOf("{")
             val end = raw.lastIndexOf("}")

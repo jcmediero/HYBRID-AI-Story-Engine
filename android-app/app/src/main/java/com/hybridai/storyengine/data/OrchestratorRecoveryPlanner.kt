@@ -1,0 +1,53 @@
+package com.hybridai.storyengine.data
+
+/**
+ * Bounded, deterministic planning for replaying messages not yet archived by the
+ * Orchestrator. This is deliberately a pure helper: it performs no I/O or inference.
+ */
+internal data class RecoveryMessage(
+    val sequence: Long,
+    val role: String,
+    val text: String,
+    val isIncomplete: Boolean = false
+)
+
+internal data class OrchestratorRecoveryBatch(
+    /** Oldest complete, unprocessed messages, capped to keep background work bounded. */
+    val pendingMessages: List<RecoveryMessage>,
+    /** Independent recent complete context so partial Narrator output is never canon. */
+    val recentContext: List<RecoveryMessage>,
+    /** Persist this value only after the corresponding memory write succeeds. */
+    val nextCursor: Long,
+    val hasMorePending: Boolean
+)
+
+internal object OrchestratorRecoveryPlanner {
+    fun plan(
+        messages: List<RecoveryMessage>,
+        lastProcessedSequence: Long,
+        maxBatchSize: Int = 6,
+        recentContextSize: Int = 8
+    ): OrchestratorRecoveryBatch {
+        require(lastProcessedSequence >= 0L) { "El cursor no puede ser negativo." }
+        require(maxBatchSize > 0) { "El tamaño del lote debe ser positivo." }
+        require(recentContextSize > 0) { "El contexto reciente debe ser positivo." }
+
+        val ordered = messages.sortedBy { it.sequence }
+        require(ordered.all { it.sequence > 0L }) { "Todos los mensajes deben tener una secuencia persistida." }
+        require(ordered.zipWithNext().all { (a, b) -> a.sequence < b.sequence }) {
+            "Las secuencias de mensajes deben ser únicas."
+        }
+
+        // Incomplete Narrator output is visible chat state, not canonical memory input.
+        // It is skipped without preventing later complete messages from being recovered.
+        val complete = ordered.filterNot { it.isIncomplete }
+        val pending = complete.filter { it.sequence > lastProcessedSequence }
+        val batch = pending.take(maxBatchSize)
+        return OrchestratorRecoveryBatch(
+            pendingMessages = batch,
+            recentContext = complete.takeLast(recentContextSize),
+            nextCursor = batch.lastOrNull()?.sequence ?: lastProcessedSequence,
+            hasMorePending = pending.size > batch.size
+        )
+    }
+}

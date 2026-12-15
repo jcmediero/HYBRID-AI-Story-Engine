@@ -27,8 +27,12 @@ internal object MemoryUpdateLedger {
     fun markPending(state: MemoryUpdateState, ticket: MemoryUpdateTicket): MemoryUpdateState =
         if (state.generation == ticket.generation) state.copy(pending = true) else state
 
-    fun complete(state: MemoryUpdateState, ticket: MemoryUpdateTicket): MemoryUpdateState =
-        if (state.generation == ticket.generation) state.copy(pending = false) else state
+    fun complete(
+        state: MemoryUpdateState,
+        ticket: MemoryUpdateTicket,
+        pendingAfterCommit: Boolean = false
+    ): MemoryUpdateState =
+        if (state.generation == ticket.generation) state.copy(pending = pendingAfterCommit) else state
 
     fun isCurrent(state: MemoryUpdateState, ticket: MemoryUpdateTicket): Boolean =
         state.generation == ticket.generation

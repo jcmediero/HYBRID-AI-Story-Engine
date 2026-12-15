@@ -79,12 +79,52 @@ class MemoryUpdateLedgerTest {
     }
 
     @Test
+    fun successfulBatchKeepsPendingWhenMoreRecoveryMessagesRemain() {
+        val begun = MemoryUpdateLedger.begin(MemoryUpdateState())
+        val ticket = MemoryUpdateTicket("story", begun.second)
+
+        val afterBatch = MemoryUpdateLedger.complete(begun.first, ticket, pendingAfterCommit = true)
+
+        assertTrue(afterBatch.pending)
+        assertEquals(ticket.generation, afterBatch.generation)
+    }
+
+    @Test
+    fun finalSuccessfulBatchClearsPending() {
+        val begun = MemoryUpdateLedger.begin(MemoryUpdateState())
+        val ticket = MemoryUpdateTicket("story", begun.second)
+
+        val afterBatch = MemoryUpdateLedger.complete(begun.first, ticket, pendingAfterCommit = false)
+
+        assertFalse(afterBatch.pending)
+        assertEquals(ticket.generation, afterBatch.generation)
+    }
+
+    @Test
     fun legacyPendingFlagCanBeMigratedWithoutLosingThePendingWork() {
         val legacyState = MemoryUpdateState(generation = 0L, pending = true)
         val begun = MemoryUpdateLedger.begin(legacyState)
 
         assertEquals(1L, begun.first.generation)
         assertTrue(begun.first.pending)
+    }
+
+    @Test
+    fun deletionTombstoneGenerationInvalidatesEveryPreviousTicket() {
+        val begun = MemoryUpdateLedger.begin(MemoryUpdateState())
+        val oldTicket = MemoryUpdateTicket("story", begun.second)
+
+        // deleteStory retains the incremented generation but clears pending.
+        val tombstone = MemoryUpdateLedger.begin(begun.first).first.copy(pending = false)
+
+        assertEquals(2L, tombstone.generation)
+        assertFalse(tombstone.pending)
+        assertFalse(MemoryUpdateLedger.isCurrent(tombstone, oldTicket))
+
+        val recreated = MemoryUpdateLedger.begin(tombstone)
+        val newTicket = MemoryUpdateTicket("story", recreated.second)
+        assertTrue(MemoryUpdateLedger.isCurrent(recreated.first, newTicket))
+        assertFalse(MemoryUpdateLedger.isCurrent(recreated.first, oldTicket))
     }
 
     @Test(expected = IllegalStateException::class)

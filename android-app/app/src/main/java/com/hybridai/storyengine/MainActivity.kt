@@ -36,12 +36,21 @@ import com.hybridai.storyengine.data.StoryMemory
 import com.hybridai.storyengine.data.NarrativeMemory
 import com.hybridai.storyengine.data.CharacterPersonalityMemory
 import com.hybridai.storyengine.data.SegmentedStoryMemory
+import com.hybridai.storyengine.data.OrchestratorRecoveryPlanner
+import com.hybridai.storyengine.data.RecoveryMessage
 import com.hybridai.storyengine.engine.EngineRole
 import com.hybridai.storyengine.engine.NativeLlamaEngine
 import com.hybridai.storyengine.engine.ThermalProtectionException
 import com.hybridai.storyengine.engine.BackgroundWorkDeferredException
 import com.hybridai.storyengine.engine.GenerationCancelledException
 import com.hybridai.storyengine.engine.GenerationLimitException
+
+private data class HistoryMemorySnapshot(
+    val story: StoryMemory,
+    val segmented: SegmentedStoryMemory,
+    val narrative: NarrativeMemory,
+    val personality: CharacterPersonalityMemory
+)
 
 class MainActivity : FragmentActivity() {
     private var unlocked by mutableStateOf(false)
@@ -79,7 +88,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.45", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.47", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -125,6 +134,7 @@ class MainActivity : FragmentActivity() {
     var streamingStatus by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var orchestratorActive by remember { mutableStateOf(false) }
+    var historyMutationInProgress by remember { mutableStateOf(false) }
     val turnGate = remember { TurnSequenceGate() }
     var downloadingModel by remember { mutableStateOf("") }
     var downloadProgress by remember { mutableStateOf(0f) }
@@ -206,69 +216,143 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    fun persist(updated: List<ChatMessage>, story: Story? = activeStory) {
-        messages = updated
-        story?.let {
-            vault.writeMessages(it.id, updated)
-            messageCounts[it.id] = updated.size
-        }
+    fun persist(
+        updated: List<ChatMessage>,
+        story: Story? = activeStory,
+        invalidateMemoryUpdate: Boolean = false
+    ): List<ChatMessage> {
+        val saved = story?.let {
+            (if (invalidateMemoryUpdate) {
+                vault.writeMessagesAndInvalidateMemoryUpdate(it.id, updated)
+            } else {
+                vault.writeMessages(it.id, updated)
+            }).also { persisted ->
+                messageCounts[it.id] = persisted.size
+            }
+        } ?: updated
+        messages = saved
+        return saved
     }
 
     fun deleteMessage(index: Int, includeFollowing: Boolean) {
         val story = activeStory ?: return
+        if (historyMutationInProgress || busy || orchestratorActive) {
+            notice = "Espera a que termine la generación antes de modificar el historial."
+            return
+        }
         if (index !in messages.indices) return
-        suppressAutoOpening = true
-        vault.writeOpeningSuppressed(story.id, true)
-        undoMessages = messages
-        undoStoryMemory = storyMemory
-        undoSegmentedMemory = segmentedMemory
-        undoNarrativeMemory = narrativeMemory
-        undoPersonalityMemory = personalityMemory
-        val updated = if (includeFollowing) messages.take(index)
-            else messages.filterIndexed { messageIndex, _ -> messageIndex != index }
-        persist(updated, story)
-
-        // A deletion invalidates the Orchestrator's accumulated summary. Reset it
-        // rather than allowing facts from erased turns to leak into future prompts.
-        storyMemory = StoryMemory(protagonistBackground = story.characterBackground.take(1200))
-        vault.writeStoryMemory(story.id, storyMemory)
-        segmentedMemory = SegmentedStoryMemory().mergeLegacy(storyMemory, story)
-        vault.writeSegmentedStoryMemory(story.id, segmentedMemory)
-
-        // Rebuild lightweight identity memory only from the surviving player turns.
-        var rebuilt = NarrativeMemory()
-        updated.forEachIndexed { messageIndex, message ->
-            if (message.role == "user") {
-                val context = updated.take(messageIndex).takeLast(8).joinToString("\n") { it.text }
-                rebuilt = rebuilt.learnFromPlayerText(message.text, context)
+        val previousMessages = messages
+        val previousStoryMemory = storyMemory
+        val previousSegmentedMemory = segmentedMemory
+        val previousNarrativeMemory = narrativeMemory
+        val previousPersonalityMemory = personalityMemory
+        historyMutationInProgress = true
+        notice = "Reconstruyendo memoria y guardando el historial de forma segura…"
+        scope.launch {
+            try {
+                val (updated, rebuilt) = withContext(Dispatchers.Default) {
+                    // Keep list filtering and all memory reconstruction off the UI thread.
+                    val updated = if (includeFollowing) previousMessages.take(index)
+                        else previousMessages.filterIndexed { messageIndex, _ -> messageIndex != index }
+                    val resetStory = StoryMemory(protagonistBackground = story.characterBackground.take(1200))
+                    val resetSegmented = SegmentedStoryMemory().mergeLegacy(resetStory, story)
+                    var resetNarrative = NarrativeMemory()
+                    updated.forEachIndexed { messageIndex, message ->
+                        if (message.role == "user") {
+                            val context = updated.subList((messageIndex - 8).coerceAtLeast(0), messageIndex).joinToString("\n") { it.text }
+                            resetNarrative = resetNarrative.learnFromPlayerText(message.text, context)
+                        }
+                    }
+                    var resetPersonality = CharacterPersonalityMemory()
+                    updated.filter { it.role == "user" }.forEach { playerMessage ->
+                        resetPersonality = resetPersonality.applyParentheticalText(playerMessage.text, resetNarrative)
+                    }
+                    updated to HistoryMemorySnapshot(resetStory, resetSegmented, resetNarrative, resetPersonality)
+                }
+                val mutation = withContext(Dispatchers.IO) {
+                    vault.commitHistoryMutation(
+                        storyId = story.id,
+                        messages = updated,
+                        storyMemory = rebuilt.story,
+                        segmentedMemory = rebuilt.segmented,
+                        narrativeMemory = rebuilt.narrative,
+                        personalityMemory = rebuilt.personality
+                    )
+                }
+                val saved = mutation.messages
+                suppressAutoOpening = true
+                storyMemory = rebuilt.story
+                segmentedMemory = rebuilt.segmented
+                narrativeMemory = rebuilt.narrative
+                personalityMemory = rebuilt.personality
+                messages = saved
+                messageCounts[story.id] = saved.size
+                undoMessages = previousMessages
+                undoStoryMemory = previousStoryMemory
+                undoSegmentedMemory = previousSegmentedMemory
+                undoNarrativeMemory = previousNarrativeMemory
+                undoPersonalityMemory = previousPersonalityMemory
+                notice = when {
+                    !mutation.persisted -> "Historial y memoria actualizados. El guardado en disco no se confirmó; se ha programado un reintento."
+                    includeFollowing -> "Mensaje y mensajes posteriores eliminados. La memoria narrativa se ha reconstruido."
+                    else -> "Mensaje eliminado. La memoria narrativa se ha reconstruido."
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                notice = error.message ?: "No se pudo modificar el historial. No se han aplicado los cambios en pantalla."
+            } finally {
+                historyMutationInProgress = false
             }
         }
-        narrativeMemory = rebuilt
-        vault.writeNarrativeMemory(story.id, rebuilt)
-        var rebuiltPersonality = CharacterPersonalityMemory()
-        updated.filter { it.role == "user" }.forEach { playerMessage ->
-            rebuiltPersonality = rebuiltPersonality.applyParentheticalText(playerMessage.text, rebuilt)
-        }
-        personalityMemory = rebuiltPersonality
-        vault.writePersonalityMemory(story.id, rebuiltPersonality)
-        notice = if (includeFollowing) "Mensaje y mensajes posteriores eliminados. La memoria narrativa se ha reconstruido."
-            else "Mensaje eliminado. La memoria narrativa se ha reconstruido."
     }
 
     fun undoDelete() {
         val story = activeStory ?: return
+        if (historyMutationInProgress || busy || orchestratorActive) return
         val previousMessages = undoMessages ?: return
-        persist(previousMessages, story)
-        undoStoryMemory?.let { storyMemory = it; vault.writeStoryMemory(story.id, it) }
-        undoSegmentedMemory?.let { segmentedMemory = it; vault.writeSegmentedStoryMemory(story.id, it) }
-        undoNarrativeMemory?.let { narrativeMemory = it; vault.writeNarrativeMemory(story.id, it) }
-        undoPersonalityMemory?.let { personalityMemory = it; vault.writePersonalityMemory(story.id, it) }
-        undoMessages = null
-        undoStoryMemory = null
-        undoSegmentedMemory = null
-        undoNarrativeMemory = null
-        undoPersonalityMemory = null
-        notice = "Último borrado deshecho."
+        val restored = HistoryMemorySnapshot(
+            undoStoryMemory ?: storyMemory,
+            undoSegmentedMemory ?: segmentedMemory,
+            undoNarrativeMemory ?: narrativeMemory,
+            undoPersonalityMemory ?: personalityMemory
+        )
+        historyMutationInProgress = true
+        notice = "Restaurando historial y memorias…"
+        scope.launch {
+            try {
+                val mutation = withContext(Dispatchers.IO) {
+                    vault.commitHistoryMutation(
+                        storyId = story.id,
+                        messages = previousMessages,
+                        storyMemory = restored.story,
+                        segmentedMemory = restored.segmented,
+                        narrativeMemory = restored.narrative,
+                        personalityMemory = restored.personality
+                    )
+                }
+                val saved = mutation.messages
+                storyMemory = restored.story
+                segmentedMemory = restored.segmented
+                narrativeMemory = restored.narrative
+                personalityMemory = restored.personality
+                messages = saved
+                messageCounts[story.id] = saved.size
+                undoMessages = null
+                undoStoryMemory = null
+                undoSegmentedMemory = null
+                undoNarrativeMemory = null
+                undoPersonalityMemory = null
+                notice = if (mutation.persisted) "Último borrado deshecho."
+                    else "Historial restaurado. El guardado en disco no se confirmó; se ha programado un reintento."
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                notice = error.message ?: "No se pudo deshacer el borrado. El estado anterior se conserva."
+            } finally {
+                historyMutationInProgress = false
+            }
+        }
     }
 
     fun generateReply(
@@ -282,6 +366,10 @@ class MainActivity : FragmentActivity() {
         // Never send a native cancellation while the Narrator is active.
         // Invalidate the previous turn before cancelling background inference,
         // so the Orchestrator cannot commit stale memory during the handoff.
+        if (historyMutationInProgress) {
+            notice = "Espera a que termine la actualización del historial."
+            return
+        }
         if (busy) {
             notice = "El Narrador todavía está escribiendo."
             return
@@ -558,7 +646,7 @@ class MainActivity : FragmentActivity() {
                 val answerParts = splitNarrativeSegments(answer)
                 val narratorMetrics = engine.lastMetrics
                 val narratorModelInfo = engine.modelInfo(EngineRole.NARRATOR)
-                persist(updated + answerParts.map { ChatMessage(role = "assistant", text = it) }, story)
+                val persistedHistory = persist(updated + answerParts.map { ChatMessage(role = "assistant", text = it) }, story)
                 // Unlock the composer as soon as the Narrator's answer is durable.
                 // The Orchestrator is background maintenance, never part of turn latency.
                 busy = false
@@ -587,16 +675,42 @@ class MainActivity : FragmentActivity() {
                     notice = "Respuesta guardada. Actualizando continuidad…"
                     streamingStatus = "El Orquestador está archivando los cambios importantes…"
                     try {
-                        val memoryHistory = (updated + answerParts.map {
-                            ChatMessage(role = "assistant", text = it)
-                        }).takeLast(10).joinToString("\n") { message ->
+                        val recoveryPlan = withContext(Dispatchers.IO) {
+                            val cursor = vault.readOrchestratorRecoveryCursor(story.id)
+                            OrchestratorRecoveryPlanner.plan(
+                                messages = persistedHistory.map { message ->
+                                    RecoveryMessage(
+                                        sequence = message.sequence,
+                                        role = message.role,
+                                        text = message.text,
+                                        isIncomplete = message.isIncomplete
+                                    )
+                                },
+                                lastProcessedSequence = cursor
+                            )
+                        }
+                        // Never truncate the pending batch: the cursor will advance through
+                        // every pending message included here. Only the supplementary recent
+                        // context may be clipped because it does not determine cursor progress.
+                        val pendingSequences = recoveryPlan.pendingMessages.map { it.sequence }.toSet()
+                        val pendingHistory = recoveryPlan.pendingMessages.joinToString("\n") { message ->
                             val excerpt = if (message.role == "user") {
                                 removePersonalityOnlyParentheticalInstructions(message.text)
                             } else {
                                 message.text
                             }
                             "${message.role.uppercase()}: ${excerpt}"
-                        }.takeLast(1100)
+                        }
+                        val recentHistory = recoveryPlan.recentContext
+                            .filterNot { it.sequence in pendingSequences }
+                            .joinToString("\n") { message ->
+                                val excerpt = if (message.role == "user") {
+                                    removePersonalityOnlyParentheticalInstructions(message.text)
+                                } else {
+                                    message.text
+                                }
+                                "${message.role.uppercase()}: ${excerpt}"
+                            }.takeLast(1600)
                         val orchestratorBlocks = memoryArchiveForTurn.selectForScene(
                             sceneLookupText,
                             memoryBeforeTurn.characters.map { it.substringBefore(":").trim() },
@@ -615,7 +729,8 @@ class MainActivity : FragmentActivity() {
                             "\nLas listas contienen solo novedades, máximo 6 elementos cada una. Si no hay cambios, devuelve listas vacías y conserva el resto. No resumas todo el historial. " +
                             "PREMISA: ${story.premise.take(350)}\nTRASFONDO INICIAL: ${story.characterBackground.take(350)}\nESTADO PREVIO: ${memoryBeforeTurn.toPromptText().take(850)}\nBLOQUES RELEVANTES: ${orchestratorBlocks}\n" +
                             "INSTRUCCIONES DEL JUGADOR: ${playerInstructions.joinToString("\n").take(450).ifBlank { "Ninguna." }}\n" +
-                            "EVENTO RECIENTE: ${memoryHistory}"
+                            "EVENTOS PENDIENTES PARA PROCESAR (única fuente para extraer cambios y avanzar el cursor): ${pendingHistory.ifBlank { "Ninguno." }}\n" +
+                            "CONTEXTO RECIENTE (solo para desambiguar; no extraigas novedades fuera de los eventos pendientes): ${recentHistory.ifBlank { "Ninguno." }}"
                         orchestratorActive = true
                         val rawMemory = withContext(Dispatchers.Default) {
                             engine.generate(
@@ -631,13 +746,16 @@ class MainActivity : FragmentActivity() {
                         val orchestratorMetrics = engine.lastMetrics
                         val orchestratorModelInfo = engine.modelInfo(EngineRole.ORCHESTRATOR)
                         orchestratorDiagnostics = " · Orquestador COMPLETADO [$orchestratorModelInfo] · $orchestratorMetrics"
-                        val updatedMemory = StoryMemory.fromJson(rawMemory)
+                        val updatedMemory = StoryMemory.fromOrchestratorJson(rawMemory)
                         val personalityWithProposals = personalityMemory.mergeProposalsFromOrchestrator(rawMemory, narrativeMemory)
                         if (updatedMemory == null && personalityWithProposals != personalityMemory) {
                             val savedProposals = withContext(Dispatchers.IO) {
-                                vault.writePersonalityMemoryForUpdate(memoryTicket, personalityWithProposals) {
-                                    turnGate.isCurrent(thisTurnId)
-                                }
+                                vault.writePersonalityMemoryForUpdate(
+                                    ticket = memoryTicket,
+                                    memory = personalityWithProposals,
+                                    shouldCommit = { turnGate.isCurrent(thisTurnId) },
+                                    // Personality-only persistence cannot advance canonical recovery.
+                                )
                             }
                             if (savedProposals != MemoryUpdateWriteResult.STALE) {
                                 personalityMemory = personalityWithProposals
@@ -681,7 +799,9 @@ class MainActivity : FragmentActivity() {
                                     storyMemory = savedMemory,
                                     segmentedMemory = updatedSegmentedMemory,
                                     personalityMemory = personalityWithProposals.takeIf { it != personalityMemory },
-                                    shouldCommit = { turnGate.isCurrent(thisTurnId) }
+                                    shouldCommit = { turnGate.isCurrent(thisTurnId) },
+                                    recoveryCursor = recoveryPlan.nextCursor,
+                                    pendingAfterCommit = recoveryPlan.hasMorePending
                                 )
                             }
                             when (committed) {
@@ -816,24 +936,30 @@ class MainActivity : FragmentActivity() {
             storyMemory = storyMemory,
             personalityMemory = personalityMemory,
             onApproveEvolution = { id ->
-                val updated = personalityMemory.approveEvolution(id, narrativeMemory)
-                personalityMemory = updated
-                vault.writePersonalityMemory(currentStory.id, updated)
-                notice = "Evolución aprobada. Se aplicará en las próximas escenas."
+                if (!historyMutationInProgress) {
+                    val updated = personalityMemory.approveEvolution(id, narrativeMemory)
+                    personalityMemory = updated
+                    vault.writePersonalityMemory(currentStory.id, updated)
+                    notice = "Evolución aprobada. Se aplicará en las próximas escenas."
+                }
             },
             onRejectEvolution = { id ->
-                val updated = personalityMemory.rejectEvolution(id)
-                personalityMemory = updated
-                vault.writePersonalityMemory(currentStory.id, updated)
-                notice = "Propuesta rechazada y archivada."
+                if (!historyMutationInProgress) {
+                    val updated = personalityMemory.rejectEvolution(id)
+                    personalityMemory = updated
+                    vault.writePersonalityMemory(currentStory.id, updated)
+                    notice = "Propuesta rechazada y archivada."
+                }
             },
             onClearEvolution = { target ->
-                val updated = personalityMemory.clearEvolution(target)
-                personalityMemory = updated
-                vault.writePersonalityMemory(currentStory.id, updated)
-                notice = "Evolución contextual revertida."
+                if (!historyMutationInProgress) {
+                    val updated = personalityMemory.clearEvolution(target)
+                    personalityMemory = updated
+                    vault.writePersonalityMemory(currentStory.id, updated)
+                    notice = "Evolución contextual revertida."
+                }
             },
-            onBack = { activeStory = null },
+            onBack = { if (!historyMutationInProgress) activeStory = null },
             onStop = { engine.cancelGeneration() },
             onSend = { text ->
                 generateReply(currentStory, messages, text, true)
@@ -851,12 +977,14 @@ class MainActivity : FragmentActivity() {
             onUndo = { undoDelete() },
             onDeleteMessage = { index, includeFollowing -> deleteMessage(index, includeFollowing) },
             onRegenerate = {
-                val lastUserIndex = messages.indexOfLast { it.role == "user" }
-                if (lastUserIndex >= 0) {
-                    val base = messages.take(lastUserIndex + 1)
-                    persist(base)
-                    generateReply(currentStory, base, base.last().text, false)
-                } else notice = "Todavía no hay un mensaje que regenerar."
+                if (!historyMutationInProgress) {
+                    val lastUserIndex = messages.indexOfLast { it.role == "user" }
+                    if (lastUserIndex >= 0) {
+                        val base = messages.take(lastUserIndex + 1)
+                        persist(base)
+                        generateReply(currentStory, base, base.last().text, false)
+                    } else notice = "Todavía no hay un mensaje que regenerar."
+                }
             }
         )
         return
@@ -864,7 +992,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.45")
+        Text("Story Engine · Alpha 1.5.0-alpha.47")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
