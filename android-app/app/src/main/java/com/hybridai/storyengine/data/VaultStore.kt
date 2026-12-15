@@ -188,36 +188,27 @@ class VaultStore(context: Context) {
         MemoryUpdateWriteResult.COMMITTED
     }
 
-    /** Persist personality-only output and complete this ticket when no StoryMemory JSON was returned. */
+    /**
+     * Save personality proposals without completing canonical memory recovery.
+     * This path deliberately cannot advance the recovery cursor.
+     */
     fun writePersonalityMemoryForUpdate(
         ticket: MemoryUpdateTicket,
         memory: CharacterPersonalityMemory,
-        shouldCommit: () -> Boolean,
-        recoveryCursor: Long? = null,
-        pendingAfterCommit: Boolean = false
+        shouldCommit: () -> Boolean
     ): MemoryUpdateWriteResult = synchronized(memoryUpdateLock) {
         if (!MemoryUpdateLedger.isCurrent(readMemoryUpdateState(ticket.storyId), ticket) || !shouldCommit()) {
             return@synchronized MemoryUpdateWriteResult.STALE
         }
-        val previousCursor = preferences.getLong("orchestrator_recovery_cursor_${ticket.storyId}", 0L)
         val editor = preferences.edit()
             .putString("personality_memory_${ticket.storyId}", encrypt(memory.toJson()))
-            .putBoolean("memory_update_pending_${ticket.storyId}", pendingAfterCommit)
-        if (recoveryCursor != null) {
-            require(recoveryCursor >= preferences.getLong("orchestrator_recovery_cursor_${ticket.storyId}", 0L)) {
-                "El cursor de recuperación no puede retroceder."
-            }
-            editor.putLong("orchestrator_recovery_cursor_${ticket.storyId}", recoveryCursor)
-        }
-        val saved = editor.commit()
-        if (saved) {
+            .putBoolean("memory_update_pending_${ticket.storyId}", true)
+        if (editor.commit()) {
             MemoryUpdateWriteResult.COMMITTED
         } else {
-            // SharedPreferences updates its in-memory map before disk I/O. Restore the
-            // pending marker there as well, so a failed commit cannot hide the retry.
+            // Keep the retry visible; the canonical recovery cursor is untouched.
             preferences.edit()
                 .putBoolean("memory_update_pending_${ticket.storyId}", true)
-                .putLong("orchestrator_recovery_cursor_${ticket.storyId}", previousCursor)
                 .apply()
             MemoryUpdateWriteResult.PENDING_RETRY
         }
