@@ -78,6 +78,7 @@ class VaultStore(context: Context) {
             .remove("story_memory_$storyId")
             .remove("narrative_memory_$storyId")
             .remove("personality_memory_$storyId")
+            .remove("diagnostic_report_$storyId")
             .remove("opening_suppressed_$storyId")
             .apply()
     }
@@ -119,6 +120,18 @@ class VaultStore(context: Context) {
         preferences.edit().putString("messages_$storyId", encrypt(array.toString())).apply()
     }
 
+    fun readDiagnosticReport(storyId: String): String {
+        val encoded = preferences.getString("diagnostic_report_$storyId", null) ?: return ""
+        return runCatching { decrypt(encoded) }.getOrElse { "" }
+    }
+
+    fun writeDiagnosticReport(storyId: String, report: String) {
+        if (report.isBlank()) {
+            preferences.edit().remove("diagnostic_report_$storyId").apply()
+        } else {
+            preferences.edit().putString("diagnostic_report_$storyId", encrypt(report)).apply()
+        }
+    }
     fun readStoryMemory(storyId: String): StoryMemory {
         val encoded = preferences.getString("story_memory_$storyId", null) ?: return StoryMemory()
         return runCatching { StoryMemory.fromJson(decrypt(encoded)) ?: StoryMemory() }
