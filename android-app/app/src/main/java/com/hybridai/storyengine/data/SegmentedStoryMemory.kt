@@ -77,21 +77,35 @@ data class SegmentedStoryMemory(
     ): String {
         if (blocks.isEmpty()) return ""
         val queryTokens = tokenize(sceneText)
-        val query = sceneText.lowercase()
-        val mentionedOwners = blocks.map { it.owner }.filter { owner ->
-            owner.isNotBlank() && query.contains(owner.lowercase())
-        }.toSet()
+        val protagonistCues = setOf(
+            "yo", "mi", "mis", "recuerdo", "recordé", "recordaba", "pasado",
+            "infancia", "familia", "madre", "padre", "hermana", "hermano", "origen"
+        )
+        fun mentionsPhrase(value: String): Boolean {
+            if (value.isBlank()) return false
+            val pattern = Regex("""(?iu)(?<![\\p{L}\\p{N}])${Regex.escape(value.trim())}(?![\\p{L}\\p{N}])""")
+            return pattern.containsMatchIn(sceneText)
+        }
+        val mentionedOwners = blocks.map { it.owner.trim().lowercase() }
+            .filter { owner -> owner.isNotBlank() && mentionsPhrase(owner) }
+            .toSet()
         val ranked = blocks.map { block ->
-            val searchable = (block.title + " " + block.owner + " " + block.tags.joinToString(" ") + " " + block.content.take(1800)).lowercase()
+            // Search beyond the opening paragraph: long memories often place a key
+            // name or event well after the first 1,800 characters.
+            val searchable = (
+                block.title + " " + block.owner + " " +
+                    block.tags.joinToString(" ") + " " +
+                    block.content.take(MAX_SEARCHABLE_CONTENT_CHARS)
+                ).lowercase()
             val blockTokens = tokenize(searchable)
             val overlap = queryTokens.count { it in blockTokens }
             val namedCharacter = knownCharacterNames.any { name ->
-                name.isNotBlank() && query.contains(name.lowercase()) && block.owner.equals(name, true)
+                name.isNotBlank() && mentionsPhrase(name) && block.owner.equals(name, true)
             }
             val categoryBoost = when (block.category) {
                 "character" -> if (namedCharacter) 12 else 0
                 "world" -> 2
-                "protagonist" -> if (query.contains("yo") || query.contains("mi ") || query.contains("recuerdo")) 5 else 1
+                "protagonist" -> if (queryTokens.any { it in protagonistCues }) 5 else 1
                 "event", "chronology" -> 3
                 "relationship" -> if (namedCharacter) 8 else 1
                 else -> 0
@@ -101,7 +115,7 @@ data class SegmentedStoryMemory(
                 mentionedOwners.isNotEmpty() &&
                 block.category in setOf("character", "relationship") &&
                 block.owner.isNotBlank() &&
-                block.owner !in mentionedOwners
+                block.owner.trim().lowercase() !in mentionedOwners
             ) 24 else 0
             val score = overlap * 2 + categoryBoost + block.importance.coerceIn(1, 5) + recency - ownerPenalty
             block to score
@@ -113,7 +127,9 @@ data class SegmentedStoryMemory(
         var chars = 0
         for ((block, score) in ranked) {
             if (score <= 0) continue
-            if (selected.isNotEmpty() && chars + block.content.length > maxChars) break
+            // A large, less relevant block must not hide a later compact block
+            // that still fits the soft budget.
+            if (selected.isNotEmpty() && chars + block.content.length > maxChars) continue
             selected += block
             chars += block.content.length
             if (chars >= maxChars) break
@@ -181,6 +197,7 @@ data class SegmentedStoryMemory(
 
     companion object {
         const val DEFAULT_CONTEXT_CHARS = 2200
+        private const val MAX_SEARCHABLE_CONTENT_CHARS = 12000
         private const val MAX_BLOCKS = 500
 
         private fun tokenize(value: String): Set<String> =
