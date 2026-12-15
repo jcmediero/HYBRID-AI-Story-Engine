@@ -76,4 +76,9 @@ class MemoryUpdateLedgerTest {
         assertEquals(1L, begun.first.generation)
         assertTrue(begun.first.pending)
     }
+
+    @Test(expected = IllegalStateException::class)
+    fun generationCounterNeverWrapsAndBreaksMonotonicIdentity() {
+        MemoryUpdateLedger.begin(MemoryUpdateState(generation = Long.MAX_VALUE, pending = true))
+    }
 }
