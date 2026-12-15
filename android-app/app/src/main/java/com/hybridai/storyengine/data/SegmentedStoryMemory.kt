@@ -165,12 +165,20 @@ data class SegmentedStoryMemory(
 
     fun mergeLegacy(memory: StoryMemory, story: Story): SegmentedStoryMemory {
         var result = this
-        fun add(category: String, title: String, content: String, owner: String = "", tags: List<String> = emptyList(), importance: Int = 3) {
+        fun add(
+            category: String,
+            title: String,
+            content: String,
+            owner: String = "",
+            tags: List<String> = emptyList(),
+            importance: Int = 3,
+            confidence: String = "confirmed"
+        ) {
             if (content.isBlank()) return
             val id = stableId(category, owner, title)
             result = result.upsert(StoryMemoryBlock(
                 id = id, category = category, owner = owner, title = title,
-                content = content, tags = tags, importance = importance
+                content = content, tags = tags, importance = importance, confidence = confidence
             ))
         }
         add("world", "Premisa del mundo", story.premise, tags = listOf("premisa", "mundo"), importance = 4)
@@ -199,11 +207,11 @@ data class SegmentedStoryMemory(
             owner = story.characterName, tags = listOf("pasado", "recuerdo", "origen"), importance = 5)
         memory.protagonistBackgroundUnknowns.forEachIndexed { index, value ->
             add("protagonist", "Incógnita del pasado ${index + 1}", value, owner = story.characterName,
-                tags = listOf("incógnita", "misterio"), importance = 3)
+                tags = listOf("incógnita", "misterio"), importance = 3, confidence = "unknown")
         }
         memory.protagonistBackgroundHypotheses.forEachIndexed { index, value ->
             add("protagonist", "Hipótesis del pasado ${index + 1}", value, owner = story.characterName,
-                tags = listOf("hipótesis", "no confirmado"), importance = 2)
+                tags = listOf("hipótesis", "no confirmado"), importance = 2, confidence = "hypothesis")
         }
         return result
     }
