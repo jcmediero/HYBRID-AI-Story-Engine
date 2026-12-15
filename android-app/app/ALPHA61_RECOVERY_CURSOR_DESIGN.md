@@ -10,6 +10,8 @@ El cursor debe usar una secuencia monotónica por historia, no timestamps ni pos
 
 Los mensajes históricos sin secuencia necesitan migración determinista antes de activar el cursor. El planificador Alpha61 rechaza secuencias cero o duplicadas deliberadamente para impedir que una migración incompleta omita acontecimientos.
 
+La migración o reparación de identidad invalida cualquier ticket anterior, reinicia el cursor y deja `pending=true` para recuperar el historial legacy de forma incremental. El borrado de una historia conserva una generación tombstone monotónica aunque elimine sus datos, para impedir que una tarea tardía coincida con una historia recreada con el mismo ID.
+
 ## Política de procesamiento
 
 1. Leer los mensajes cuya secuencia sea superior al cursor confirmado.
@@ -42,6 +44,8 @@ La rama ya integra la primera versión persistente del cursor:
 - Las respuestas incompletas se excluyen del canon del Orquestador.
 
 Esta integración está pendiente de validación CI y revisión adicional. No se considera lista para APK hasta que compile y pase las pruebas.
+
+La edición del historial también tiene un fallback de persistencia que vuelve a escribir historial, contador, generación y cursor si falla el commit atómico inicial.
 
 ## Validación requerida antes de entregar
 
