@@ -1097,10 +1097,9 @@ private fun ModelChoice(options: List<String>, selected: String, onSelected: (St
 
 /** Encodes structured chat messages for the native GGUF chat-template adapter. */
 private fun encodeStructuredChatPrompt(systemPrompt: String, messages: List<Pair<String, String>>): String {
-    val encoder = android.util.Base64
-    fun encode(value: String): String = encoder.encodeToString(
+    fun encode(value: String): String = android.util.Base64.encodeToString(
         value.toByteArray(Charsets.UTF_8),
-        encoder.NO_WRAP
+        android.util.Base64.NO_WRAP
     )
     return buildString {
         append("HYBRID_CHAT_V1\n")
