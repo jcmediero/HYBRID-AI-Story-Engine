@@ -433,8 +433,12 @@ class MainActivity : FragmentActivity() {
                 // Send the current player action once, separately from prior history.
                 // Regeneration replays the existing last player message. Remove it
                 // from history and append it once as the current action, just like a new turn.
-                val replayExistingUserTurn = !addUserMessage && !isOpening &&
-                    !isContinuation && promptText.isNotBlank()
+                val replayExistingUserTurn = isExistingPlayerTurnReplay(
+                    addUserMessage = addUserMessage,
+                    isOpening = isOpening,
+                    isContinuation = isContinuation,
+                    promptText = promptText
+                )
                 val promptHistoryMessages = (if ((addUserMessage || replayExistingUserTurn) && updated.isNotEmpty()) {
                     updated.dropLast(1)
                 } else {
