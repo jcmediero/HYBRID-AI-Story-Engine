@@ -70,6 +70,9 @@ class NativeLlamaEngine(
                 "No se encuentra el GGUF en la carpeta privada de modelos: ${file.name}"
             }
             val thermalStatus = currentThermalStatus()
+            if (role == EngineRole.ORCHESTRATOR && shouldDeferBackgroundWork(thermalStatus)) {
+                throw BackgroundWorkDeferredException()
+            }
             if (isCriticalThermalStatus(thermalStatus)) {
                 throw ThermalProtectionException()
             }
@@ -159,7 +162,12 @@ class NativeLlamaEngine(
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && powerManager != null
             ) {
                 PowerManager.OnThermalStatusChangedListener { status ->
-                    if (isCriticalThermalStatus(status)) {
+                    val shouldAbort = if (role == EngineRole.ORCHESTRATOR) {
+                        shouldDeferBackgroundWork(status)
+                    } else {
+                        isCriticalThermalStatus(status)
+                    }
+                    if (shouldAbort) {
                         thermalAbort.set(true)
                         bridge.nativeCancelGeneration()
                     }
@@ -184,6 +192,7 @@ class NativeLlamaEngine(
                 }
             }
             if (thermalAbort.get() && result.startsWith("HYBRID_CANCELLED:")) {
+                if (role == EngineRole.ORCHESTRATOR) throw BackgroundWorkDeferredException()
                 throw ThermalProtectionException(result.removePrefix("HYBRID_CANCELLED:"))
             }
             lastMetrics = "${profile.label} · ${bridge.nativeLastMetrics()}"
