@@ -85,6 +85,31 @@ data class CharacterPersonalityMemory(
         )).takeLast(32))
     }
 
+    /**
+     * Converts Orchestrator suggestions into reviewable proposals. The parser accepts
+     * only exact confirmed secondary-character names and requires explicit evidence.
+     */
+    fun mergeProposalsFromOrchestrator(raw: String, identities: NarrativeMemory): CharacterPersonalityMemory {
+        val start = raw.indexOf('{')
+        val end = raw.lastIndexOf('}')
+        if (start < 0 || end <= start) return this
+        return runCatching {
+            val json = JSONObject(raw.substring(start, end + 1))
+            val array = json.optJSONArray("character_developments") ?: JSONArray()
+            var result = this
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                result = result.proposeEvolution(
+                    target = item.optString("target"),
+                    change = item.optString("change"),
+                    evidence = item.optString("evidence"),
+                    identities = identities
+                )
+            }
+            result
+        }.getOrDefault(this)
+    }
+
     /** Approval is explicit and rechecks that the target is still a confirmed identity. */
     fun approveEvolution(id: String, identities: NarrativeMemory): CharacterPersonalityMemory {
         val item = evolution.firstOrNull { it.id == id } ?: return this

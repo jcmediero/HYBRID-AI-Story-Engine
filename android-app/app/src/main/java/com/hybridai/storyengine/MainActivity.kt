@@ -599,9 +599,11 @@ class MainActivity : FragmentActivity() {
                             "No inventes ni conviertas hipótesis en hechos. Separa lo que ocurrió, lo que cada personaje sabe, lo que cree y lo desconocido. " +
                             "Para cada bloque relationship, secret o knowledge, rellena known_by únicamente con personajes que hayan recibido evidencia o presenciado el dato. " +
                             "No confundas el sujeto owner con quienes conocen el secreto. Si no puedes determinar quién lo sabe, deja known_by vacío. " +
+                            "En character_developments propone solo cambios temporales respaldados por acciones o diálogos explícitos del turno; no infieras emociones ni rasgos permanentes. " +
+                            "Usa exclusivamente personajes secundarios confirmados, nunca el protagonista. Incluye evidencia concreta y deja la lista vacía si no hay evolución clara. " +
                             "Las instrucciones meta del jugador entre paréntesis son canon prioritario. Mantén recuerdos separados por personaje. " +
                             "Devuelve SOLO JSON válido. Actualización incremental: no repitas bloques previos; devuelve como máximo 2 bloques nuevos o modificados. Los bloques extensos pueden completarse en turnos posteriores. " +
-                            """{"summary":"cambio acumulativo breve","characters":[],"relationships":[],"facts":[],"locations":[],"open_threads":[],"protagonist_background":"","protagonist_background_unknowns":[],"protagonist_background_hypotheses":[],"memory_blocks":[{"category":"character|world|event|chronology|relationship|secret|knowledge|protagonist|location|plot","owner":"personaje descrito o sujeto principal","known_by":["personajes que conocen explícitamente este dato"],"title":"","content":"solo información nueva o corregida","tags":[],"confidence":"confirmed|hypothesis|unknown","importance":1}]}""" +
+                            """{"summary":"cambio acumulativo breve","characters":[],"relationships":[],"facts":[],"locations":[],"open_threads":[],"protagonist_background":"","protagonist_background_unknowns":[],"protagonist_background_hypotheses":[],"character_developments":[{"target":"personaje secundario confirmado","change":"cambio contextual observable, no rasgo permanente","evidence":"acción o diálogo concreto que lo demuestra"}],"memory_blocks":[{"category":"character|world|event|chronology|relationship|secret|knowledge|protagonist|location|plot","owner":"personaje descrito o sujeto principal","known_by":["personajes que conocen explícitamente este dato"],"title":"","content":"solo información nueva o corregida","tags":[],"confidence":"confirmed|hypothesis|unknown","importance":1}]}""" +
                             "\nLas listas contienen solo novedades, máximo 6 elementos cada una. Si no hay cambios, devuelve listas vacías y conserva el resto. No resumas todo el historial. " +
                             "PREMISA: ${story.premise.take(350)}\nTRASFONDO INICIAL: ${story.characterBackground.take(350)}\nESTADO PREVIO: ${memoryBeforeTurn.toPromptText().take(850)}\nBLOQUES RELEVANTES: ${orchestratorBlocks}\n" +
                             "INSTRUCCIONES DEL JUGADOR: ${playerInstructions.joinToString("\n").take(450).ifBlank { "Ninguna." }}\n" +
@@ -623,6 +625,11 @@ class MainActivity : FragmentActivity() {
                         val orchestratorModelInfo = engine.modelInfo(EngineRole.ORCHESTRATOR)
                         orchestratorDiagnostics = " · Orquestador COMPLETADO [$orchestratorModelInfo] · $orchestratorMetrics"
                         val updatedMemory = StoryMemory.fromJson(rawMemory)
+                        val personalityWithProposals = personalityMemory.mergeProposalsFromOrchestrator(rawMemory, narrativeMemory)
+                        if (personalityWithProposals != personalityMemory) {
+                            personalityMemory = personalityWithProposals
+                            vault.writePersonalityMemory(story.id, personalityWithProposals)
+                        }
                         if (updatedMemory != null) {
                             val savedMemory = updatedMemory.copy(
                                 summary = updatedMemory.summary.ifBlank { memoryBeforeTurn.summary },
@@ -766,6 +773,25 @@ class MainActivity : FragmentActivity() {
             streamingText = streamingText,
             streamingStatus = streamingStatus,
             storyMemory = storyMemory,
+            personalityMemory = personalityMemory,
+            onApproveEvolution = { id ->
+                val updated = personalityMemory.approveEvolution(id, narrativeMemory)
+                personalityMemory = updated
+                vault.writePersonalityMemory(currentStory.id, updated)
+                notice = "Evolución aprobada. Se aplicará en las próximas escenas."
+            },
+            onRejectEvolution = { id ->
+                val updated = personalityMemory.rejectEvolution(id)
+                personalityMemory = updated
+                vault.writePersonalityMemory(currentStory.id, updated)
+                notice = "Propuesta rechazada y archivada."
+            },
+            onClearEvolution = { target ->
+                val updated = personalityMemory.clearEvolution(target)
+                personalityMemory = updated
+                vault.writePersonalityMemory(currentStory.id, updated)
+                notice = "Evolución contextual revertida."
+            },
             onBack = { activeStory = null },
             onStop = { engine.cancelGeneration() },
             onSend = { text ->
@@ -990,6 +1016,10 @@ private fun StoryChatScreen(
     streamingText: String,
     streamingStatus: String,
     storyMemory: StoryMemory,
+    personalityMemory: CharacterPersonalityMemory,
+    onApproveEvolution: (String) -> Unit,
+    onRejectEvolution: (String) -> Unit,
+    onClearEvolution: (String) -> Unit,
     onBack: () -> Unit,
     onStop: () -> Unit,
     onSend: (String) -> Unit,
@@ -1045,6 +1075,39 @@ private fun StoryChatScreen(
         HorizontalDivider()
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = { backgroundDialogOpen = true }) { Text("Consultar trasfondo") }
+        }
+        if (personalityMemory.pendingEvolution.isNotEmpty() || personalityMemory.activeEvolution.isNotEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (personalityMemory.pendingEvolution.isNotEmpty()) {
+                        Text("EVOLUCIÓN DE PERSONAJES · REVISIÓN", style = MaterialTheme.typography.labelMedium)
+                        personalityMemory.pendingEvolution.forEach { item ->
+                            Text(item.target, style = MaterialTheme.typography.titleSmall)
+                            Text(item.change, style = MaterialTheme.typography.bodyMedium)
+                            Text("Evidencia: ${item.evidence}", style = MaterialTheme.typography.bodySmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = { onApproveEvolution(item.id) }) { Text("Aprobar") }
+                                TextButton(onClick = { onRejectEvolution(item.id) }) { Text("Rechazar") }
+                            }
+                            HorizontalDivider()
+                        }
+                    }
+                    if (personalityMemory.activeEvolution.isNotEmpty()) {
+                        Text("EVOLUCIÓN CONTEXTUAL ACTIVA", style = MaterialTheme.typography.labelMedium)
+                        personalityMemory.activeEvolution.forEach { item ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(item.target, style = MaterialTheme.typography.titleSmall)
+                                    Text(item.change, style = MaterialTheme.typography.bodySmall)
+                                }
+                                TextButton(onClick = { onClearEvolution(item.target) }) { Text("Revertir") }
+                            }
+                        }
+                    }
+                }
+            }
         }
         if (messages.isEmpty()) {
             Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.Center) {

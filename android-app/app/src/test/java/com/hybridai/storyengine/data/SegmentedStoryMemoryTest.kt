@@ -336,4 +336,29 @@ class SegmentedStoryMemoryTest {
         assertTrue(!rejected.toPromptText().contains("Se muestra distante"))
     }
 
+
+    @Test
+    fun orchestratorPersonalityProposalsAreReviewableAndIgnoreUnknownTargets() {
+        val identities = NarrativeMemory(listOf(
+            CharacterIdentity(name = "Leila"),
+            CharacterIdentity(name = "Mara", confidence = "probable")
+        ))
+        val raw = """{"character_developments":[
+            {"target":"Leila","change":"Se muestra más cautelosa.","evidence":"Leila rechaza entrar sola."},
+            {"target":"Mara","change":"Confía en el grupo.","evidence":"Mara acepta la ayuda."},
+            {"target":"Desconocida","change":"Se enfada.","evidence":"Grita."}
+        ]}"""
+        val memory = CharacterPersonalityMemory().mergeProposalsFromOrchestrator(raw, identities)
+        assertTrue(memory.pendingEvolution.size == 1)
+        assertTrue(memory.pendingEvolution.single().target == "Leila")
+        assertTrue(memory.toPromptText().contains("pendientes de aprobación"))
+        assertTrue(!memory.toPromptText().contains("Se muestra más cautelosa"))
+    }
+
+    @Test
+    fun malformedOrchestratorPersonalityJsonDoesNotChangeMemory() {
+        val original = CharacterPersonalityMemory()
+        assertTrue(original.mergeProposalsFromOrchestrator("no es json", NarrativeMemory()) == original)
+    }
+
 }
