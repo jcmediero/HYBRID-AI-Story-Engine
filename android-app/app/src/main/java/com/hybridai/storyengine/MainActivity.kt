@@ -372,14 +372,24 @@ class MainActivity : FragmentActivity() {
                         append("Escribe una apertura inmersiva de 80-140 palabras. Presenta el entorno y algo que ocurre, sin decidir acciones del protagonista.")
                     }
                 }
-                val chatHistory = if (isOpening) emptyList() else promptHistoryMessages.map { message ->
-                    val content = if (message.role == "user") {
-                        removePersonalityOnlyParentheticalInstructions(message.text)
-                    } else {
-                        message.text
+                // Bound the actual role-separated history, not just its diagnostic preview.
+                // Keep the newest messages and trim only the oldest retained excerpt.
+                val chatHistory = if (isOpening) emptyList() else buildList {
+                    var remainingChars = 1800
+                    promptHistoryMessages.asReversed().forEach { message ->
+                        if (remainingChars > 0) {
+                            val content = if (message.role == "user") {
+                                removePersonalityOnlyParentheticalInstructions(message.text)
+                            } else {
+                                message.text
+                            }
+                            val excerpt = if (content.length > remainingChars) content.takeLast(remainingChars) else content
+                            add((if (message.role == "assistant") "assistant" else "user") to excerpt)
+                            remainingChars -= excerpt.length
+                        }
                     }
-                    (if (message.role == "assistant") "assistant" else "user") to content
-                }
+                }.asReversed()
+                val structuredHistoryChars = chatHistory.sumOf { it.second.length }
                 val chatMessages = chatHistory.toMutableList()
                 if (latestPlayerAction.isNotBlank()) {
                     chatMessages += "user" to latestPlayerAction
@@ -454,6 +464,7 @@ class MainActivity : FragmentActivity() {
                     append("AUDITORÍA DEL TURNO\n")
                     append("Prompt Narrador: ${narratorPrompt.length} caracteres; saltos reales=${narratorPrompt.count { it == '\n' }}; marcadores \n literales=${countLiteralNewlineMarkers(narratorPrompt)}.\n")
                     append("Historial: ${updated.size} mensajes totales; ${promptHistoryMessages.size} mensajes previos incluidos + ${if (latestPlayerAction.isNotBlank()) "última intervención separada" else "sin intervención nueva"}; duplicados exactos entre los últimos diez=${duplicateRecentMessages}.\n")
+                    append("Formato Narrador: chat estructurado con 1 mensaje system y ${chatMessages.size} mensajes user/assistant; historial incluido=${structuredHistoryChars} caracteres; roles preservados.\n")
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, answer, 8)}; por sección=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre secciones (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
                     append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(answer)}.\n")
