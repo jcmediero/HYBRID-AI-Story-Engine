@@ -381,10 +381,10 @@ class MainActivity : FragmentActivity() {
                     val content = if (message.role == "user") {
                         removePersonalityOnlyParentheticalInstructions(message.text)
                     } else {
-                        val sentences = message.text.split(Regex("""(?<=[.!?])\\s+"""))
+                        val sentences = message.text.split(Regex("""(?<=[.!?])\s+"""))
                         val retained = sentences.asReversed().filter { sentence ->
                             val normalized = sentence.lowercase()
-                                .replace(Regex("""[^\\p{L}\\p{N}]+"""), " ").trim()
+                                .replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
                             if (normalized.length < 24 || seenAssistantSentences.add(normalized)) {
                                 true
                             } else {
