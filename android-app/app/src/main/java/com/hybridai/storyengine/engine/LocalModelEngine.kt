@@ -16,7 +16,7 @@ interface LocalModelEngine {
     suspend fun generate(prompt: String, role: EngineRole, onProgress: ((String, String) -> Unit)? = null, shouldContinue: (() -> Boolean)? = null): String
 }
 
-class GenerationCancelledException(val partialText: String) : Exception("Generación detenida.")
+class GenerationCancelledException(val partialText: String, val diagnostics: String = "") : Exception("Generación detenida.")
 
 class GenerationLimitException(val partialText: String) : Exception("La respuesta alcanzó el límite de generación.")
 
@@ -72,10 +72,10 @@ class NativeLlamaEngine(
             }
             val thermalStatus = currentThermalStatus()
             if (role == EngineRole.ORCHESTRATOR && shouldDeferBackgroundWork(thermalStatus)) {
-                throw BackgroundWorkDeferredException()
+                throw BackgroundWorkDeferredException(lastMetrics)
             }
             if (isCriticalThermalStatus(thermalStatus)) {
-                throw ThermalProtectionException()
+                throw ThermalProtectionException(diagnostics = lastMetrics)
             }
             val profile = resolveThermalThreadProfile(
                 thermalStatus,
@@ -125,12 +125,12 @@ class NativeLlamaEngine(
             // has taken priority while it was waiting for the native model slot.
             if (shouldContinue?.invoke() == false) {
                 lastMetrics = preflightMetricsLabel(role.name, "cancelada antes de inferencia", thermalStatus)
-                throw GenerationCancelledException("")
+                throw GenerationCancelledException("", lastMetrics)
             }
             val handle = handles[role] ?: error("No hay un modelo cargado para el rol $role.")
             if (role == EngineRole.ORCHESTRATOR && shouldDeferBackgroundWork(thermalStatus)) {
                 lastMetrics = preflightMetricsLabel(role.name, "aplazada antes de inferencia", thermalStatus)
-                throw BackgroundWorkDeferredException()
+                throw BackgroundWorkDeferredException(lastMetrics)
             }
             if (isCriticalThermalStatus(thermalStatus)) {
                 lastMetrics = preflightMetricsLabel(role.name, "bloqueada antes de inferencia", thermalStatus)
@@ -219,10 +219,10 @@ class NativeLlamaEngine(
             lastMetrics = "${profile.label} · ${bridge.nativeLastMetrics()}$thermalMetrics"
             if (thermalAbort.get() && result.startsWith("HYBRID_CANCELLED:")) {
                 if (role == EngineRole.ORCHESTRATOR) throw BackgroundWorkDeferredException()
-                throw ThermalProtectionException(result.removePrefix("HYBRID_CANCELLED:"))
+                throw ThermalProtectionException(result.removePrefix("HYBRID_CANCELLED:"), lastMetrics)
             }
             if (result.startsWith("HYBRID_CANCELLED:")) {
-                throw GenerationCancelledException(result.removePrefix("HYBRID_CANCELLED:"))
+                throw GenerationCancelledException(result.removePrefix("HYBRID_CANCELLED:"), lastMetrics)
             }
             if (result.startsWith("HYBRID_LIMIT_REACHED:")) {
                 throw GenerationLimitException(result.removePrefix("HYBRID_LIMIT_REACHED:"))
