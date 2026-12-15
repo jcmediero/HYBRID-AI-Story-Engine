@@ -12,9 +12,13 @@
 - Se amplía la persistencia JSON a versión 2 y se mantiene la lectura de memorias antiguas de versión 1.
 - Se añaden pruebas JVM para separación, aprobación, rechazo, identidad confirmada y migración.
 
-## Alcance actual
+## Revisión dentro del chat
 
-Esta entrega establece el modelo de datos y las reglas de seguridad. La generación automática de propuestas desde el Orquestador y su panel visual de aprobación/rechazo quedan para la siguiente fase, para no activar cambios de personalidad sin una interfaz de revisión clara.
+- El Orquestador puede proponer evoluciones contextuales únicamente para personajes secundarios confirmados y debe adjuntar evidencia narrativa concreta.
+- Las propuestas aparecen en una tarjeta de revisión dentro del chat.
+- El jugador puede aprobarlas, rechazarlas o revertir una evolución activa.
+- Solo las propuestas aprobadas llegan al Narrador; las pendientes se ignoran y las rechazadas quedan fuera del prompt.
+- La evolución aprobada se presenta como estado contextual, sin reemplazar los rasgos canónicos.
 
 No se modifican modelos GGUF, inferencia nativa, cuantización, sampling, KV cache, hilos ni política térmica.
 
