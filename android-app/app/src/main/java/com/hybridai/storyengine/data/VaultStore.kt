@@ -161,8 +161,7 @@ class VaultStore(context: Context) {
         if (!MemoryUpdateLedger.isCurrent(current, ticket) || !shouldCommit()) {
             return@synchronized MemoryUpdateWriteResult.STALE
         }
-        val completedState = MemoryUpdateLedger.complete(current, ticket)
-            .copy(pending = pendingAfterCommit)
+        val completedState = MemoryUpdateLedger.complete(current, ticket, pendingAfterCommit)
         val previousCursor = preferences.getLong("orchestrator_recovery_cursor_${ticket.storyId}", 0L)
         val editor = preferences.edit()
             .putString("story_memory_${ticket.storyId}", encrypt(storyMemory.toJson()))
