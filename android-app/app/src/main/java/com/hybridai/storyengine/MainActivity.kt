@@ -91,7 +91,7 @@ class MainActivity : FragmentActivity() {
     DisposableEffect(engine) { onDispose { engine.close() } }
 
     var stories by remember { mutableStateOf(vault.readStories()) }
-    var messageCounts by remember { mutableStateOf(emptyMap<String, Int>()) }
+    val messageCounts = remember { mutableStateMapOf<String, Int>() }
     var models by remember { mutableStateOf(repository.list()) }
     var title by remember { mutableStateOf("") }
     var premise by remember { mutableStateOf("") }
@@ -135,11 +135,16 @@ class MainActivity : FragmentActivity() {
     }
 
     LaunchedEffect(stories) {
+        val countsBeforeLoad = messageCounts.toMap()
         val loadedCounts = withContext(Dispatchers.IO) {
             stories.associate { story -> story.id to vault.readMessages(story.id).size }
         }
-        // Counts updated by persist() while I/O was running take precedence.
-        messageCounts = loadedCounts + messageCounts
+        // Preserve counts changed by persist() or deletion while I/O was running.
+        loadedCounts.forEach { (storyId, count) ->
+            if (messageCounts[storyId] == countsBeforeLoad[storyId]) {
+                messageCounts[storyId] = count
+            }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -197,7 +202,7 @@ class MainActivity : FragmentActivity() {
         messages = updated
         story?.let {
             vault.writeMessages(it.id, updated)
-            messageCounts = messageCounts + (it.id to updated.size)
+            messageCounts[it.id] = updated.size
         }
     }
 
@@ -763,7 +768,7 @@ class MainActivity : FragmentActivity() {
                     TextButton(onClick = {
                         vault.deleteStory(story.id)
                         stories = stories.filterNot { it.id == story.id }
-                        messageCounts = messageCounts - story.id
+                        messageCounts.remove(story.id)
                         storyToDelete = null
                         notice = "Historia eliminada."
                     }) { Text("Eliminar") }
