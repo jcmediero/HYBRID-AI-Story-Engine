@@ -574,7 +574,6 @@ class MainActivity : FragmentActivity() {
                     if (thisTurnId != turnSequence) {
                         memoryUpdateNotice = " · memoria pendiente: prioridad a la nueva intervención"
                     } else {
-                    orchestratorActive = true
                     val orchestratorModelBeforeRun = engine.modelInfo(EngineRole.ORCHESTRATOR)
                     orchestratorDiagnostics = " · Orquestador INICIADO [$orchestratorModelBeforeRun]"
                     notice = "Respuesta guardada. Actualizando continuidad…"
@@ -605,8 +604,13 @@ class MainActivity : FragmentActivity() {
                             "PREMISA: ${story.premise.take(350)}\nTRASFONDO INICIAL: ${story.characterBackground.take(350)}\nESTADO PREVIO: ${memoryBeforeTurn.toPromptText().take(850)}\nBLOQUES RELEVANTES: ${orchestratorBlocks}\n" +
                             "INSTRUCCIONES DEL JUGADOR: ${playerInstructions.joinToString("\n").take(450).ifBlank { "Ninguna." }}\n" +
                             "EVENTO RECIENTE: ${memoryHistory}"
+                        orchestratorActive = true
                         val rawMemory = withContext(Dispatchers.Default) {
-                            engine.generate(memoryPrompt, EngineRole.ORCHESTRATOR)
+                            engine.generate(
+                                memoryPrompt,
+                                EngineRole.ORCHESTRATOR,
+                                shouldContinue = { thisTurnId == turnSequence }
+                            )
                         }
                         orchestratorActive = false
                         if (thisTurnId != turnSequence) {
