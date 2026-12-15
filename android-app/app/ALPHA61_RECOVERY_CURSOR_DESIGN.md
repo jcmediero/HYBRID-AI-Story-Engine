@@ -37,7 +37,8 @@ La rama ya integra la primera versión persistente del cursor:
 - El planificador se conecta al flujo del Orquestador: lote pendiente antiguo + contexto reciente, deduplicado por secuencia.
 - El cursor avanza junto a la memoria en la misma transacción de SharedPreferences, tanto para memoria narrativa como para propuestas de personalidad.
 - Fallos de commit dejan el trabajo pendiente y no avanzan el cursor.
-- Borrar/editar el historial invalida el ticket en vuelo, reinicia el cursor y deja una recuperación pendiente.
+- Si un lote se confirma y aún quedan mensajes antiguos, el indicador persistente `pending` permanece activo para reanudar como máximo un lote en el siguiente turno.
+- Borrar/editar/restaurar el historial persiste los mensajes e invalida ticket/cursor bajo el mismo lock compartido, sin ventana de carrera entre ambas operaciones.
 - Las respuestas incompletas se excluyen del canon del Orquestador.
 
 Esta integración está pendiente de validación CI y revisión adicional. No se considera lista para APK hasta que compile y pase las pruebas.
@@ -50,6 +51,8 @@ Esta integración está pendiente de validación CI y revisión adicional. No se
 - Mensajes borrados, undo, regeneración y secuencias con huecos.
 - Cursor que no avanza tras cancelación, fallo de cifrado o fallo de persistencia.
 - Ticket antiguo que no puede avanzar cursor de una generación nueva.
+- `pending` permanece activo después de un lote parcial y se limpia al confirmar el último lote.
+- Escritura de historial e invalidación de cursor/ticket serializadas como una única operación respecto a commits del Orquestador.
 - Lote antiguo más contexto reciente: el turno actual debe estar presente siempre.
 - Mensajes incompletos del Narrador excluidos del canon y del contexto de memoria.
 - Suite JVM, build arm64 y revisión estática completa.
