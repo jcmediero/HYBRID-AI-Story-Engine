@@ -19,6 +19,16 @@ class MemoryUpdateLedgerTest {
     }
 
     @Test
+    fun retryingAnExistingPendingUpdateAdvancesGenerationWithoutDroppingPending() {
+        val existing = MemoryUpdateState(generation = 4L, pending = true)
+
+        val retry = MemoryUpdateLedger.begin(existing)
+
+        assertEquals(5L, retry.first.generation)
+        assertTrue(retry.first.pending)
+    }
+
+    @Test
     fun staleCompletionCannotClearANewerPendingUpdate() {
         val first = MemoryUpdateLedger.begin(MemoryUpdateState())
         val oldTicket = MemoryUpdateTicket("story", first.second)
