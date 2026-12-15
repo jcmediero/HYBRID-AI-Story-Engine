@@ -11,8 +11,8 @@ android {
         applicationId = "com.hybridai.storyengine"
         minSdk = 28
         targetSdk = 35
-        versionCode = 55
-        versionName = "1.5.0-alpha.39"
+        versionCode = 56
+        versionName = "1.5.0-alpha.40"
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild { cmake { cppFlags += "-std=c++17" } }
     }
@@ -52,6 +52,7 @@ android {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

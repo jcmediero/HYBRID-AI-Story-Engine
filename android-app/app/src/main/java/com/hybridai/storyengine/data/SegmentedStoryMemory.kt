@@ -77,21 +77,43 @@ data class SegmentedStoryMemory(
     ): String {
         if (blocks.isEmpty()) return ""
         val queryTokens = tokenize(sceneText)
-        val query = sceneText.lowercase()
-        val mentionedOwners = blocks.map { it.owner }.filter { owner ->
-            owner.isNotBlank() && query.contains(owner.lowercase())
-        }.toSet()
-        val ranked = blocks.map { block ->
-            val searchable = (block.title + " " + block.owner + " " + block.tags.joinToString(" ") + " " + block.content.take(1800)).lowercase()
+        val hasProtagonistCue = Regex(
+            """(?iu)(?<![\p{L}\p{N}])(?:yo|mi|mis|recuerdo|recordé|recordaba|pasado|infancia|familia|madre|padre|hermana|hermano|origen)(?![\p{L}\p{N}])"""
+        ).containsMatchIn(sceneText)
+        fun mentionsPhrase(value: String): Boolean {
+            if (value.isBlank()) return false
+            val pattern = Regex("""(?iu)(?<![\p{L}\p{N}])${Regex.escape(value.trim())}(?![\p{L}\p{N}])""")
+            return pattern.containsMatchIn(sceneText)
+        }
+        val mentionedOwners = blocks.map { it.owner.trim().lowercase() }
+            .filter { owner -> owner.isNotBlank() && mentionsPhrase(owner) }
+            .toSet()
+        // When a scene explicitly names one or more characters, do not expose
+        // another character's private character/relationship blocks as fallback.
+        // Ownerless world facts remain eligible, and scenes naming several
+        // characters can still retrieve each of their respective profiles.
+        val eligibleBlocks = if (mentionedOwners.isEmpty()) blocks else blocks.filter { block ->
+            block.category !in setOf("character", "relationship") ||
+                block.owner.isBlank() ||
+                block.owner.trim().lowercase() in mentionedOwners
+        }
+        val ranked = eligibleBlocks.map { block ->
+            // Search beyond the opening paragraph: long memories often place a key
+            // name or event well after the first 1,800 characters.
+            val searchable = (
+                block.title + " " + block.owner + " " +
+                    block.tags.joinToString(" ") + " " +
+                    block.content.take(MAX_SEARCHABLE_CONTENT_CHARS)
+                ).lowercase()
             val blockTokens = tokenize(searchable)
             val overlap = queryTokens.count { it in blockTokens }
             val namedCharacter = knownCharacterNames.any { name ->
-                name.isNotBlank() && query.contains(name.lowercase()) && block.owner.equals(name, true)
+                name.isNotBlank() && mentionsPhrase(name) && block.owner.equals(name, true)
             }
             val categoryBoost = when (block.category) {
                 "character" -> if (namedCharacter) 12 else 0
                 "world" -> 2
-                "protagonist" -> if (query.contains("yo") || query.contains("mi ") || query.contains("recuerdo")) 5 else 1
+                "protagonist" -> if (hasProtagonistCue) 5 else 1
                 "event", "chronology" -> 3
                 "relationship" -> if (namedCharacter) 8 else 1
                 else -> 0
@@ -101,7 +123,7 @@ data class SegmentedStoryMemory(
                 mentionedOwners.isNotEmpty() &&
                 block.category in setOf("character", "relationship") &&
                 block.owner.isNotBlank() &&
-                block.owner !in mentionedOwners
+                block.owner.trim().lowercase() !in mentionedOwners
             ) 24 else 0
             val score = overlap * 2 + categoryBoost + block.importance.coerceIn(1, 5) + recency - ownerPenalty
             block to score
@@ -113,7 +135,9 @@ data class SegmentedStoryMemory(
         var chars = 0
         for ((block, score) in ranked) {
             if (score <= 0) continue
-            if (selected.isNotEmpty() && chars + block.content.length > maxChars) break
+            // A large, less relevant block must not hide a later compact block
+            // that still fits the soft budget.
+            if (selected.isNotEmpty() && chars + block.content.length > maxChars) continue
             selected += block
             chars += block.content.length
             if (chars >= maxChars) break
@@ -124,24 +148,46 @@ data class SegmentedStoryMemory(
         return buildString {
             appendLine("BLOQUES DE MEMORIA RECUPERADOS (solo los pertinentes a esta escena):")
             selected.forEach { block ->
-                appendLine("[${block.category.uppercase()} · ${block.title} · certeza=${block.confidence}]")
+                val certaintyLabel = when (block.confidence.trim().lowercase()) {
+                    "confirmed", "confirmado", "confirmed_fact", "fact" -> "HECHO CONFIRMADO"
+                    "unknown", "unknown_fact", "incognito", "incógnita" -> "DATO DESCONOCIDO"
+                    "hypothesis", "hypótesis", "hipotesis", "unconfirmed", "no_confirmado" -> "HIPÓTESIS NO CONFIRMADA"
+                    "rumor", "rumour" -> "RUMOR"
+                    else -> "CERTEZA: ${block.confidence}"
+                }
+                appendLine("[${block.category.uppercase()} · ${block.title} · $certaintyLabel]")
                 if (block.owner.isNotBlank()) appendLine("Responsable: ${block.owner}")
                 appendLine(block.content)
                 if (block.tags.isNotEmpty()) appendLine("Etiquetas: ${block.tags.joinToString(", ")}")
                 appendLine()
             }
-            append("Usa estos bloques como canon. Respeta qué sabe cada personaje y no reveles información privada a quien no la conoce.")
+            append(
+                "REGLAS DE CERTEZA Y CONOCIMIENTO: trata como hechos únicamente los bloques marcados HECHO CONFIRMADO. " +
+                    "Los DATOS DESCONOCIDOS siguen sin respuesta. Las HIPÓTESIS NO CONFIRMADAS y los RUMORES nunca " +
+                    "se convierten en hechos por aparecer en la memoria: conserva la duda hasta que la historia aporte " +
+                    "pruebas explícitas. No deduzcas parentescos, identidades ni relaciones como confirmados por una " +
+                    "pregunta, parecido físico, sospecha o afirmación no verificada. Cada personaje solo conoce lo que " +
+                    "ha presenciado o aprendido. No reveles información privada a quien no la conoce."
+            )
         }.trim()
     }
 
     fun mergeLegacy(memory: StoryMemory, story: Story): SegmentedStoryMemory {
         var result = this
-        fun add(category: String, title: String, content: String, owner: String = "", tags: List<String> = emptyList(), importance: Int = 3) {
+        fun add(
+            category: String,
+            title: String,
+            content: String,
+            owner: String = "",
+            tags: List<String> = emptyList(),
+            importance: Int = 3,
+            confidence: String = "confirmed"
+        ) {
             if (content.isBlank()) return
             val id = stableId(category, owner, title)
             result = result.upsert(StoryMemoryBlock(
                 id = id, category = category, owner = owner, title = title,
-                content = content, tags = tags, importance = importance
+                content = content, tags = tags, importance = importance, confidence = confidence
             ))
         }
         add("world", "Premisa del mundo", story.premise, tags = listOf("premisa", "mundo"), importance = 4)
@@ -170,17 +216,18 @@ data class SegmentedStoryMemory(
             owner = story.characterName, tags = listOf("pasado", "recuerdo", "origen"), importance = 5)
         memory.protagonistBackgroundUnknowns.forEachIndexed { index, value ->
             add("protagonist", "Incógnita del pasado ${index + 1}", value, owner = story.characterName,
-                tags = listOf("incógnita", "misterio"), importance = 3)
+                tags = listOf("incógnita", "misterio"), importance = 3, confidence = "unknown")
         }
         memory.protagonistBackgroundHypotheses.forEachIndexed { index, value ->
             add("protagonist", "Hipótesis del pasado ${index + 1}", value, owner = story.characterName,
-                tags = listOf("hipótesis", "no confirmado"), importance = 2)
+                tags = listOf("hipótesis", "no confirmado"), importance = 2, confidence = "hypothesis")
         }
         return result
     }
 
     companion object {
         const val DEFAULT_CONTEXT_CHARS = 2200
+        private const val MAX_SEARCHABLE_CONTENT_CHARS = 12000
         private const val MAX_BLOCKS = 500
 
         private fun tokenize(value: String): Set<String> =
