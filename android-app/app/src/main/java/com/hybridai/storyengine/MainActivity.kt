@@ -207,11 +207,11 @@ class MainActivity : FragmentActivity() {
     }
 
     fun persist(updated: List<ChatMessage>, story: Story? = activeStory) {
-        messages = updated
-        story?.let {
-            vault.writeMessages(it.id, updated)
-            messageCounts[it.id] = updated.size
-        }
+        messages = story?.let {
+            vault.writeMessages(it.id, updated).also { saved ->
+                messageCounts[it.id] = saved.size
+            }
+        } ?: updated
     }
 
     fun deleteMessage(index: Int, includeFollowing: Boolean) {
@@ -227,6 +227,8 @@ class MainActivity : FragmentActivity() {
         val updated = if (includeFollowing) messages.take(index)
             else messages.filterIndexed { messageIndex, _ -> messageIndex != index }
         persist(updated, story)
+        // The derived memory is rebuilt below, so any previous recovery position is invalid.
+        vault.resetOrchestratorRecoveryCursor(story.id)
 
         // A deletion invalidates the Orchestrator's accumulated summary. Reset it
         // rather than allowing facts from erased turns to leak into future prompts.
