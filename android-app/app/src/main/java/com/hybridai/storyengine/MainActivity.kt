@@ -206,12 +206,14 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    fun persist(updated: List<ChatMessage>, story: Story? = activeStory) {
-        messages = story?.let {
-            vault.writeMessages(it.id, updated).also { saved ->
-                messageCounts[it.id] = saved.size
+    fun persist(updated: List<ChatMessage>, story: Story? = activeStory): List<ChatMessage> {
+        val saved = story?.let {
+            vault.writeMessages(it.id, updated).also { persisted ->
+                messageCounts[it.id] = persisted.size
             }
         } ?: updated
+        messages = saved
+        return saved
     }
 
     fun deleteMessage(index: Int, includeFollowing: Boolean) {
@@ -560,7 +562,7 @@ class MainActivity : FragmentActivity() {
                 val answerParts = splitNarrativeSegments(answer)
                 val narratorMetrics = engine.lastMetrics
                 val narratorModelInfo = engine.modelInfo(EngineRole.NARRATOR)
-                persist(updated + answerParts.map { ChatMessage(role = "assistant", text = it) }, story)
+                val persistedHistory = persist(updated + answerParts.map { ChatMessage(role = "assistant", text = it) }, story)
                 // Unlock the composer as soon as the Narrator's answer is durable.
                 // The Orchestrator is background maintenance, never part of turn latency.
                 busy = false
@@ -589,16 +591,31 @@ class MainActivity : FragmentActivity() {
                     notice = "Respuesta guardada. Actualizando continuidad…"
                     streamingStatus = "El Orquestador está archivando los cambios importantes…"
                     try {
-                        val memoryHistory = (updated + answerParts.map {
-                            ChatMessage(role = "assistant", text = it)
-                        }).takeLast(10).joinToString("\n") { message ->
-                            val excerpt = if (message.role == "user") {
-                                removePersonalityOnlyParentheticalInstructions(message.text)
-                            } else {
-                                message.text
-                            }
-                            "${message.role.uppercase()}: ${excerpt}"
-                        }.takeLast(1100)
+                        val recoveryPlan = withContext(Dispatchers.IO) {
+                            val cursor = vault.readOrchestratorRecoveryCursor(story.id)
+                            OrchestratorRecoveryPlanner.plan(
+                                messages = persistedHistory.map { message ->
+                                    RecoveryMessage(
+                                        sequence = message.sequence,
+                                        role = message.role,
+                                        text = message.text,
+                                        isIncomplete = message.isIncomplete
+                                    )
+                                },
+                                lastProcessedSequence = cursor
+                            )
+                        }
+                        val memoryHistory = (recoveryPlan.pendingMessages + recoveryPlan.recentContext)
+                            .distinctBy { it.sequence }
+                            .sortedBy { it.sequence }
+                            .joinToString("\n") { message ->
+                                val excerpt = if (message.role == "user") {
+                                    removePersonalityOnlyParentheticalInstructions(message.text)
+                                } else {
+                                    message.text
+                                }
+                                "${message.role.uppercase()}: ${excerpt}"
+                            }.takeLast(1600)
                         val orchestratorBlocks = memoryArchiveForTurn.selectForScene(
                             sceneLookupText,
                             memoryBeforeTurn.characters.map { it.substringBefore(":").trim() },
@@ -637,9 +654,12 @@ class MainActivity : FragmentActivity() {
                         val personalityWithProposals = personalityMemory.mergeProposalsFromOrchestrator(rawMemory, narrativeMemory)
                         if (updatedMemory == null && personalityWithProposals != personalityMemory) {
                             val savedProposals = withContext(Dispatchers.IO) {
-                                vault.writePersonalityMemoryForUpdate(memoryTicket, personalityWithProposals) {
-                                    turnGate.isCurrent(thisTurnId)
-                                }
+                                vault.writePersonalityMemoryForUpdate(
+                                    ticket = memoryTicket,
+                                    memory = personalityWithProposals,
+                                    shouldCommit = { turnGate.isCurrent(thisTurnId) },
+                                    recoveryCursor = recoveryPlan.nextCursor
+                                )
                             }
                             if (savedProposals != MemoryUpdateWriteResult.STALE) {
                                 personalityMemory = personalityWithProposals
@@ -683,7 +703,8 @@ class MainActivity : FragmentActivity() {
                                     storyMemory = savedMemory,
                                     segmentedMemory = updatedSegmentedMemory,
                                     personalityMemory = personalityWithProposals.takeIf { it != personalityMemory },
-                                    shouldCommit = { turnGate.isCurrent(thisTurnId) }
+                                    shouldCommit = { turnGate.isCurrent(thisTurnId) },
+                                    recoveryCursor = recoveryPlan.nextCursor
                                 )
                             }
                             when (committed) {
