@@ -80,6 +80,7 @@ class VaultStore(context: Context) {
             .remove("narrative_memory_$storyId")
             .remove("personality_memory_$storyId")
             .remove("diagnostic_report_$storyId")
+            .remove("memory_update_pending_$storyId")
             .remove("opening_suppressed_$storyId")
             .apply()
     }
