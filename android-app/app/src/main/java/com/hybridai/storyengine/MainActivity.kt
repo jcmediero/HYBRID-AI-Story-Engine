@@ -609,9 +609,20 @@ class MainActivity : FragmentActivity() {
                                 lastProcessedSequence = cursor
                             )
                         }
-                        val memoryHistory = (recoveryPlan.pendingMessages + recoveryPlan.recentContext)
-                            .distinctBy { it.sequence }
-                            .sortedBy { it.sequence }
+                        // Never truncate the pending batch: the cursor will advance through
+                        // every pending message included here. Only the supplementary recent
+                        // context may be clipped because it does not determine cursor progress.
+                        val pendingSequences = recoveryPlan.pendingMessages.map { it.sequence }.toSet()
+                        val pendingHistory = recoveryPlan.pendingMessages.joinToString("\n") { message ->
+                            val excerpt = if (message.role == "user") {
+                                removePersonalityOnlyParentheticalInstructions(message.text)
+                            } else {
+                                message.text
+                            }
+                            "${message.role.uppercase()}: ${excerpt}"
+                        }
+                        val recentHistory = recoveryPlan.recentContext
+                            .filterNot { it.sequence in pendingSequences }
                             .joinToString("\n") { message ->
                                 val excerpt = if (message.role == "user") {
                                     removePersonalityOnlyParentheticalInstructions(message.text)
@@ -620,6 +631,9 @@ class MainActivity : FragmentActivity() {
                                 }
                                 "${message.role.uppercase()}: ${excerpt}"
                             }.takeLast(1600)
+                        val memoryHistory = listOf(pendingHistory, recentHistory)
+                            .filter { it.isNotBlank() }
+                            .joinToString("\n")
                         val orchestratorBlocks = memoryArchiveForTurn.selectForScene(
                             sceneLookupText,
                             memoryBeforeTurn.characters.map { it.substringBefore(":").trim() },
