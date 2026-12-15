@@ -33,6 +33,7 @@ import com.hybridai.storyengine.data.VaultStore
 import com.hybridai.storyengine.data.StoryMemory
 import com.hybridai.storyengine.data.NarrativeMemory
 import com.hybridai.storyengine.data.CharacterPersonalityMemory
+import com.hybridai.storyengine.data.SegmentedStoryMemory
 import com.hybridai.storyengine.engine.EngineRole
 import com.hybridai.storyengine.engine.NativeLlamaEngine
 import com.hybridai.storyengine.engine.ThermalProtectionException
@@ -107,6 +108,8 @@ class MainActivity : FragmentActivity() {
     var messages by remember { mutableStateOf(emptyList<ChatMessage>()) }
     var undoMessages by remember { mutableStateOf<List<ChatMessage>?>(null) }
     var undoStoryMemory by remember { mutableStateOf<StoryMemory?>(null) }
+    var segmentedMemory by remember { mutableStateOf(SegmentedStoryMemory()) }
+    var undoSegmentedMemory by remember { mutableStateOf<SegmentedStoryMemory?>(null) }
     var undoNarrativeMemory by remember { mutableStateOf<NarrativeMemory?>(null) }
     var suppressAutoOpening by remember { mutableStateOf(false) }
     var storyMemory by remember { mutableStateOf(StoryMemory()) }
@@ -213,6 +216,7 @@ class MainActivity : FragmentActivity() {
         vault.writeOpeningSuppressed(story.id, true)
         undoMessages = messages
         undoStoryMemory = storyMemory
+        undoSegmentedMemory = segmentedMemory
         undoNarrativeMemory = narrativeMemory
         undoPersonalityMemory = personalityMemory
         val updated = if (includeFollowing) messages.take(index)
@@ -223,6 +227,8 @@ class MainActivity : FragmentActivity() {
         // rather than allowing facts from erased turns to leak into future prompts.
         storyMemory = StoryMemory(protagonistBackground = story.characterBackground.take(1200))
         vault.writeStoryMemory(story.id, storyMemory)
+        segmentedMemory = SegmentedStoryMemory().mergeLegacy(storyMemory, story)
+        vault.writeSegmentedStoryMemory(story.id, segmentedMemory)
 
         // Rebuild lightweight identity memory only from the surviving player turns.
         var rebuilt = NarrativeMemory()
@@ -249,10 +255,12 @@ class MainActivity : FragmentActivity() {
         val previousMessages = undoMessages ?: return
         persist(previousMessages, story)
         undoStoryMemory?.let { storyMemory = it; vault.writeStoryMemory(story.id, it) }
+        undoSegmentedMemory?.let { segmentedMemory = it; vault.writeSegmentedStoryMemory(story.id, it) }
         undoNarrativeMemory?.let { narrativeMemory = it; vault.writeNarrativeMemory(story.id, it) }
         undoPersonalityMemory?.let { personalityMemory = it; vault.writePersonalityMemory(story.id, it) }
         undoMessages = null
         undoStoryMemory = null
+        undoSegmentedMemory = null
         undoNarrativeMemory = null
         undoPersonalityMemory = null
         notice = "Último borrado deshecho."
@@ -273,6 +281,7 @@ class MainActivity : FragmentActivity() {
         // A new turn makes the previous deletion snapshot obsolete; undo must never erase newer writing.
         undoMessages = null
         undoStoryMemory = null
+        undoSegmentedMemory = null
         undoNarrativeMemory = null
         undoPersonalityMemory = null
         val updated = if (addUserMessage) sourceMessages + ChatMessage(role = "user", text = promptText) else sourceMessages
@@ -345,6 +354,14 @@ class MainActivity : FragmentActivity() {
                     vault.writeStoryMemory(story.id, storyMemory)
                 }
                 val memoryBeforeTurn = storyMemory
+                val memoryArchiveForTurn = segmentedMemory.mergeLegacy(memoryBeforeTurn, story)
+                segmentedMemory = memoryArchiveForTurn
+                vault.writeSegmentedStoryMemory(story.id, memoryArchiveForTurn)
+                val sceneLookupText = (promptText + "\n" + updated.takeLast(5).joinToString("\n") { it.text }).takeLast(5000)
+                val selectedMemoryBlocks = memoryArchiveForTurn.selectForScene(
+                    sceneLookupText,
+                    memoryBeforeTurn.characters.map { it.substringBefore(":").trim() }
+                )
                 val playerInstructions = extractParentheticalInstructions(promptText)
                 val narratorInstructions = playerInstructions.filterNot(::isPersonalityOnlyDirection)
                 // The Narrator gets first access to the device. Canonical memory
@@ -356,12 +373,14 @@ class MainActivity : FragmentActivity() {
                     memoryBeforeTurn.openThreads.isNotEmpty() ||
                     memoryBeforeTurn.protagonistBackground.isNotBlank() ||
                     memoryBeforeTurn.protagonistBackgroundUnknowns.isNotEmpty() ||
-                    memoryBeforeTurn.protagonistBackgroundHypotheses.isNotEmpty()
+                    memoryBeforeTurn.protagonistBackgroundHypotheses.isNotEmpty() ||
+                    memoryArchiveForTurn.blocks.isNotEmpty()
                 narratorPhase = true
                 notice = "El Narrador está escribiendo la respuesta…"
                 streamingText = ""
                 streamingStatus = "Iniciando generación del Narrador…"
                 val narratorSystemPrompt = buildString {
+                    append(NarratorCoreRules.toPromptText()).append("\n\n")
                     append(
                         "Narra en español natural el mundo y los personajes secundarios. El jugador controla al protagonista: nunca decidas sus palabras, pensamientos, emociones ni acciones. " +
                         "El historial es memoria de lo sucedido, no texto que debas reescribir. Responde a la intervención más reciente; no recapitules ni repitas frases, descripciones o advertencias ya narradas. " +
@@ -379,6 +398,7 @@ class MainActivity : FragmentActivity() {
                     if (story.characterDescription.isNotBlank()) append("DESCRIPCIÓN: ${story.characterDescription.take(700)}\n")
                     if (story.characterBackground.isNotBlank()) append("TRASFONDO: ${story.characterBackground.take(700)}\n")
                     if (hasCanonicalContinuity) append("CONTINUIDAD CANÓNICA:\n${continuity}\n")
+                    if (selectedMemoryBlocks.isNotBlank()) append("MEMORIA SEGMENTADA RECUPERADA:\n${selectedMemoryBlocks}\n")
                     if (narrativeMemory.characters.isNotEmpty()) append("IDENTIDADES:\n${identityContinuity}\n")
                     if (personalityMemory.directives.isNotEmpty()) append("PERSONALIDAD:\n${personalityContinuity}\n")
                     if (narratorInstructions.isNotEmpty()) {
@@ -467,6 +487,7 @@ class MainActivity : FragmentActivity() {
                     story.characterBackground.takeIf { it.isNotBlank() }?.let { "TRASFONDO: ${it.take(700)}" }
                 ).filterNotNull().joinToString("\n")
                 if (hasCanonicalContinuity) promptSections["CONTINUIDAD"] = continuity
+                if (selectedMemoryBlocks.isNotBlank()) promptSections["MEMORIA_SEGMENTADA"] = selectedMemoryBlocks
                 if (narrativeMemory.characters.isNotEmpty()) promptSections["IDENTIDADES"] = identityContinuity
                 if (personalityMemory.directives.isNotEmpty()) promptSections["PERSONALIDAD"] = personalityContinuity
                 if (narratorInstructions.isNotEmpty()) {
@@ -548,12 +569,12 @@ class MainActivity : FragmentActivity() {
                             "Distingue hechos confirmados, información desconocida y tramas pendientes. " +
                             "Registra cambios importantes de personajes, relaciones, conocimientos, lugares y acontecimientos. " +
                             "Responde ÚNICAMENTE con un objeto JSON válido, sin Markdown ni texto adicional, con esta estructura exacta: " +
-                            """{"summary":"resumen acumulativo breve","characters":["personaje: rasgos y estado actual"],"relationships":["relación confirmada"],"facts":["hecho canónico"],"locations":["lugar conocido"],"open_threads":["trama o pregunta pendiente"],"protagonist_background":"trasfondo confirmado y acumulativo del protagonista","protagonist_background_unknowns":["aspecto del pasado aún desconocido"],"protagonist_background_hypotheses":["hipótesis no confirmada"]}""" +
+                            """{"summary":"resumen acumulativo breve","characters":["personaje: rasgos y estado actual"],"relationships":["relación confirmada"],"facts":["hecho canónico"],"locations":["lugar conocido"],"open_threads":["trama o pregunta pendiente"],"protagonist_background":"trasfondo confirmado y acumulativo del protagonista","protagonist_background_unknowns":["aspecto del pasado aún desconocido"],"protagonist_background_hypotheses":["hipótesis no confirmada"],"memory_blocks":[{"category":"character|world|event|chronology|relationship|protagonist|location|plot","owner":"nombre del personaje o vacío","title":"tema concreto","content":"bloque de memoria autónomo, puede superar 1.000 palabras","tags":["etiqueta"],"confidence":"confirmed|hypothesis|unknown","importance":1}]}""" +
                             "\nMantén los datos anteriores que sigan vigentes, corrige solo contradicciones explícitas y elimina duplicados. " +
                             "Cada elemento debe ser breve y concreto. Limita cada lista a 20 elementos. " +
                             "El trasfondo del protagonista debe crecer gradualmente a partir de datos revelados en la escena o aportados por el jugador. Si el Narrador acaba de revelar un recuerdo o dato del pasado, archívalo como confirmado. No inventes una biografía completa por rellenar espacio. " +
                             "Separa hechos confirmados, incógnitas e hipótesis; nunca conviertas una hipótesis en recuerdo real. Si no hay datos nuevos, conserva el trasfondo previo sin cambios.\n" +
-                            "PREMISA: ${story.premise.take(700)}\nTRASFONDO INICIAL DEL JUGADOR: ${story.characterBackground.take(700)}\nMEMORIA PREVIA:\n${memoryBeforeTurn.toPromptText()}\n" +
+                            "PREMISA: ${story.premise.take(700)}\nTRASFONDO INICIAL DEL JUGADOR: ${story.characterBackground.take(700)}\nMEMORIA PREVIA:\n${memoryBeforeTurn.toPromptText()}\nBLOQUES PREVIOS RELEVANTES:\n${selectedMemoryBlocks}\n" +
                             "INSTRUCCIONES PRIORITARIAS DEL JUGADOR ENTRE PARÉNTESIS:\n" +
                             (playerInstructions.joinToString("\n").ifBlank { "Ninguna en este turno." }) +
                             "\nHISTORIAL RECIENTE:\n${memoryHistory}"
@@ -581,7 +602,10 @@ class MainActivity : FragmentActivity() {
                             )
                             vault.writeStoryMemory(story.id, savedMemory)
                             storyMemory = savedMemory
-                            memoryUpdateNotice = " · continuidad actualizada"
+                            segmentedMemory = SegmentedStoryMemory.mergeOrchestratorJson(rawMemory, memoryArchiveForTurn)
+                                .mergeLegacy(savedMemory, story)
+                            vault.writeSegmentedStoryMemory(story.id, segmentedMemory)
+                            memoryUpdateNotice = " · continuidad segmentada actualizada (${segmentedMemory.blocks.size} bloques)"
                         } else {
                             memoryUpdateNotice = " · continuidad pendiente de revisar"
                         }
@@ -840,6 +864,11 @@ class MainActivity : FragmentActivity() {
                                 vault.writeStoryMemory(story.id, it)
                             }
                         } else loadedStoryMemory
+                        val loadedSegmentedMemory = vault.readSegmentedStoryMemory(story.id)
+                        segmentedMemory = loadedSegmentedMemory.mergeLegacy(storyMemory, story).also {
+                            vault.writeSegmentedStoryMemory(story.id, it)
+                        }
+                        undoSegmentedMemory = null
                         narrativeMemory = vault.readNarrativeMemory(story.id)
                         personalityMemory = vault.readPersonalityMemory(story.id)
                         undoPersonalityMemory = null
