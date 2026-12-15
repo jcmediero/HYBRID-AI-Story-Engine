@@ -7,7 +7,8 @@
 - La detección de nombres y propietarios usa límites Unicode de palabra y comparación sin distinguir mayúsculas/minúsculas.
 - Si un bloque no cabe en el presupuesto restante, se omite y se siguen evaluando bloques posteriores más pequeños que sí pueden caber.
 - La migración de la memoria antigua conserva la certeza original: las incógnitas siguen siendo desconocidas y las hipótesis siguen sin confirmar incluso después de guardar y recargar.
-- Se incorporan siete pruebas JVM de regresión para recuperación, selección, propietarios y preservación de certeza.
+- Cuando una escena nombra personajes, los bloques privados de fichas y relaciones de otros personajes quedan excluidos de la recuperación. Si aparecen varios personajes, se pueden recuperar sus respectivos bloques.
+- Se incorporan ocho pruebas JVM de regresión para recuperación, selección, aislamiento de propietarios y preservación de certeza.
 - GitHub Actions ejecuta las pruebas JVM antes de compilar la APK.
 
 ## Alcance
