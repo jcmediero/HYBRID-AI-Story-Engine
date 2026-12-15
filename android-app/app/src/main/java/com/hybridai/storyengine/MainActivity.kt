@@ -888,9 +888,9 @@ class MainActivity : FragmentActivity() {
                 val partialParts = splitNarrativeSegments(error.partialText)
                 if (narratorPhase && partialParts.isNotEmpty()) {
                     persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it, isIncomplete = true) }, story)
-                    notice = "Se detuvo la generación por temperatura elevada. Se han guardado ${partialParts.size} mensajes parciales. Espera a que el móvil se enfríe antes de continuar."
+                    notice = "Se detuvo la generación por temperatura elevada. Se han guardado ${partialParts.size} mensajes parciales. Espera a que el móvil se enfríe antes de continuar." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 } else {
-                    notice = error.message ?: "Generación detenida para proteger el móvil del calor."
+                    notice = (error.message ?: "Generación detenida para proteger el móvil del calor.") + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 }
             } catch (error: GenerationCancelledException) {
                 streamingText = ""
@@ -898,9 +898,9 @@ class MainActivity : FragmentActivity() {
                 val partialParts = splitNarrativeSegments(error.partialText)
                 if (narratorPhase && partialParts.isNotEmpty()) {
                     persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it, isIncomplete = true) }, story)
-                    notice = "Generación detenida. Se han guardado ${partialParts.size} mensajes parciales."
+                    notice = "Generación detenida. Se han guardado ${partialParts.size} mensajes parciales." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 } else {
-                    notice = "Generación detenida."
+                    notice = "Generación detenida." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 }
             } catch (error: GenerationLimitException) {
                 streamingText = ""
