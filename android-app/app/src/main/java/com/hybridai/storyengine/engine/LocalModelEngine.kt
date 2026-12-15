@@ -123,8 +123,19 @@ class NativeLlamaEngine(
                 config.threadCount,
                 config.batchThreadCount
             )
-            bridge.nativeSetThreads(handle, profile.generationThreads, profile.batchThreads)
+            // The Orchestrator is deliberately lower priority: fewer CPU workers
+            // reduce peak contention and thermal load on mobile devices.
+            val generationThreads = if (role == EngineRole.ORCHESTRATOR) {
+                minOf(profile.generationThreads, 2)
+            } else profile.generationThreads
+            val batchThreads = if (role == EngineRole.ORCHESTRATOR) {
+                minOf(profile.batchThreads, 2)
+            } else profile.batchThreads
+            bridge.nativeSetThreads(handle, generationThreads, batchThreads)
             val temperature = if (role == EngineRole.ORCHESTRATOR) 0.2f else 0.85f
+            val roleMaxTokens = if (role == EngineRole.ORCHESTRATOR) {
+                minOf(config.maxTokens, 320)
+            } else config.maxTokens
             bridge.nativeResetCancellation()
             val callback = onProgress?.let { listener ->
                 object : NativeGenerationCallback {
@@ -151,7 +162,7 @@ class NativeLlamaEngine(
                 bridge.nativeGenerate(
                     handle,
                     prompt,
-                    config.maxTokens.coerceIn(1, 4096),
+                    roleMaxTokens.coerceIn(1, 4096),
                     temperature,
                     callback
                 )
