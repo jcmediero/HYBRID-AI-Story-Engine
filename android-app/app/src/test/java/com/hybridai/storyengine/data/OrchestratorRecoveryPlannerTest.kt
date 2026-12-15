@@ -1,0 +1,90 @@
+package com.hybridai.storyengine.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class OrchestratorRecoveryPlannerTest {
+    private fun messages(count: Int) = (1..count).map {
+        RecoveryMessage(it.toLong(), if (it % 2 == 0) "assistant" else "user", "message-$it")
+    }
+
+    @Test
+    fun selectsOldestUnprocessedMessagesFirst() {
+        val batch = OrchestratorRecoveryPlanner.plan(messages(8), lastProcessedSequence = 2, maxBatchSize = 3)
+        assertEquals(listOf(3L, 4L, 5L), batch.pendingMessages.map { it.sequence })
+        assertEquals(5L, batch.nextCursor)
+        assertTrue(batch.hasMorePending)
+    }
+
+    @Test
+    fun recentContextIncludesLatestTurnEvenWhenBacklogIsOlder() {
+        val batch = OrchestratorRecoveryPlanner.plan(
+            messages(20), lastProcessedSequence = 0, maxBatchSize = 4, recentContextSize = 5
+        )
+        assertEquals(listOf(1L, 2L, 3L, 4L), batch.pendingMessages.map { it.sequence })
+        assertEquals(listOf(16L, 17L, 18L, 19L, 20L), batch.recentContext.map { it.sequence })
+        assertTrue(batch.recentContext.any { it.sequence == 20L })
+    }
+
+    @Test
+    fun cursorDoesNotAdvanceWhenThereIsNoPendingMessage() {
+        val batch = OrchestratorRecoveryPlanner.plan(messages(4), lastProcessedSequence = 4)
+        assertTrue(batch.pendingMessages.isEmpty())
+        assertEquals(4L, batch.nextCursor)
+        assertFalse(batch.hasMorePending)
+    }
+
+    @Test
+    fun finalShortBatchReportsNoRemainingBacklog() {
+        val batch = OrchestratorRecoveryPlanner.plan(messages(5), lastProcessedSequence = 3, maxBatchSize = 6)
+        assertEquals(listOf(4L, 5L), batch.pendingMessages.map { it.sequence })
+        assertFalse(batch.hasMorePending)
+    }
+
+    @Test
+    fun deletedSequenceGapsDoNotBreakRecoveryOrder() {
+        val history = listOf(1L, 2L, 5L, 9L).map {
+            RecoveryMessage(it, "user", "message-$it")
+        }
+        val batch = OrchestratorRecoveryPlanner.plan(history, lastProcessedSequence = 2, maxBatchSize = 2)
+        assertEquals(listOf(5L, 9L), batch.pendingMessages.map { it.sequence })
+        assertEquals(9L, batch.nextCursor)
+    }
+
+    @Test
+    fun duplicateSequencesAreRejectedRatherThanSilentlySkippingEvents() {
+        val history = listOf(
+            RecoveryMessage(1L, "user", "first"),
+            RecoveryMessage(1L, "assistant", "second")
+        )
+        try {
+            OrchestratorRecoveryPlanner.plan(history, 0L)
+            throw AssertionError("Expected duplicate sequence rejection")
+        } catch (_: IllegalArgumentException) {
+            // Expected: cursor identity must be unambiguous.
+        }
+    }
+
+    @Test
+    fun unsequencedLegacyMessagesAreRejectedUntilMigrationAssignsIdentity() {
+        val history = listOf(RecoveryMessage(0L, "user", "legacy"))
+        try {
+            OrchestratorRecoveryPlanner.plan(history, 0L)
+            throw AssertionError("Expected legacy sequence rejection")
+        } catch (_: IllegalArgumentException) {
+            // Expected: migration must happen before the planner is integrated.
+        }
+    }
+
+    @Test
+    fun invalidBatchLimitsAreRejected() {
+        try {
+            OrchestratorRecoveryPlanner.plan(messages(2), 0L, maxBatchSize = 0)
+            throw AssertionError("Expected invalid batch size rejection")
+        } catch (_: IllegalArgumentException) {
+            // Expected.
+        }
+    }
+}
