@@ -24,27 +24,61 @@ std::string g_kleidiai_runtime_info = "sin comprobar";
 struct BackendLogCapture {
     ggml_log_callback previous_callback = nullptr;
     void * previous_user_data = nullptr;
-    std::string * captured_line = nullptr;
+    std::string * captured_text = nullptr;
+    std::mutex capture_mutex;
 };
 
 void hybrid_capture_backend_log(ggml_log_level level, const char * text, void * user_data) {
     auto * capture = static_cast<BackendLogCapture *>(user_data);
-    if (capture && capture->captured_line && capture->captured_line->empty() && text) {
+    if (capture && capture->captured_text && text) {
+        std::lock_guard<std::mutex> capture_lock(capture->capture_mutex);
+        if (capture->captured_text->size() < 8192) {
         const std::string line(text);
-        const size_t marker = line.find("CPU_KLEIDIAI");
-        if (marker != std::string::npos) {
-            *capture->captured_line = line.substr(marker);
-            while (!capture->captured_line->empty() &&
-                   (capture->captured_line->back() == '\\n' ||
-                    capture->captured_line->back() == '\\r')) {
-                capture->captured_line->pop_back();
+        // Keep the full loader/placement diagnostics, not just the first
+        // CPU_KLEIDIAI fallback. The buffer sizes show how much of the model
+        // was packed for KleidiAI versus kept in the ordinary CPU buffer.
+        const bool relevant =
+            line.find("CPU_KLEIDIAI") != std::string::npos ||
+            line.find("kleidiai:") != std::string::npos ||
+            line.find("model buffer size") != std::string::npos ||
+            line.find("preferred buffer type") != std::string::npos;
+        if (relevant && capture->captured_text->find(line) == std::string::npos) {
+            capture->captured_text->append(line);
+            if (capture->captured_text->back() != '\n') {
+                capture->captured_text->push_back('\n');
             }
+        }
         }
     }
     if (capture && capture->previous_callback) {
         capture->previous_callback(level, text, capture->previous_user_data);
     }
 }
+
+class BackendLogCaptureScope {
+public:
+    explicit BackendLogCaptureScope(std::string & destination) {
+        capture_.captured_text = &destination;
+        llama_log_get(&capture_.previous_callback, &capture_.previous_user_data);
+        llama_log_set(hybrid_capture_backend_log, &capture_);
+        active_ = true;
+    }
+
+    ~BackendLogCaptureScope() {
+        restore();
+    }
+
+    void restore() {
+        if (active_) {
+            llama_log_set(capture_.previous_callback, capture_.previous_user_data);
+            active_ = false;
+        }
+    }
+
+private:
+    BackendLogCapture capture_;
+    bool active_ = false;
+};
 
 bool hybrid_abort_callback(void *) {
     return g_cancel_requested.load(std::memory_order_relaxed);
@@ -128,19 +162,16 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
         auto session = std::make_unique<ModelSession>();
         auto model_params = llama_model_default_params();
         model_params.n_gpu_layers = std::max(0, static_cast<int>(gpu_layers));
-        // Alpha 35: capture llama.cpp's CPU_KLEIDIAI buffer message during model loading.
-        // This verifies whether KleidiAI actually receives model tensors at runtime;
-        // the CMake option alone only makes the kernels available.
-        std::string kleidiai_log_line;
-        BackendLogCapture log_capture;
-        log_capture.captured_line = &kleidiai_log_line;
-        llama_log_get(&log_capture.previous_callback, &log_capture.previous_user_data);
-        llama_log_set(hybrid_capture_backend_log, &log_capture);
-        session->model = llama_model_load_from_file(path.c_str(), model_params);
-        llama_log_set(log_capture.previous_callback, log_capture.previous_user_data);
-        g_kleidiai_runtime_info = kleidiai_log_line.empty()
-            ? "sin confirmación CPU_KLEIDIAI en el registro de carga"
-            : kleidiai_log_line;
+        // Alpha 36: capture all relevant loader diagnostics, including KleidiAI
+        // kernel selection, unsupported tensor fallbacks and per-buffer model sizes.
+        std::string kleidiai_load_log;
+        {
+            BackendLogCaptureScope log_capture(kleidiai_load_log);
+            session->model = llama_model_load_from_file(path.c_str(), model_params);
+        }
+        g_kleidiai_runtime_info = kleidiai_load_log.empty()
+            ? "sin mensajes de asignación/KleidiAI en el registro de carga"
+            : "carga del modelo:\n" + kleidiai_load_log;
         if (!session->model) throw std::runtime_error("llama.cpp no pudo abrir el modelo GGUF.");
         auto context_params = llama_context_default_params();
         context_params.n_ctx = static_cast<uint32_t>(std::clamp(static_cast<int>(context_size), 512, 32768));
@@ -392,6 +423,11 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         report("Preparando procesamiento por bloques: " + std::to_string(new_token_count) +
                " tokens nuevos, " + std::to_string(reuse_tokens) + " reutilizados…", "");
         const auto prefill_started = std::chrono::steady_clock::now();
+        // Capture diagnostics emitted while llama.cpp plans and executes the
+        // prefill graph. This can reveal unsupported quant types that fall back
+        // to the ordinary CPU path even when KleidiAI is compiled in.
+        std::string kleidiai_prefill_log;
+        BackendLogCaptureScope prefill_log_capture(kleidiai_prefill_log);
         int decode_status = 0;
         size_t processed_tokens = 0;
         // Measure each outer llama_decode call at microsecond resolution.
@@ -466,6 +502,10 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             report("Procesando prompt (" + std::to_string(processed_tokens) + "/" +
                    std::to_string(new_token_count) + " tokens nuevos, " +
                    std::to_string(reuse_tokens) + " reutilizados)…", "");
+        }
+        prefill_log_capture.restore();
+        if (!kleidiai_prefill_log.empty()) {
+            g_kleidiai_runtime_info += "\nregistro durante prefill:\n" + kleidiai_prefill_log;
         }
         const auto prefill_finished = std::chrono::steady_clock::now();
         const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
