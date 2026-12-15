@@ -33,3 +33,10 @@ internal object MemoryUpdateLedger {
     fun isCurrent(state: MemoryUpdateState, ticket: MemoryUpdateTicket): Boolean =
         state.generation == ticket.generation
 }
+
+/** Outcome of a guarded memory write. PENDING_RETRY means in-memory state changed, disk retry remains queued. */
+enum class MemoryUpdateWriteResult {
+    COMMITTED,
+    PENDING_RETRY,
+    STALE
+}
