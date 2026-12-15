@@ -84,6 +84,14 @@ class VaultStore(context: Context) {
             .apply()
     }
 
+    /** A pending flag survives process death; original chat messages remain the durable event log. */
+    fun readMemoryUpdatePending(storyId: String): Boolean =
+        preferences.getBoolean("memory_update_pending_$storyId", false)
+
+    fun writeMemoryUpdatePending(storyId: String, pending: Boolean) {
+        preferences.edit().putBoolean("memory_update_pending_$storyId", pending).apply()
+    }
+
     fun readOpeningSuppressed(storyId: String): Boolean =
         preferences.getBoolean("opening_suppressed_$storyId", false)
 
