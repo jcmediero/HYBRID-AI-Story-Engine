@@ -490,6 +490,7 @@ class MainActivity : FragmentActivity() {
                     append("Historial: ${updated.size} mensajes totales; ${promptHistoryMessages.size} mensajes previos incluidos + ${if (latestPlayerAction.isNotBlank()) "última intervención separada" else "sin intervención nueva"}; duplicados exactos entre los últimos diez=${duplicateRecentMessages}.\n")
                     append("Formato Narrador: chat estructurado con 1 mensaje system y ${chatMessages.size} mensajes user/assistant; historial incluido=${structuredHistoryChars} caracteres; roles preservados.\n")
                     append("Limpieza de contexto: frases repetidas del historial assistant eliminadas=${removedRepeatedAssistantSentences}; mensajes históricos conservados=${chatHistory.size}.\n")
+                    append("Trasfondo dinámico: ${if (story.characterBackground.isBlank()) "sin trasfondo inicial" else "trasfondo inicial aportado"}; hechos acumulados=${storyMemory.protagonistBackground.length} caracteres; incógnitas=${storyMemory.protagonistBackgroundUnknowns.size}; hipótesis=${storyMemory.protagonistBackgroundHypotheses.size}; activación por pista=${backgroundClueTrigger}.\n")
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, answer, 8)}; por sección=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre secciones (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
                     append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(answer)}.\n")
@@ -557,6 +558,15 @@ class MainActivity : FragmentActivity() {
                                 facts = updatedMemory.facts.ifEmpty { memoryBeforeTurn.facts },
                                 locations = updatedMemory.locations.ifEmpty { memoryBeforeTurn.locations },
                                 openThreads = updatedMemory.openThreads.ifEmpty { memoryBeforeTurn.openThreads },
+                                protagonistBackground = updatedMemory.protagonistBackground.ifBlank {
+                                    memoryBeforeTurn.protagonistBackground.ifBlank { story.characterBackground }
+                                },
+                                protagonistBackgroundUnknowns = updatedMemory.protagonistBackgroundUnknowns.ifEmpty {
+                                    memoryBeforeTurn.protagonistBackgroundUnknowns
+                                },
+                                protagonistBackgroundHypotheses = updatedMemory.protagonistBackgroundHypotheses.ifEmpty {
+                                    memoryBeforeTurn.protagonistBackgroundHypotheses
+                                },
                                 updatedAt = System.currentTimeMillis()
                             )
                             vault.writeStoryMemory(story.id, savedMemory)
