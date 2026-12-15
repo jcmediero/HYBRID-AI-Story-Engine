@@ -72,7 +72,7 @@ class NativeLlamaEngine(
             }
             val thermalStatus = currentThermalStatus()
             if (role == EngineRole.ORCHESTRATOR && shouldDeferBackgroundWork(thermalStatus)) {
-                throw BackgroundWorkDeferredException(lastMetrics)
+                throw BackgroundWorkDeferredException()
             }
             if (isCriticalThermalStatus(thermalStatus)) {
                 throw ThermalProtectionException(diagnostics = lastMetrics)
@@ -156,7 +156,7 @@ class NativeLlamaEngine(
             } else config.maxTokens
             if (shouldContinue?.invoke() == false) {
                 lastMetrics = preflightMetricsLabel(role.name, "cancelada antes de inferencia", currentThermalStatus())
-                throw GenerationCancelledException("")
+                throw GenerationCancelledException("", lastMetrics)
             }
             bridge.nativeResetCancellation()
             if (shouldContinue?.invoke() == false) {
@@ -198,7 +198,7 @@ class NativeLlamaEngine(
                 val thermalStatusBeforeNative = currentThermalStatus()
                 if (role == EngineRole.ORCHESTRATOR && shouldDeferBackgroundWork(thermalStatusBeforeNative)) {
                     lastMetrics = preflightMetricsLabel(role.name, "aplazada antes de inferencia", thermalStatusBeforeNative)
-                    throw BackgroundWorkDeferredException()
+                    throw BackgroundWorkDeferredException(lastMetrics)
                 }
                 lastMetrics = preflightMetricsLabel(role.name, "inferencia iniciada", thermalStatusBeforeNative)
                 bridge.nativeGenerate(
@@ -218,7 +218,7 @@ class NativeLlamaEngine(
             val thermalMetrics = " · térmica inicio=${thermalStatusLabel(thermalStatus)} pico=${thermalStatusLabel(peakThermalStatus.get())} fin=${thermalStatusLabel(thermalStatusAtEnd)}"
             lastMetrics = "${profile.label} · ${bridge.nativeLastMetrics()}$thermalMetrics"
             if (thermalAbort.get() && result.startsWith("HYBRID_CANCELLED:")) {
-                if (role == EngineRole.ORCHESTRATOR) throw BackgroundWorkDeferredException()
+                if (role == EngineRole.ORCHESTRATOR) throw BackgroundWorkDeferredException(lastMetrics)
                 throw ThermalProtectionException(result.removePrefix("HYBRID_CANCELLED:"), lastMetrics)
             }
             if (result.startsWith("HYBRID_CANCELLED:")) {
