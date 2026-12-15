@@ -42,8 +42,8 @@ void hybrid_capture_backend_log(ggml_log_level level, const char * text, void * 
             line.find("preferred buffer type") != std::string::npos;
         if (relevant && capture->captured_text->find(line) == std::string::npos) {
             capture->captured_text->append(line);
-            if (capture->captured_text->back() != '\\n') {
-                capture->captured_text->push_back('\\n');
+            if (capture->captured_text->back() != '\n') {
+                capture->captured_text->push_back('\n');
             }
         }
     }
@@ -168,7 +168,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
         }
         g_kleidiai_runtime_info = kleidiai_load_log.empty()
             ? "sin mensajes de asignación/KleidiAI en el registro de carga"
-            : "carga del modelo:\\n" + kleidiai_load_log;
+            : "carga del modelo:\n" + kleidiai_load_log;
         if (!session->model) throw std::runtime_error("llama.cpp no pudo abrir el modelo GGUF.");
         auto context_params = llama_context_default_params();
         context_params.n_ctx = static_cast<uint32_t>(std::clamp(static_cast<int>(context_size), 512, 32768));
@@ -502,7 +502,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         }
         prefill_log_capture.restore();
         if (!kleidiai_prefill_log.empty()) {
-            g_kleidiai_runtime_info += "\\nregistro durante prefill:\\n" + kleidiai_prefill_log;
+            g_kleidiai_runtime_info += "\nregistro durante prefill:\n" + kleidiai_prefill_log;
         }
         const auto prefill_finished = std::chrono::steady_clock::now();
         const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
