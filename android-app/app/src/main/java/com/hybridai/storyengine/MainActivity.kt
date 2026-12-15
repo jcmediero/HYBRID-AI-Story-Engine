@@ -637,9 +637,6 @@ class MainActivity : FragmentActivity() {
                                 }
                                 "${message.role.uppercase()}: ${excerpt}"
                             }.takeLast(1600)
-                        val memoryHistory = listOf(pendingHistory, recentHistory)
-                            .filter { it.isNotBlank() }
-                            .joinToString("\n")
                         val orchestratorBlocks = memoryArchiveForTurn.selectForScene(
                             sceneLookupText,
                             memoryBeforeTurn.characters.map { it.substringBefore(":").trim() },
@@ -658,7 +655,8 @@ class MainActivity : FragmentActivity() {
                             "\nLas listas contienen solo novedades, máximo 6 elementos cada una. Si no hay cambios, devuelve listas vacías y conserva el resto. No resumas todo el historial. " +
                             "PREMISA: ${story.premise.take(350)}\nTRASFONDO INICIAL: ${story.characterBackground.take(350)}\nESTADO PREVIO: ${memoryBeforeTurn.toPromptText().take(850)}\nBLOQUES RELEVANTES: ${orchestratorBlocks}\n" +
                             "INSTRUCCIONES DEL JUGADOR: ${playerInstructions.joinToString("\n").take(450).ifBlank { "Ninguna." }}\n" +
-                            "EVENTO RECIENTE: ${memoryHistory}"
+                            "EVENTOS PENDIENTES PARA PROCESAR (única fuente para extraer cambios y avanzar el cursor): ${pendingHistory.ifBlank { "Ninguno." }}\n" +
+                            "CONTEXTO RECIENTE (solo para desambiguar; no extraigas novedades fuera de los eventos pendientes): ${recentHistory.ifBlank { "Ninguno." }}"
                         orchestratorActive = true
                         val rawMemory = withContext(Dispatchers.Default) {
                             engine.generate(
