@@ -180,7 +180,7 @@ data class SegmentedStoryMemory(
     }
 
     companion object {
-        const val DEFAULT_CONTEXT_CHARS = 3200
+        const val DEFAULT_CONTEXT_CHARS = 2200
         private const val MAX_BLOCKS = 500
 
         private fun tokenize(value: String): Set<String> =
