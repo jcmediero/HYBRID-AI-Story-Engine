@@ -637,11 +637,12 @@ class MainActivity : FragmentActivity() {
                             vault.writeSegmentedStoryMemory(story.id, segmentedMemory)
                             vault.writeMemoryUpdatePending(story.id, false)
                             memoryUpdateNotice = " · continuidad segmentada actualizada (${segmentedMemory.blocks.size} bloques)"
-                        }
                         } else {
                             memoryUpdateNotice = " · continuidad pendiente de revisar"
                         }
+                        }
                     } catch (error: CancellationException) {
+                        orchestratorActive = false
                         vault.writeMemoryUpdatePending(story.id, true)
                         throw error
                     } catch (error: GenerationCancelledException) {
