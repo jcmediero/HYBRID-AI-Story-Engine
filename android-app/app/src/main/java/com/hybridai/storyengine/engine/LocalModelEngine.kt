@@ -11,9 +11,21 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
+data class EngineGenerationResult(val text: String, val diagnostics: String)
+
 interface LocalModelEngine {
     val isReady: Boolean
     suspend fun generate(prompt: String, role: EngineRole, onProgress: ((String, String) -> Unit)? = null, shouldContinue: (() -> Boolean)? = null): String
+
+    suspend fun generateWithMetrics(
+        prompt: String,
+        role: EngineRole,
+        onProgress: ((String, String) -> Unit)? = null,
+        shouldContinue: (() -> Boolean)? = null
+    ): EngineGenerationResult = EngineGenerationResult(
+        generate(prompt, role, onProgress, shouldContinue),
+        ""
+    )
 }
 
 class GenerationCancelledException(val partialText: String, val diagnostics: String = "") : Exception("Generación detenida.")
@@ -114,7 +126,19 @@ class NativeLlamaEngine(
         } }
     }
 
-    override suspend fun generate(prompt: String, role: EngineRole, onProgress: ((String, String) -> Unit)?, shouldContinue: (() -> Boolean)?): String = withContext(Dispatchers.IO) {
+    override suspend fun generate(
+        prompt: String,
+        role: EngineRole,
+        onProgress: ((String, String) -> Unit)?,
+        shouldContinue: (() -> Boolean)?
+    ): String = generateWithMetrics(prompt, role, onProgress, shouldContinue).text
+
+    override suspend fun generateWithMetrics(
+        prompt: String,
+        role: EngineRole,
+        onProgress: ((String, String) -> Unit)?,
+        shouldContinue: (() -> Boolean)?
+    ): EngineGenerationResult = withContext(Dispatchers.IO) {
         require(prompt.isNotBlank()) { "El prompt está vacío." }
         mutex.withLock {
             // Reset the shared diagnostic before any early exit. Otherwise an
@@ -231,7 +255,7 @@ class NativeLlamaEngine(
                 val detail = result.removePrefix("HYBRID_NATIVE_ERROR:").trim()
                 "Error del motor (${role.name}). ${modelInfo(role)}. Prompt recibido: ${prompt.length} caracteres. Detalle nativo: $detail"
             }
-            result
+            EngineGenerationResult(result, lastMetrics)
         }
     }
 
