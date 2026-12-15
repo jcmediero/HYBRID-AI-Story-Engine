@@ -295,6 +295,10 @@ class MainActivity : FragmentActivity() {
                 // The Narrator gets first access to the device. Canonical memory
                 // maintenance is deferred until after its answer is visible.
                 val continuity = memoryBeforeTurn.toPromptText()
+                val hasCanonicalContinuity = memoryBeforeTurn.summary.isNotBlank() ||
+                    memoryBeforeTurn.characters.isNotEmpty() || memoryBeforeTurn.relationships.isNotEmpty() ||
+                    memoryBeforeTurn.facts.isNotEmpty() || memoryBeforeTurn.locations.isNotEmpty() ||
+                    memoryBeforeTurn.openThreads.isNotEmpty()
                 narratorPhase = true
                 notice = "El Narrador está escribiendo la respuesta…"
                 streamingText = ""
@@ -310,10 +314,6 @@ class MainActivity : FragmentActivity() {
                     if (story.characterName.isNotBlank()) append("PROTAGONISTA: ${story.characterName}\n")
                     if (story.characterDescription.isNotBlank()) append("DESCRIPCIÓN: ${story.characterDescription.take(700)}\n")
                     if (story.characterBackground.isNotBlank()) append("TRASFONDO: ${story.characterBackground.take(700)}\n")
-                    val hasCanonicalContinuity = memoryBeforeTurn.summary.isNotBlank() ||
-                        memoryBeforeTurn.characters.isNotEmpty() || memoryBeforeTurn.relationships.isNotEmpty() ||
-                        memoryBeforeTurn.facts.isNotEmpty() || memoryBeforeTurn.locations.isNotEmpty() ||
-                        memoryBeforeTurn.openThreads.isNotEmpty()
                     if (hasCanonicalContinuity) append("CONTINUIDAD:\n${continuity}\n")
                     if (narrativeMemory.characters.isNotEmpty()) append("IDENTIDADES:\n${identityContinuity}\n")
                     if (personalityMemory.directives.isNotEmpty()) append("PERSONALIDAD:\n${personalityContinuity}\n")
@@ -341,12 +341,46 @@ class MainActivity : FragmentActivity() {
                 streamingText = ""
                 streamingStatus = ""
                 check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
-                val repeatedPhrase = findRepeatedNarrativePhrase(answer)
+                val promptSections = linkedMapOf<String, String>()
+                promptSections["FICHA"] = listOf(
+                    "TÍTULO: ${story.title.take(100)}",
+                    story.premise.takeIf { it.isNotBlank() }?.let { "PREMISA: ${it.take(700)}" },
+                    story.characterName.takeIf { it.isNotBlank() }?.let { "PROTAGONISTA: $it" },
+                    story.characterDescription.takeIf { it.isNotBlank() }?.let { "DESCRIPCIÓN: ${it.take(700)}" },
+                    story.characterBackground.takeIf { it.isNotBlank() }?.let { "TRASFONDO: ${it.take(700)}" }
+                ).filterNotNull().joinToString("\n")
+                if (hasCanonicalContinuity) promptSections["CONTINUIDAD"] = continuity
+                if (narrativeMemory.characters.isNotEmpty()) promptSections["IDENTIDADES"] = identityContinuity
+                if (personalityMemory.directives.isNotEmpty()) promptSections["PERSONALIDAD"] = personalityContinuity
+                if (narratorInstructions.isNotEmpty()) {
+                    promptSections["INSTRUCCIONES"] = narratorInstructions.joinToString("\n")
+                }
+                promptSections["ESCENA_RECIENTE"] = recent
+                val sectionOutputOverlap = promptSections.mapValues { (_, section) ->
+                    countSharedNgrams(section, answer, 8)
+                }.filterValues { it > 0 }
+                val sectionPairs = listOf(
+                    "CONTINUIDAD" to "ESCENA_RECIENTE",
+                    "IDENTIDADES" to "ESCENA_RECIENTE",
+                    "PERSONALIDAD" to "ESCENA_RECIENTE",
+                    "INSTRUCCIONES" to "ESCENA_RECIENTE",
+                    "FICHA" to "ESCENA_RECIENTE"
+                )
+                val sectionOverlap = sectionPairs.mapNotNull { (left, right) ->
+                    val leftText = promptSections[left]
+                    val rightText = promptSections[right]
+                    if (leftText == null || rightText == null) null else {
+                        val shared = countSharedNgrams(leftText, rightText, 8)
+                        if (shared > 0) "$left/$right=$shared" else null
+                    }
+                }
                 val promptAudit = buildString {
                     append("AUDITORÍA DEL TURNO\n")
                     append("Prompt Narrador: ${narratorPrompt.length} caracteres; saltos reales=${narratorPrompt.count { it == '\n' }}; marcadores \\n literales=${countLiteralNewlineMarkers(narratorPrompt)}.\n")
                     append("Historial: ${updated.size} mensajes totales; ${recentMessages.size} incluidos; duplicados exactos entre los últimos diez=${duplicateRecentMessages}.\n")
-                    append("Fragmento repetido en la respuesta (6+ palabras): ${repeatedPhrase}.")
+                    append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, answer, 8)}; por sección=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
+                    append("Solapamiento entre secciones (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
+                    append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(answer)}.")
                 }
                 val answerParts = splitNarrativeSegments(answer)
                 val narratorMetrics = engine.lastMetrics
@@ -938,23 +972,43 @@ private fun ModelChoice(options: List<String>, selected: String, onSelected: (St
 private fun countLiteralNewlineMarkers(text: String): Int =
     Regex("""\\n""").findAll(text).count()
 
-private fun findRepeatedNarrativePhrase(text: String): String {
+private fun countSharedNgrams(first: String, second: String, size: Int): Int {
+    fun ngrams(value: String): Set<String> {
+        val words = Regex("""[\p{L}\p{N}]+""")
+            .findAll(value.lowercase())
+            .map { it.value }
+            .toList()
+        if (words.size < size) return emptySet()
+        return (0..(words.size - size))
+            .map { start -> words.subList(start, start + size).joinToString(" ") }
+            .toSet()
+    }
+    val firstNgrams = ngrams(first)
+    if (firstNgrams.isEmpty()) return 0
+    return ngrams(second).count { it in firstNgrams }
+}
+
+private fun findRepeatedNgramPositions(text: String): String {
     val words = Regex("""[\p{L}\p{N}]+""")
         .findAll(text.lowercase())
         .map { it.value }
         .toList()
-    for (size in 10 downTo 6) {
-        val seen = mutableMapOf<String, Int>()
+    val summaries = (10 downTo 6).mapNotNull { size ->
+        if (words.size < size * 2) return@mapNotNull null
+        val positions = mutableMapOf<String, MutableList<Int>>()
         for (start in 0..(words.size - size)) {
-            val phrase = words.subList(start, start + size).joinToString(" ")
-            val previous = seen[phrase]
-            if (previous != null && start - previous >= size) {
-                return "\u00ab$phrase\u00bb"
+            val phraseKey = words.subList(start, start + size).joinToString(" ")
+            positions.getOrPut(phraseKey) { mutableListOf() }.add(start + 1)
+        }
+        val repeated = positions.values.filter { it.size > 1 }
+        if (repeated.isEmpty()) null else {
+            val locations = repeated.take(3).joinToString("; ") { group ->
+                group.take(4).joinToString("/")
             }
-            if (previous == null) seen[phrase] = start
+            "$size palabras: ${repeated.size} grupos ($locations)"
         }
     }
-    return "ninguno detectado"
+    return summaries.joinToString("; ").ifBlank { "ninguna detectada" }
 }
 
 private fun formatBytes(bytes: Long): String = when {
