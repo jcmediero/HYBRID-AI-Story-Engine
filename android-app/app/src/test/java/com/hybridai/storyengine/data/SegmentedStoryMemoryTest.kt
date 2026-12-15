@@ -186,7 +186,7 @@ class SegmentedStoryMemoryTest {
         val shared = StoryMemoryBlock(
             id = "shared", category = "relationship", owner = "Leila",
             title = "Vínculo conocido", content = "Leila y Ana son hermanas.",
-            knownBy = listOf("Leila", "Ana"), importance = 5
+            knownBy = listOf("Ana"), importance = 5
         )
         val leilaScene = SegmentedStoryMemory(listOf(secret, shared))
             .selectForScene("Leila entra en la sala.", maxChars = 2000)

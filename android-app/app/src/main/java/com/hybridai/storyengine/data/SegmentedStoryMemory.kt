@@ -89,8 +89,13 @@ data class SegmentedStoryMemory(
             val pattern = Regex("""(?iu)(?<![\p{L}\p{N}])${Regex.escape(value.trim())}(?![\p{L}\p{N}])""")
             return pattern.containsMatchIn(sceneText)
         }
-        val mentionedOwners = blocks.map { it.owner.trim().lowercase() }
-            .filter { owner -> owner.isNotBlank() && mentionsPhrase(owner) }
+        val candidateOwners = (
+            blocks.flatMap { block -> listOf(block.owner) + block.knownBy } +
+                knownCharacterNames
+            ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val mentionedOwners = candidateOwners
+            .filter { owner -> mentionsPhrase(owner) }
+            .map { it.lowercase() }
             .toSet()
         // When a scene explicitly names one or more characters, do not expose
         // another character's private character/relationship blocks as fallback.
