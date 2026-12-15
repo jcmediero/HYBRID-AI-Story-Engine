@@ -35,14 +35,14 @@ data class StoryMemory(
 
     fun toPromptText(): String = buildString {
         if (summary.isNotBlank()) appendLine("RESUMEN: $summary")
+        if (protagonistBackground.isNotBlank()) appendLine("TRASFONDO CONFIRMADO DEL PROTAGONISTA: $protagonistBackground")
+        appendList("ASPECTOS DESCONOCIDOS DEL PASADO", protagonistBackgroundUnknowns)
+        appendList("HIPÓTESIS NO CONFIRMADAS SOBRE EL PASADO", protagonistBackgroundHypotheses)
         appendList("PERSONAJES", characters)
         appendList("RELACIONES", relationships)
         appendList("HECHOS CANÓNICOS", facts)
         appendList("LUGARES", locations)
         appendList("TRAMAS PENDIENTES", openThreads)
-        if (protagonistBackground.isNotBlank()) appendLine("TRASFONDO CONFIRMADO DEL PROTAGONISTA: $protagonistBackground")
-        appendList("ASPECTOS DESCONOCIDOS DEL PASADO", protagonistBackgroundUnknowns)
-        appendList("HIPÓTESIS NO CONFIRMADAS SOBRE EL PASADO", protagonistBackgroundHypotheses)
         if (isBlank()) append("Todavía no existe memoria consolidada para esta historia.")
     }.take(1200)
 
