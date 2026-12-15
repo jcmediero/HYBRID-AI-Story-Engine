@@ -26,6 +26,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import com.hybridai.storyengine.data.ModelRepository
 import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.Story
@@ -33,6 +34,7 @@ import com.hybridai.storyengine.data.VaultStore
 import com.hybridai.storyengine.data.StoryMemory
 import com.hybridai.storyengine.data.NarrativeMemory
 import com.hybridai.storyengine.data.CharacterPersonalityMemory
+import com.hybridai.storyengine.data.SegmentedStoryMemory
 import com.hybridai.storyengine.engine.EngineRole
 import com.hybridai.storyengine.engine.NativeLlamaEngine
 import com.hybridai.storyengine.engine.ThermalProtectionException
@@ -75,7 +77,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.36", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.38", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -107,6 +109,8 @@ class MainActivity : FragmentActivity() {
     var messages by remember { mutableStateOf(emptyList<ChatMessage>()) }
     var undoMessages by remember { mutableStateOf<List<ChatMessage>?>(null) }
     var undoStoryMemory by remember { mutableStateOf<StoryMemory?>(null) }
+    var segmentedMemory by remember { mutableStateOf(SegmentedStoryMemory()) }
+    var undoSegmentedMemory by remember { mutableStateOf<SegmentedStoryMemory?>(null) }
     var undoNarrativeMemory by remember { mutableStateOf<NarrativeMemory?>(null) }
     var suppressAutoOpening by remember { mutableStateOf(false) }
     var storyMemory by remember { mutableStateOf(StoryMemory()) }
@@ -118,6 +122,8 @@ class MainActivity : FragmentActivity() {
     var streamingText by remember { mutableStateOf("") }
     var streamingStatus by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var orchestratorActive by remember { mutableStateOf(false) }
+    var turnSequence by remember { mutableStateOf(0L) }
     var downloadingModel by remember { mutableStateOf("") }
     var downloadProgress by remember { mutableStateOf(0f) }
     var notice by remember { mutableStateOf("Preparando los modelos integrados. Las conversaciones se guardan cifradas en este dispositivo.") }
@@ -213,6 +219,7 @@ class MainActivity : FragmentActivity() {
         vault.writeOpeningSuppressed(story.id, true)
         undoMessages = messages
         undoStoryMemory = storyMemory
+        undoSegmentedMemory = segmentedMemory
         undoNarrativeMemory = narrativeMemory
         undoPersonalityMemory = personalityMemory
         val updated = if (includeFollowing) messages.take(index)
@@ -223,6 +230,8 @@ class MainActivity : FragmentActivity() {
         // rather than allowing facts from erased turns to leak into future prompts.
         storyMemory = StoryMemory(protagonistBackground = story.characterBackground.take(1200))
         vault.writeStoryMemory(story.id, storyMemory)
+        segmentedMemory = SegmentedStoryMemory().mergeLegacy(storyMemory, story)
+        vault.writeSegmentedStoryMemory(story.id, segmentedMemory)
 
         // Rebuild lightweight identity memory only from the surviving player turns.
         var rebuilt = NarrativeMemory()
@@ -249,10 +258,12 @@ class MainActivity : FragmentActivity() {
         val previousMessages = undoMessages ?: return
         persist(previousMessages, story)
         undoStoryMemory?.let { storyMemory = it; vault.writeStoryMemory(story.id, it) }
+        undoSegmentedMemory?.let { segmentedMemory = it; vault.writeSegmentedStoryMemory(story.id, it) }
         undoNarrativeMemory?.let { narrativeMemory = it; vault.writeNarrativeMemory(story.id, it) }
         undoPersonalityMemory?.let { personalityMemory = it; vault.writePersonalityMemory(story.id, it) }
         undoMessages = null
         undoStoryMemory = null
+        undoSegmentedMemory = null
         undoNarrativeMemory = null
         undoPersonalityMemory = null
         notice = "Último borrado deshecho."
@@ -266,13 +277,19 @@ class MainActivity : FragmentActivity() {
         isOpening: Boolean = false,
         isContinuation: Boolean = false
     ) {
+        // A player turn always pre-empts background memory work. The native engine
+        // serializes model access, so cancellation releases its slot before Narrator starts.
+        if (orchestratorActive) engine.cancelGeneration()
         if (busy) {
-            notice = "Espera a que termine la generación actual."
+            notice = "El Narrador todavía está escribiendo."
             return
         }
+        turnSequence += 1L
+        val thisTurnId = turnSequence
         // A new turn makes the previous deletion snapshot obsolete; undo must never erase newer writing.
         undoMessages = null
         undoStoryMemory = null
+        undoSegmentedMemory = null
         undoNarrativeMemory = null
         undoPersonalityMemory = null
         val updated = if (addUserMessage) sourceMessages + ChatMessage(role = "user", text = promptText) else sourceMessages
@@ -301,8 +318,9 @@ class MainActivity : FragmentActivity() {
             val backgroundClueTrigger = !isOpening && !isContinuation &&
                 Regex("""(?iu)\b(recuerdo|recordé|recordaba|pasado|antes|infancia|niñez|familia|madre|padre|hermana|hermano|nací|crecí|vivía|trabajaba|origen|cuando era|de pequeño|de pequeña)\b""")
                     .containsMatchIn(promptText)
+            val pendingMemoryUpdate = vault.readMemoryUpdatePending(story.id)
             val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation &&
-                (continuityTrigger || backgroundClueTrigger)
+                (pendingMemoryUpdate || continuityTrigger || backgroundClueTrigger)
             val orchestratorSkipReason = when {
                 !orchestratorLoaded -> "modelo no cargado"
                 isOpening -> "apertura inicial"
@@ -332,7 +350,7 @@ class MainActivity : FragmentActivity() {
                         message.text
                     }
                     "${message.role.uppercase()}: ${excerpt}"
-                }.takeLast(1800)
+                }.takeLast(1200)
                 val latestPlayerAction = if (addUserMessage) {
                     Regex("""\([^()]*\)""").replace(promptText, " ")
                         .replace(Regex("""\s+"""), " ").trim().take(900)
@@ -345,40 +363,49 @@ class MainActivity : FragmentActivity() {
                     vault.writeStoryMemory(story.id, storyMemory)
                 }
                 val memoryBeforeTurn = storyMemory
+                val memoryArchiveForTurn = segmentedMemory.mergeLegacy(memoryBeforeTurn, story)
+                if (memoryArchiveForTurn != segmentedMemory) {
+                    segmentedMemory = memoryArchiveForTurn
+                    withContext(Dispatchers.IO) {
+                        vault.writeSegmentedStoryMemory(story.id, memoryArchiveForTurn)
+                    }
+                }
+                val sceneLookupText = (promptText + "\n" + updated.takeLast(5).joinToString("\n") { it.text }).takeLast(5000)
+                val selectedMemoryBlocks = memoryArchiveForTurn.selectForScene(
+                    sceneLookupText,
+                    memoryBeforeTurn.characters.map { it.substringBefore(":").trim() }
+                )
                 val playerInstructions = extractParentheticalInstructions(promptText)
                 val narratorInstructions = playerInstructions.filterNot(::isPersonalityOnlyDirection)
                 // The Narrator gets first access to the device. Canonical memory
                 // maintenance is deferred until after its answer is visible.
-                val continuity = memoryBeforeTurn.toPromptText()
+                val continuity = if (segmentedMemory.blocks.isEmpty()) memoryBeforeTurn.toPromptText() else "La memoria canónica está organizada en bloques semánticos; consulta únicamente los bloques recuperados para esta escena."
                 val hasCanonicalContinuity = memoryBeforeTurn.summary.isNotBlank() ||
                     memoryBeforeTurn.characters.isNotEmpty() || memoryBeforeTurn.relationships.isNotEmpty() ||
                     memoryBeforeTurn.facts.isNotEmpty() || memoryBeforeTurn.locations.isNotEmpty() ||
                     memoryBeforeTurn.openThreads.isNotEmpty() ||
                     memoryBeforeTurn.protagonistBackground.isNotBlank() ||
                     memoryBeforeTurn.protagonistBackgroundUnknowns.isNotEmpty() ||
-                    memoryBeforeTurn.protagonistBackgroundHypotheses.isNotEmpty()
+                    memoryBeforeTurn.protagonistBackgroundHypotheses.isNotEmpty() ||
+                    memoryArchiveForTurn.blocks.isNotEmpty()
                 narratorPhase = true
                 notice = "El Narrador está escribiendo la respuesta…"
                 streamingText = ""
                 streamingStatus = "Iniciando generación del Narrador…"
                 val narratorSystemPrompt = buildString {
+                    append(NarratorCoreRules.toPromptText()).append("\n\n")
                     append(
-                        "Narra en español natural el mundo y los personajes secundarios. El jugador controla al protagonista: nunca decidas sus palabras, pensamientos, emociones ni acciones. " +
-                        "El historial es memoria de lo sucedido, no texto que debas reescribir. Responde a la intervención más reciente; no recapitules ni repitas frases, descripciones o advertencias ya narradas. " +
-                        "Atiende primero la acción, pregunta o descubrimiento más reciente del jugador. Desarrolla su consecuencia directa antes de cambiar de foco o introducir una amenaza nueva. " +
-                        "Haz avanzar la escena con consecuencias concretas y coherentes. Distingue hechos confirmados de posibilidades; no inventes la ubicación, estado o identidad de personajes sin fundamento. " +
-                        "Si el trasfondo del protagonista está vacío o incompleto, puedes desarrollarlo gradualmente mediante recuerdos, pistas, conversaciones y revelaciones coherentes; no lo vuelques de golpe ni contradigas datos aportados. " +
-                        "Responde preguntas concretas con información concreta cuando el canon la permita. Si algo se desconoce, conserva esa incertidumbre sin sustituirla por frases vagas repetidas. " +
-                        "Usa longitud narrativa adaptativa: normalmente 30-100 palabras. Diálogos, reacciones y acciones sencillas: 30-60; escenas normales: 50-80; descubrimientos importantes: 70-100. No rellenes para alcanzar un mínimo y supera ese rango solo si la escena lo necesita. " +
-                        "Prefiere prosa clara, directa y visual; evita metáforas encadenadas, monólogos internos extensos, recapitulaciones y reflexiones profundas que no hagan avanzar la escena. " +
-                        "Respeta hechos, conocimientos, continuidad y personalidad. Los paréntesis son instrucciones meta, no diálogo.\n\n"
+                        "Escribe la escena actual en español natural. Longitud habitual: 30-100 palabras, sin mínimo obligatorio; amplía solo si la escena lo necesita. " +
+                        "El historial es memoria, no texto para repetir. Desarrolla gradualmente el trasfondo mediante pistas coherentes y conserva la incertidumbre cuando falten pruebas. " +
+                        "No muestres razonamientos internos, etiquetas ni metacomentarios.\n\n"
                     )
                     append("TÍTULO: ${story.title.take(100)}\n")
-                    if (story.premise.isNotBlank()) append("PREMISA: ${story.premise.take(700)}\n")
+                    if (story.premise.isNotBlank()) append("PREMISA: ${story.premise.take(450)}\n")
                     if (story.characterName.isNotBlank()) append("PROTAGONISTA: ${story.characterName}\n")
-                    if (story.characterDescription.isNotBlank()) append("DESCRIPCIÓN: ${story.characterDescription.take(700)}\n")
-                    if (story.characterBackground.isNotBlank()) append("TRASFONDO: ${story.characterBackground.take(700)}\n")
+                    if (story.characterDescription.isNotBlank()) append("DESCRIPCIÓN: ${story.characterDescription.take(450)}\n")
+                    if (story.characterBackground.isNotBlank()) append("TRASFONDO: ${story.characterBackground.take(500)}\n")
                     if (hasCanonicalContinuity) append("CONTINUIDAD CANÓNICA:\n${continuity}\n")
+                    if (selectedMemoryBlocks.isNotBlank()) append("MEMORIA SEGMENTADA RECUPERADA:\n${selectedMemoryBlocks}\n")
                     if (narrativeMemory.characters.isNotEmpty()) append("IDENTIDADES:\n${identityContinuity}\n")
                     if (personalityMemory.directives.isNotEmpty()) append("PERSONALIDAD:\n${personalityContinuity}\n")
                     if (narratorInstructions.isNotEmpty()) {
@@ -444,14 +471,25 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 val structuredNarratorPayload = encodeStructuredChatPrompt(narratorSystemPrompt, chatMessages)
-                val answer = withContext(Dispatchers.Default) {
-                    engine.generate(structuredNarratorPayload, EngineRole.NARRATOR) { stage, snapshot ->
-                        scope.launch(Dispatchers.Main) {
-                            streamingStatus = stage
-                            streamingText = snapshot
+                val rawAnswer = withContext(Dispatchers.Default) {
+                    engine.generate(
+                        structuredNarratorPayload,
+                        EngineRole.NARRATOR,
+                        onProgress = { stage, snapshot ->
+                            scope.launch(Dispatchers.Main) {
+                                streamingStatus = stage
+                                streamingText = snapshot
+                                    .replace(Regex("""(?is)<think>.*?(?:</think>|$)"""), "")
+                                    .replace(Regex("""(?i)</?think>"""), "")
+                            }
                         }
-                    }
-                }.trim()
+                    )
+                }
+                // Never expose internal reasoning tags, including empty or unfinished blocks.
+                val answer = rawAnswer
+                    .replace(Regex("""(?is)<think>.*?(?:</think>|$)"""), "")
+                    .replace(Regex("""(?i)</?think>"""), "")
+                    .trim()
                 val narratorRevealsBackstory = !isOpening && orchestratorLoaded &&
                     Regex("""(?iu)\b(recuerdo|recordó|recordaba|infancia|niñez|de pequeño|de pequeña|años atrás|cuando era niño|cuando era niña|su madre|su padre|su familia|antes de llegar|en el pasado)\b""")
                         .containsMatchIn(answer)
@@ -467,6 +505,7 @@ class MainActivity : FragmentActivity() {
                     story.characterBackground.takeIf { it.isNotBlank() }?.let { "TRASFONDO: ${it.take(700)}" }
                 ).filterNotNull().joinToString("\n")
                 if (hasCanonicalContinuity) promptSections["CONTINUIDAD"] = continuity
+                if (selectedMemoryBlocks.isNotBlank()) promptSections["MEMORIA_SEGMENTADA"] = selectedMemoryBlocks
                 if (narrativeMemory.characters.isNotEmpty()) promptSections["IDENTIDADES"] = identityContinuity
                 if (personalityMemory.directives.isNotEmpty()) promptSections["PERSONALIDAD"] = personalityContinuity
                 if (narratorInstructions.isNotEmpty()) {
@@ -505,6 +544,7 @@ class MainActivity : FragmentActivity() {
                     append("Formato Narrador: chat estructurado con 1 mensaje system y ${chatMessages.size} mensajes user/assistant; historial incluido=${structuredHistoryChars} caracteres; roles preservados.\n")
                     append("Limpieza de contexto: frases repetidas del historial assistant eliminadas=${removedRepeatedAssistantSentences}; mensajes históricos conservados=${chatHistory.size}.\n")
                     append("Trasfondo dinámico: ${if (story.characterBackground.isBlank()) "sin trasfondo inicial" else "trasfondo inicial aportado"}; hechos acumulados=${storyMemory.protagonistBackground.length} caracteres; incógnitas=${storyMemory.protagonistBackgroundUnknowns.size}; hipótesis=${storyMemory.protagonistBackgroundHypotheses.size}; activación por pista=${backgroundClueTrigger}.\n")
+                    append("Memoria segmentada: bloques almacenados=${memoryArchiveForTurn.blocks.size}; caracteres recuperados=${selectedMemoryBlocks.length}; selección semántica local, presupuesto orientativo=${SegmentedStoryMemory.DEFAULT_CONTEXT_CHARS} caracteres.\n")
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, answer, 8)}; por sección=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre secciones (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
                     append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(answer)}.\n")
@@ -515,6 +555,9 @@ class MainActivity : FragmentActivity() {
                 val narratorMetrics = engine.lastMetrics
                 val narratorModelInfo = engine.modelInfo(EngineRole.NARRATOR)
                 persist(updated + answerParts.map { ChatMessage(role = "assistant", text = it) }, story)
+                // Unlock the composer as soon as the Narrator's answer is durable.
+                // The Orchestrator is background maintenance, never part of turn latency.
+                busy = false
                 val responseNotice = if (answerParts.size > 1) {
                     "Escena dividida automáticamente en ${answerParts.size} mensajes."
                 } else {
@@ -524,6 +567,13 @@ class MainActivity : FragmentActivity() {
                 var memoryUpdateNotice = ""
                 var orchestratorDiagnostics = ""
                 if (shouldRunOrchestrator || narratorRevealsBackstory) {
+                    vault.writeMemoryUpdatePending(story.id, true)
+                    // Give the player a short head start. If another turn arrives,
+                    // its entry point cancels this work and leaves the memory pending.
+                    delay(1200)
+                    if (thisTurnId != turnSequence) {
+                        memoryUpdateNotice = " · memoria pendiente: prioridad a la nueva intervención"
+                    } else {
                     val orchestratorModelBeforeRun = engine.modelInfo(EngineRole.ORCHESTRATOR)
                     orchestratorDiagnostics = " · Orquestador INICIADO [$orchestratorModelBeforeRun]"
                     notice = "Respuesta guardada. Actualizando continuidad…"
@@ -538,28 +588,35 @@ class MainActivity : FragmentActivity() {
                                 message.text
                             }
                             "${message.role.uppercase()}: ${excerpt}"
-                        }.takeLast(2400)
+                        }.takeLast(1100)
+                        val orchestratorBlocks = memoryArchiveForTurn.selectForScene(
+                            sceneLookupText,
+                            memoryBeforeTurn.characters.map { it.substringBefore(":").trim() },
+                            maxChars = 900
+                        )
                         val memoryPrompt =
-                            "Eres el Orquestador y archivista de continuidad de una novela interactiva. " +
-                            "Actualiza la memoria canónica usando SOLO información explícita de la premisa, memoria previa e historial. " +
-                            "No escribas escenas ni diálogos. No inventes detalles ni conviertas hipótesis en hechos. " +
-                            "Las instrucciones explícitas del jugador entre paréntesis tienen prioridad absoluta: " +
-                            "consérvalas como hechos canónicos y nunca las contradigas ni las rebajes a hipótesis. " +
-                            "Distingue hechos confirmados, información desconocida y tramas pendientes. " +
-                            "Registra cambios importantes de personajes, relaciones, conocimientos, lugares y acontecimientos. " +
-                            "Responde ÚNICAMENTE con un objeto JSON válido, sin Markdown ni texto adicional, con esta estructura exacta: " +
-                            """{"summary":"resumen acumulativo breve","characters":["personaje: rasgos y estado actual"],"relationships":["relación confirmada"],"facts":["hecho canónico"],"locations":["lugar conocido"],"open_threads":["trama o pregunta pendiente"],"protagonist_background":"trasfondo confirmado y acumulativo del protagonista","protagonist_background_unknowns":["aspecto del pasado aún desconocido"],"protagonist_background_hypotheses":["hipótesis no confirmada"]}""" +
-                            "\nMantén los datos anteriores que sigan vigentes, corrige solo contradicciones explícitas y elimina duplicados. " +
-                            "Cada elemento debe ser breve y concreto. Limita cada lista a 20 elementos. " +
-                            "El trasfondo del protagonista debe crecer gradualmente a partir de datos revelados en la escena o aportados por el jugador. Si el Narrador acaba de revelar un recuerdo o dato del pasado, archívalo como confirmado. No inventes una biografía completa por rellenar espacio. " +
-                            "Separa hechos confirmados, incógnitas e hipótesis; nunca conviertas una hipótesis en recuerdo real. Si no hay datos nuevos, conserva el trasfondo previo sin cambios.\n" +
-                            "PREMISA: ${story.premise.take(700)}\nTRASFONDO INICIAL DEL JUGADOR: ${story.characterBackground.take(700)}\nMEMORIA PREVIA:\n${memoryBeforeTurn.toPromptText()}\n" +
-                            "INSTRUCCIONES PRIORITARIAS DEL JUGADOR ENTRE PARÉNTESIS:\n" +
-                            (playerInstructions.joinToString("\n").ifBlank { "Ninguna en este turno." }) +
-                            "\nHISTORIAL RECIENTE:\n${memoryHistory}"
+                            "Eres el gestor de continuidad de una novela interactiva. No escribas escenas. Extrae solo cambios explícitos de este turno. " +
+                            "No inventes ni conviertas hipótesis en hechos. Separa lo que ocurrió, lo que cada personaje sabe, lo que cree y lo desconocido. " +
+                            "Las instrucciones meta del jugador entre paréntesis son canon prioritario. Mantén recuerdos separados por personaje. " +
+                            "Devuelve SOLO JSON válido. Actualización incremental: no repitas bloques previos; devuelve como máximo 2 bloques nuevos o modificados. Los bloques extensos pueden completarse en turnos posteriores. " +
+                            """{"summary":"cambio acumulativo breve","characters":[],"relationships":[],"facts":[],"locations":[],"open_threads":[],"protagonist_background":"","protagonist_background_unknowns":[],"protagonist_background_hypotheses":[],"memory_blocks":[{"category":"character|world|event|chronology|relationship|protagonist|location|plot","owner":"","title":"","content":"solo información nueva o corregida","tags":[],"confidence":"confirmed|hypothesis|unknown","importance":1}]}""" +
+                            "\nLas listas contienen solo novedades, máximo 6 elementos cada una. Si no hay cambios, devuelve listas vacías y conserva el resto. No resumas todo el historial. " +
+                            "PREMISA: ${story.premise.take(350)}\nTRASFONDO INICIAL: ${story.characterBackground.take(350)}\nESTADO PREVIO: ${memoryBeforeTurn.toPromptText().take(850)}\nBLOQUES RELEVANTES: ${orchestratorBlocks}\n" +
+                            "INSTRUCCIONES DEL JUGADOR: ${playerInstructions.joinToString("\n").take(450).ifBlank { "Ninguna." }}\n" +
+                            "EVENTO RECIENTE: ${memoryHistory}"
+                        orchestratorActive = true
                         val rawMemory = withContext(Dispatchers.Default) {
-                            engine.generate(memoryPrompt, EngineRole.ORCHESTRATOR)
+                            engine.generate(
+                                memoryPrompt,
+                                EngineRole.ORCHESTRATOR,
+                                shouldContinue = { thisTurnId == turnSequence }
+                            )
                         }
+                        orchestratorActive = false
+                        if (thisTurnId != turnSequence) {
+                            memoryUpdateNotice = " · memoria pendiente: se priorizó una nueva intervención"
+                            vault.writeMemoryUpdatePending(story.id, true)
+                        } else {
                         val orchestratorMetrics = engine.lastMetrics
                         val orchestratorModelInfo = engine.modelInfo(EngineRole.ORCHESTRATOR)
                         orchestratorDiagnostics = " · Orquestador COMPLETADO [$orchestratorModelInfo] · $orchestratorMetrics"
@@ -567,49 +624,78 @@ class MainActivity : FragmentActivity() {
                         if (updatedMemory != null) {
                             val savedMemory = updatedMemory.copy(
                                 summary = updatedMemory.summary.ifBlank { memoryBeforeTurn.summary },
-                                characters = updatedMemory.characters.ifEmpty { memoryBeforeTurn.characters },
-                                relationships = updatedMemory.relationships.ifEmpty { memoryBeforeTurn.relationships },
-                                facts = updatedMemory.facts.ifEmpty { memoryBeforeTurn.facts },
-                                locations = updatedMemory.locations.ifEmpty { memoryBeforeTurn.locations },
-                                openThreads = updatedMemory.openThreads.ifEmpty { memoryBeforeTurn.openThreads },
-                                protagonistBackground = updatedMemory.protagonistBackground.ifBlank {
-                                    memoryBeforeTurn.protagonistBackground.ifBlank { story.characterBackground }
+                                // Incremental Orchestrator output must merge with canon, never replace it.
+                                characters = (memoryBeforeTurn.characters + updatedMemory.characters)
+                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
+                                relationships = (memoryBeforeTurn.relationships + updatedMemory.relationships)
+                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
+                                facts = (memoryBeforeTurn.facts + updatedMemory.facts)
+                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
+                                locations = (memoryBeforeTurn.locations + updatedMemory.locations)
+                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
+                                openThreads = (memoryBeforeTurn.openThreads + updatedMemory.openThreads)
+                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
+                                protagonistBackground = when {
+                                    updatedMemory.protagonistBackground.isBlank() -> memoryBeforeTurn.protagonistBackground.ifBlank { story.characterBackground }
+                                    memoryBeforeTurn.protagonistBackground.isBlank() -> updatedMemory.protagonistBackground
+                                    updatedMemory.protagonistBackground.contains(memoryBeforeTurn.protagonistBackground, ignoreCase = true) -> updatedMemory.protagonistBackground
+                                    memoryBeforeTurn.protagonistBackground.contains(updatedMemory.protagonistBackground, ignoreCase = true) -> memoryBeforeTurn.protagonistBackground
+                                    else -> (memoryBeforeTurn.protagonistBackground + "\n" + updatedMemory.protagonistBackground).take(1200)
                                 },
-                                protagonistBackgroundUnknowns = updatedMemory.protagonistBackgroundUnknowns,
-                                protagonistBackgroundHypotheses = updatedMemory.protagonistBackgroundHypotheses,
+                                protagonistBackgroundUnknowns = (memoryBeforeTurn.protagonistBackgroundUnknowns + updatedMemory.protagonistBackgroundUnknowns)
+                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
+                                protagonistBackgroundHypotheses = (memoryBeforeTurn.protagonistBackgroundHypotheses + updatedMemory.protagonistBackgroundHypotheses)
+                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
                                 updatedAt = System.currentTimeMillis()
                             )
                             vault.writeStoryMemory(story.id, savedMemory)
                             storyMemory = savedMemory
-                            memoryUpdateNotice = " · continuidad actualizada"
+                            segmentedMemory = SegmentedStoryMemory.mergeOrchestratorJson(rawMemory, memoryArchiveForTurn)
+                                .mergeLegacy(savedMemory, story)
+                            vault.writeSegmentedStoryMemory(story.id, segmentedMemory)
+                            vault.writeMemoryUpdatePending(story.id, false)
+                            memoryUpdateNotice = " · continuidad segmentada actualizada (${segmentedMemory.blocks.size} bloques)"
                         } else {
                             memoryUpdateNotice = " · continuidad pendiente de revisar"
                         }
+                        }
                     } catch (error: CancellationException) {
+                        orchestratorActive = false
+                        vault.writeMemoryUpdatePending(story.id, true)
                         throw error
                     } catch (error: GenerationCancelledException) {
+                        orchestratorActive = false
+                        vault.writeMemoryUpdatePending(story.id, true)
                         orchestratorDiagnostics = " · Orquestador DETENIDO [$orchestratorModelBeforeRun] · ${engine.lastMetrics}"
-                        memoryUpdateNotice = " · actualización de continuidad detenida"
+                        memoryUpdateNotice = " · actualización de continuidad pendiente; se priorizó la conversación"
                     } catch (error: ThermalProtectionException) {
+                        orchestratorActive = false
+                        vault.writeMemoryUpdatePending(story.id, true)
                         orchestratorDiagnostics = " · Orquestador INTERRUMPIDO POR TEMPERATURA [$orchestratorModelBeforeRun] · ${engine.lastMetrics}"
                         memoryUpdateNotice = " · memoria pendiente por protección térmica"
                     } catch (error: Exception) {
+                        orchestratorActive = false
+                        vault.writeMemoryUpdatePending(story.id, true)
                         orchestratorDiagnostics = " · Orquestador ERROR [$orchestratorModelBeforeRun] · ${error.message ?: "error sin detalle"} · ${engine.lastMetrics}"
                         memoryUpdateNotice = " · memoria pendiente de actualizar"
                     } finally {
-                        streamingStatus = ""
+                        orchestratorActive = false
+                        if (thisTurnId == turnSequence) streamingStatus = ""
+                    }
                     }
                 } else {
                     orchestratorDiagnostics = " · Orquestador NO EJECUTADO: $orchestratorSkipReason"
                 }
-                diagnosticReport = responseNotice +
-                    " · Narrador [$narratorModelInfo]" +
-                    narratorMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() +
-                    orchestratorDiagnostics +
-                    memoryUpdateNotice +
-                    "\n\n" + promptAudit
-                vault.writeDiagnosticReport(story.id, diagnosticReport)
-                notice = diagnosticReport
+                if (thisTurnId == turnSequence) {
+                    diagnosticReport = responseNotice +
+                        " · Narrador [$narratorModelInfo]" +
+                        narratorMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() +
+                        orchestratorDiagnostics +
+                        memoryUpdateNotice +
+                        "\n\n" + promptAudit
+                    vault.writeDiagnosticReport(story.id, diagnosticReport)
+                    notice = diagnosticReport
+                }
             } catch (error: ThermalProtectionException) {
                 streamingText = ""
                 streamingStatus = ""
@@ -645,7 +731,7 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = ""
                 notice = error.message ?: "No se pudo generar la respuesta."
             } finally {
-                busy = false
+                if (thisTurnId == turnSequence) busy = false
             }
         }
     }
@@ -709,7 +795,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.36 · Prueba Q4_0 del Orquestador")
+        Text("Story Engine · Alpha 1.5.0-alpha.38 · Prueba Q4_0 del Orquestador")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
@@ -840,6 +926,11 @@ class MainActivity : FragmentActivity() {
                                 vault.writeStoryMemory(story.id, it)
                             }
                         } else loadedStoryMemory
+                        val loadedSegmentedMemory = vault.readSegmentedStoryMemory(story.id)
+                        segmentedMemory = loadedSegmentedMemory.mergeLegacy(storyMemory, story).also {
+                            vault.writeSegmentedStoryMemory(story.id, it)
+                        }
+                        undoSegmentedMemory = null
                         narrativeMemory = vault.readNarrativeMemory(story.id)
                         personalityMemory = vault.readPersonalityMemory(story.id)
                         undoPersonalityMemory = null

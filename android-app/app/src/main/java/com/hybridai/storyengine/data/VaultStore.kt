@@ -76,11 +76,21 @@ class VaultStore(context: Context) {
         preferences.edit()
             .remove("messages_$storyId")
             .remove("story_memory_$storyId")
+            .remove("segmented_memory_$storyId")
             .remove("narrative_memory_$storyId")
             .remove("personality_memory_$storyId")
             .remove("diagnostic_report_$storyId")
+            .remove("memory_update_pending_$storyId")
             .remove("opening_suppressed_$storyId")
             .apply()
+    }
+
+    /** A pending flag survives process death; original chat messages remain the durable event log. */
+    fun readMemoryUpdatePending(storyId: String): Boolean =
+        preferences.getBoolean("memory_update_pending_$storyId", false)
+
+    fun writeMemoryUpdatePending(storyId: String, pending: Boolean) {
+        preferences.edit().putBoolean("memory_update_pending_$storyId", pending).apply()
     }
 
     fun readOpeningSuppressed(storyId: String): Boolean =
@@ -140,6 +150,20 @@ class VaultStore(context: Context) {
 
     fun writeStoryMemory(storyId: String, memory: StoryMemory) {
         preferences.edit().putString("story_memory_$storyId", encrypt(memory.toJson())).apply()
+    }
+
+    fun readSegmentedStoryMemory(storyId: String): SegmentedStoryMemory {
+        val encoded = preferences.getString("segmented_memory_$storyId", null)
+            ?: return SegmentedStoryMemory()
+        return runCatching {
+            SegmentedStoryMemory.fromJson(decrypt(encoded)) ?: SegmentedStoryMemory()
+        }.getOrElse { SegmentedStoryMemory() }
+    }
+
+    fun writeSegmentedStoryMemory(storyId: String, memory: SegmentedStoryMemory) {
+        preferences.edit()
+            .putString("segmented_memory_$storyId", encrypt(memory.toJson()))
+            .apply()
     }
 
     fun readNarrativeMemory(storyId: String): NarrativeMemory {

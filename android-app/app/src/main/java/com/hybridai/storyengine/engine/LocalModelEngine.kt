@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 interface LocalModelEngine {
     val isReady: Boolean
-    suspend fun generate(prompt: String, role: EngineRole, onProgress: ((String, String) -> Unit)? = null): String
+    suspend fun generate(prompt: String, role: EngineRole, onProgress: ((String, String) -> Unit)? = null, shouldContinue: (() -> Boolean)? = null): String
 }
 
 class GenerationCancelledException(val partialText: String) : Exception("Generación detenida.")
@@ -110,9 +110,14 @@ class NativeLlamaEngine(
         } }
     }
 
-    override suspend fun generate(prompt: String, role: EngineRole, onProgress: ((String, String) -> Unit)?): String = withContext(Dispatchers.IO) {
+    override suspend fun generate(prompt: String, role: EngineRole, onProgress: ((String, String) -> Unit)?, shouldContinue: (() -> Boolean)?): String = withContext(Dispatchers.IO) {
         require(prompt.isNotBlank()) { "El prompt está vacío." }
         mutex.withLock {
+            // A queued background request must not start after a newer player turn
+            // has taken priority while it was waiting for the native model slot.
+            if (shouldContinue?.invoke() == false) {
+                throw GenerationCancelledException("")
+            }
             val handle = handles[role] ?: error("No hay un modelo cargado para el rol $role.")
             val thermalStatus = currentThermalStatus()
             if (isCriticalThermalStatus(thermalStatus)) {
@@ -123,9 +128,27 @@ class NativeLlamaEngine(
                 config.threadCount,
                 config.batchThreadCount
             )
-            bridge.nativeSetThreads(handle, profile.generationThreads, profile.batchThreads)
+            // The Orchestrator is deliberately lower priority: fewer CPU workers
+            // reduce peak contention and thermal load on mobile devices.
+            val generationThreads = if (role == EngineRole.ORCHESTRATOR) {
+                minOf(profile.generationThreads, 2)
+            } else profile.generationThreads
+            val batchThreads = if (role == EngineRole.ORCHESTRATOR) {
+                minOf(profile.batchThreads, 2)
+            } else profile.batchThreads
+            bridge.nativeSetThreads(handle, generationThreads, batchThreads)
             val temperature = if (role == EngineRole.ORCHESTRATOR) 0.2f else 0.85f
+            val roleMaxTokens = if (role == EngineRole.ORCHESTRATOR) {
+                minOf(config.maxTokens, 320)
+            } else config.maxTokens
+            if (shouldContinue?.invoke() == false) {
+                throw GenerationCancelledException("")
+            }
             bridge.nativeResetCancellation()
+            if (shouldContinue?.invoke() == false) {
+                bridge.nativeCancelGeneration()
+                throw GenerationCancelledException("")
+            }
             val callback = onProgress?.let { listener ->
                 object : NativeGenerationCallback {
                     override fun onProgress(stage: String, text: String) = listener(stage, text)
@@ -151,7 +174,7 @@ class NativeLlamaEngine(
                 bridge.nativeGenerate(
                     handle,
                     prompt,
-                    config.maxTokens.coerceIn(1, 4096),
+                    roleMaxTokens.coerceIn(1, 4096),
                     temperature,
                     callback
                 )
