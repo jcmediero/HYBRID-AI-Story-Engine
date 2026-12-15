@@ -350,7 +350,7 @@ class MainActivity : FragmentActivity() {
                         message.text
                     }
                     "${message.role.uppercase()}: ${excerpt}"
-                }.takeLast(1800)
+                }.takeLast(1200)
                 val latestPlayerAction = if (addUserMessage) {
                     Regex("""\([^()]*\)""").replace(promptText, " ")
                         .replace(Regex("""\s+"""), " ").trim().take(900)
@@ -395,21 +395,15 @@ class MainActivity : FragmentActivity() {
                 val narratorSystemPrompt = buildString {
                     append(NarratorCoreRules.toPromptText()).append("\n\n")
                     append(
-                        "Narra en español natural el mundo y los personajes secundarios. El jugador controla al protagonista: nunca decidas sus palabras, pensamientos, emociones ni acciones. " +
-                        "El historial es memoria de lo sucedido, no texto que debas reescribir. Responde a la intervención más reciente; no recapitules ni repitas frases, descripciones o advertencias ya narradas. " +
-                        "Atiende primero la acción, pregunta o descubrimiento más reciente del jugador. Desarrolla su consecuencia directa antes de cambiar de foco o introducir una amenaza nueva. " +
-                        "Haz avanzar la escena con consecuencias concretas y coherentes. Distingue hechos confirmados de posibilidades; no inventes la ubicación, estado o identidad de personajes sin fundamento. " +
-                        "Si el trasfondo del protagonista está vacío o incompleto, puedes desarrollarlo gradualmente mediante recuerdos, pistas, conversaciones y revelaciones coherentes; no lo vuelques de golpe ni contradigas datos aportados. " +
-                        "Responde preguntas concretas con información concreta cuando el canon la permita. Si algo se desconoce, conserva esa incertidumbre sin sustituirla por frases vagas repetidas. " +
-                        "Usa longitud narrativa adaptativa: normalmente 30-100 palabras. Diálogos, reacciones y acciones sencillas: 30-60; escenas normales: 50-80; descubrimientos importantes: 70-100. No rellenes para alcanzar un mínimo y supera ese rango solo si la escena lo necesita. " +
-                        "Prefiere prosa clara, directa y visual; evita metáforas encadenadas, monólogos internos extensos, recapitulaciones y reflexiones profundas que no hagan avanzar la escena. " +
-                        "Respeta hechos, conocimientos, continuidad y personalidad. Los paréntesis son instrucciones meta, no diálogo.\n\n"
+                        "Escribe la escena actual en español natural. Longitud habitual: 30-100 palabras, sin mínimo obligatorio; amplía solo si la escena lo necesita. " +
+                        "El historial es memoria, no texto para repetir. Desarrolla gradualmente el trasfondo mediante pistas coherentes y conserva la incertidumbre cuando falten pruebas. " +
+                        "No muestres razonamientos internos, etiquetas ni metacomentarios.\n\n"
                     )
                     append("TÍTULO: ${story.title.take(100)}\n")
-                    if (story.premise.isNotBlank()) append("PREMISA: ${story.premise.take(700)}\n")
+                    if (story.premise.isNotBlank()) append("PREMISA: ${story.premise.take(450)}\n")
                     if (story.characterName.isNotBlank()) append("PROTAGONISTA: ${story.characterName}\n")
-                    if (story.characterDescription.isNotBlank()) append("DESCRIPCIÓN: ${story.characterDescription.take(700)}\n")
-                    if (story.characterBackground.isNotBlank()) append("TRASFONDO: ${story.characterBackground.take(700)}\n")
+                    if (story.characterDescription.isNotBlank()) append("DESCRIPCIÓN: ${story.characterDescription.take(450)}\n")
+                    if (story.characterBackground.isNotBlank()) append("TRASFONDO: ${story.characterBackground.take(500)}\n")
                     if (hasCanonicalContinuity) append("CONTINUIDAD CANÓNICA:\n${continuity}\n")
                     if (selectedMemoryBlocks.isNotBlank()) append("MEMORIA SEGMENTADA RECUPERADA:\n${selectedMemoryBlocks}\n")
                     if (narrativeMemory.characters.isNotEmpty()) append("IDENTIDADES:\n${identityContinuity}\n")
