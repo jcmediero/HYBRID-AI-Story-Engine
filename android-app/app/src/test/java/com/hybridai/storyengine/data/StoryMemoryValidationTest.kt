@@ -44,6 +44,12 @@ class StoryMemoryValidationTest {
     }
 
     @Test
+    fun rejectsWrongTypesForRequiredStrings() {
+        val malformed = completeEmptyResponse.replace("\\"summary\\": \\"\\",", "\\"summary\\": 42,")
+        assertNull(StoryMemory.fromOrchestratorJson(malformed))
+    }
+
+    @Test
     fun acceptsJsonWrappedInModelFormatting() {
         assertNotNull(StoryMemory.fromOrchestratorJson("Respuesta:\n```json\n$completeEmptyResponse\n```"))
     }
