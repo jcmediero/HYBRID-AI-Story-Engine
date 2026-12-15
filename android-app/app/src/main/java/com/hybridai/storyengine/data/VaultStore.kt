@@ -184,7 +184,16 @@ class VaultStore(context: Context) {
             .putString("personality_memory_${ticket.storyId}", encrypt(memory.toJson()))
             .putBoolean("memory_update_pending_${ticket.storyId}", false)
             .commit()
-        if (saved) MemoryUpdateWriteResult.COMMITTED else MemoryUpdateWriteResult.PENDING_RETRY
+        if (saved) {
+            MemoryUpdateWriteResult.COMMITTED
+        } else {
+            // SharedPreferences updates its in-memory map before disk I/O. Restore the
+            // pending marker there as well, so a failed commit cannot hide the retry.
+            preferences.edit()
+                .putBoolean("memory_update_pending_${ticket.storyId}", true)
+                .apply()
+            MemoryUpdateWriteResult.PENDING_RETRY
+        }
     }
 
     fun readOpeningSuppressed(storyId: String): Boolean =
