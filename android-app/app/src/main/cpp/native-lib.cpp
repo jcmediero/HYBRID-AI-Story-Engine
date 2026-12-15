@@ -108,6 +108,9 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
         // Match the Narrator's larger context so a full initial prompt can be
         // evaluated in one logical batch instead of hitting the old 2048-token cap.
         context_params.n_batch = std::min<uint32_t>(context_params.n_ctx, 4096);
+        // Enable llama.cpp's internal timing counters for the Alpha 33 profiling build.
+        // The library defaults no_perf=true, which leaves prompt timing at zero.
+        context_params.no_perf = false;
         context_params.n_threads = std::clamp(static_cast<int>(thread_count), 1, 16);
         context_params.n_threads_batch = context_params.n_threads;
         session->generation_threads = context_params.n_threads;
