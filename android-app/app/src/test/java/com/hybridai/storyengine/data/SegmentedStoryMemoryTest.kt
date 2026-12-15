@@ -1,0 +1,82 @@
+package com.hybridai.storyengine.data
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SegmentedStoryMemoryTest {
+    @Test
+    fun protagonistCueDoesNotMatchInsideAnotherWord() {
+        val protagonist = StoryMemoryBlock(
+            id = "protagonist", category = "protagonist", title = "Pasado",
+            content = "Su infancia transcurrió junto al mar.", importance = 3
+        )
+        val world = StoryMemoryBlock(
+            id = "world", category = "world", title = "Apoyo",
+            content = "El gremio ofrece apoyo a los viajeros.", importance = 3
+        )
+
+        val result = SegmentedStoryMemory(listOf(protagonist, world))
+            .selectForScene("El gremio ofrece apoyo.", maxChars = 1000)
+
+        assertTrue(result.indexOf("Apoyo") < result.indexOf("Pasado"))
+    }
+
+    @Test
+    fun retrievesRelevantDetailsBeyondTheFirstEighteenHundredCharacters() {
+        val longContent = "relleno ".repeat(300) + "El mapa secreto se llama Zafiro."
+        val relevant = StoryMemoryBlock(
+            id = "long", category = "world", title = "Archivo antiguo",
+            content = longContent, importance = 3
+        )
+        val unrelated = StoryMemoryBlock(
+            id = "short", category = "world", title = "Registro menor",
+            content = "Un registro sin relación.", importance = 3
+        )
+
+        val result = SegmentedStoryMemory(listOf(unrelated, relevant))
+            .selectForScene("Busco el mapa Zafiro.", maxChars = 20000)
+
+        assertTrue(result.indexOf("Archivo antiguo") < result.indexOf("Registro menor"))
+        assertTrue(result.contains("Zafiro"))
+    }
+
+    @Test
+    fun skipsAnOversizedIntermediateBlockWhenLaterRelevantBlockFits() {
+        val first = StoryMemoryBlock(
+            id = "first", category = "world", title = "Alpha",
+            content = "a".repeat(45), importance = 5
+        )
+        val tooLarge = StoryMemoryBlock(
+            id = "middle", category = "world", title = "Beta",
+            content = "b".repeat(90), importance = 4
+        )
+        val compact = StoryMemoryBlock(
+            id = "last", category = "world", title = "Gamma",
+            content = "c".repeat(20), importance = 3
+        )
+
+        val result = SegmentedStoryMemory(listOf(first, tooLarge, compact))
+            .selectForScene("alpha beta gamma", maxChars = 60)
+
+        assertTrue(result.contains("Alpha"))
+        assertTrue(result.contains("Gamma"))
+        assertTrue(!result.contains("Beta"))
+    }
+
+    @Test
+    fun characterOwnerMatchingIsCaseInsensitiveAndDoesNotMatchSubstrings() {
+        val leila = StoryMemoryBlock(
+            id = "leila", category = "character", owner = "Leila",
+            title = "Ficha de Leila", content = "Leila protege el santuario.", importance = 3
+        )
+        val ana = StoryMemoryBlock(
+            id = "ana", category = "character", owner = "Ana",
+            title = "Ficha de Ana", content = "Ana conoce el camino.", importance = 3
+        )
+
+        val result = SegmentedStoryMemory(listOf(ana, leila))
+            .selectForScene("LEILA entra en la sala.", knownCharacterNames = listOf("Leila", "Ana"), maxChars = 1000)
+
+        assertTrue(result.indexOf("Ficha de Leila") < result.indexOf("Ficha de Ana"))
+    }
+}
