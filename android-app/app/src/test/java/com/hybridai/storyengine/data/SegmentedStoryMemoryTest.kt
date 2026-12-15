@@ -247,6 +247,18 @@ class SegmentedStoryMemoryTest {
 
 
     @Test
+    fun knownReaderCanRetrieveRelationshipMemoryWhenSubjectIsOffScene() {
+        val relationship = StoryMemoryBlock(
+            id = "shared-secret", category = "relationship", owner = "Leila",
+            title = "Alianza que conoce Ana", content = "Ana conoce el pacto de Leila con el guardián.",
+            knownBy = listOf("Ana"), importance = 5
+        )
+        val result = SegmentedStoryMemory(listOf(relationship))
+            .selectForScene("Ana entra en la sala.", maxChars = 2000)
+        assertTrue(result.contains("Alianza que conoce Ana"))
+    }
+
+    @Test
     fun ownedCharacterProfilesAreNotInjectedWhenSceneDoesNotIdentifyTheirOwner() {
         val leila = StoryMemoryBlock(
             id = "leila", category = "character", owner = "Leila",
