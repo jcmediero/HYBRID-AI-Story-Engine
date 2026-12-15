@@ -1,5 +1,6 @@
 package com.hybridai.storyengine.engine
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -57,5 +58,19 @@ class ThermalProtectionTest {
             preflightMetricsLabel("ORCHESTRATOR", "cancelada antes de inferencia", -1)
                 .contains("térmica=no disponible")
         )
+    }
+    @Test
+    fun deferredWorkExceptionKeepsItsOwnRequestMetricsSnapshot() {
+        val snapshot = "ORCHESTRATOR · aplazada antes de inferencia · térmica=moderado"
+        val error = BackgroundWorkDeferredException(snapshot)
+        assertEquals(snapshot, error.diagnostics)
+    }
+
+    @Test
+    fun thermalExceptionKeepsItsOwnRequestMetricsSnapshot() {
+        val snapshot = "NARRATOR · bloqueada antes de inferencia · térmica=crítico"
+        val error = ThermalProtectionException("texto parcial", snapshot)
+        assertEquals(snapshot, error.diagnostics)
+        assertEquals("texto parcial", error.partialText)
     }
 }
