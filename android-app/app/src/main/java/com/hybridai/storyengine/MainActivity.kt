@@ -674,7 +674,7 @@ class MainActivity : FragmentActivity() {
                         val orchestratorMetrics = engine.lastMetrics
                         val orchestratorModelInfo = engine.modelInfo(EngineRole.ORCHESTRATOR)
                         orchestratorDiagnostics = " · Orquestador COMPLETADO [$orchestratorModelInfo] · $orchestratorMetrics"
-                        val updatedMemory = StoryMemory.fromJson(rawMemory)
+                        val updatedMemory = StoryMemory.fromOrchestratorJson(rawMemory)
                         val personalityWithProposals = personalityMemory.mergeProposalsFromOrchestrator(rawMemory, narrativeMemory)
                         if (updatedMemory == null && personalityWithProposals != personalityMemory) {
                             val savedProposals = withContext(Dispatchers.IO) {
