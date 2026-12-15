@@ -45,14 +45,24 @@ data class SegmentedStoryMemory(
     fun isEmpty(): Boolean = blocks.isEmpty()
 
     fun upsert(block: StoryMemoryBlock): SegmentedStoryMemory {
-        val next = blocks.filterNot { it.id == block.id } + block
+        val existing = blocks.firstOrNull { it.id == block.id }
+        if (existing != null &&
+            existing.category == block.category &&
+            existing.owner == block.owner &&
+            existing.title == block.title &&
+            existing.content == block.content &&
+            existing.tags == block.tags &&
+            existing.confidence == block.confidence &&
+            existing.importance == block.importance
+        ) return this
+        val next = blocks.filterNot { it.id == block.id } + block.copy(updatedAt = System.currentTimeMillis())
         return copy(blocks = next.takeLast(MAX_BLOCKS), updatedAt = System.currentTimeMillis())
     }
 
     fun merge(other: SegmentedStoryMemory): SegmentedStoryMemory {
         var result = this
         other.blocks.forEach { result = result.upsert(it) }
-        return result.copy(updatedAt = System.currentTimeMillis())
+        return result
     }
 
     /**
@@ -76,7 +86,7 @@ data class SegmentedStoryMemory(
             val blockTokens = tokenize(searchable)
             val overlap = queryTokens.count { it in blockTokens }
             val namedCharacter = knownCharacterNames.any { name ->
-                name.isNotBlank() && (query.contains(name.lowercase()) || block.owner.equals(name, true))
+                name.isNotBlank() && query.contains(name.lowercase()) && block.owner.equals(name, true)
             }
             val categoryBoost = when (block.category) {
                 "character" -> if (namedCharacter) 12 else 0
