@@ -72,7 +72,7 @@ class VaultStore(context: Context) {
         preferences.edit().putString("stories", encrypt(array.toString())).apply()
     }
 
-    fun deleteStory(storyId: String) {
+    fun deleteStory(storyId: String) = synchronized(memoryUpdateLock) {
         preferences.edit()
             .remove("messages_$storyId")
             .remove("story_memory_$storyId")
@@ -85,8 +85,6 @@ class VaultStore(context: Context) {
             .remove("opening_suppressed_$storyId")
             .apply()
     }
-
-    private val memoryUpdateLock = Any()
 
     /** Legacy boolean remains readable while generation metadata is introduced. */
     fun readMemoryUpdatePending(storyId: String): Boolean =
@@ -156,10 +154,11 @@ class VaultStore(context: Context) {
         if (!MemoryUpdateLedger.isCurrent(current, ticket) || !shouldCommit()) {
             return@synchronized false
         }
+        val completedState = MemoryUpdateLedger.complete(current, ticket)
         val editor = preferences.edit()
             .putString("story_memory_${ticket.storyId}", encrypt(storyMemory.toJson()))
             .putString("segmented_memory_${ticket.storyId}", encrypt(segmentedMemory.toJson()))
-            .putBoolean("memory_update_pending_${ticket.storyId}", false)
+            .putBoolean("memory_update_pending_${ticket.storyId}", completedState.pending)
         if (personalityMemory != null) {
             editor.putString("personality_memory_${ticket.storyId}", encrypt(personalityMemory.toJson()))
         }
@@ -277,6 +276,11 @@ class VaultStore(context: Context) {
 
     fun writePersonalityMemory(storyId: String, memory: CharacterPersonalityMemory) {
         preferences.edit().putString("personality_memory_$storyId", encrypt(memory.toJson())).apply()
+    }
+
+    companion object {
+        /** Shared by all VaultStore instances to serialize generation checks and commits. */
+        private val memoryUpdateLock = Any()
     }
 
     private fun encrypt(value: String): String {
