@@ -431,7 +431,11 @@ class MainActivity : FragmentActivity() {
                     .groupBy { "${it.role}:${it.text.trim().replace(Regex("""\s+"""), " ")}" }
                     .values.sumOf { (it.size - 1).coerceAtLeast(0) }
                 // Send the current player action once, separately from prior history.
-                val promptHistoryMessages = (if (addUserMessage && updated.isNotEmpty()) {
+                // Regeneration replays the existing last player message. Remove it
+                // from history and append it once as the current action, just like a new turn.
+                val replayExistingUserTurn = !addUserMessage && !isOpening &&
+                    !isContinuation && promptText.isNotBlank()
+                val promptHistoryMessages = (if ((addUserMessage || replayExistingUserTurn) && updated.isNotEmpty()) {
                     updated.dropLast(1)
                 } else {
                     updated
@@ -444,7 +448,7 @@ class MainActivity : FragmentActivity() {
                     }
                     "${message.role.uppercase()}: ${excerpt}"
                 }.takeLast(1200)
-                val latestPlayerAction = if (addUserMessage) {
+                val latestPlayerAction = if (addUserMessage || replayExistingUserTurn) {
                     Regex("""\([^()]*\)""").replace(promptText, " ")
                         .replace(Regex("""\s+"""), " ").trim().take(900)
                 } else {
