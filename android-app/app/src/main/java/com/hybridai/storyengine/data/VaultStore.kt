@@ -80,7 +80,6 @@ class VaultStore(context: Context) {
         val invalidatedGeneration = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId)).first.generation
         preferences.edit()
             .putLong("memory_update_generation_$storyId", invalidatedGeneration)
-            .putBoolean("memory_update_pending_$storyId", false)
             .remove("messages_$storyId")
             .remove("story_memory_$storyId")
             .remove("segmented_memory_$storyId")
