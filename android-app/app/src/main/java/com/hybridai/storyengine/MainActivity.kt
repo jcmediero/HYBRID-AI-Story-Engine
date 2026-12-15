@@ -91,6 +91,7 @@ class MainActivity : FragmentActivity() {
     DisposableEffect(engine) { onDispose { engine.close() } }
 
     var stories by remember { mutableStateOf(vault.readStories()) }
+    var messageCounts by remember { mutableStateOf(emptyMap<String, Int>()) }
     var models by remember { mutableStateOf(repository.list()) }
     var title by remember { mutableStateOf("") }
     var premise by remember { mutableStateOf("") }
@@ -131,6 +132,12 @@ class MainActivity : FragmentActivity() {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("Informe técnico · ${story.title}", report))
         Toast.makeText(context, "Informe diagnóstico copiado.", Toast.LENGTH_SHORT).show()
+    }
+
+    LaunchedEffect(stories) {
+        messageCounts = withContext(Dispatchers.IO) {
+            stories.associate { story -> story.id to vault.readMessages(story.id).size }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -186,7 +193,10 @@ class MainActivity : FragmentActivity() {
 
     fun persist(updated: List<ChatMessage>, story: Story? = activeStory) {
         messages = updated
-        story?.let { vault.writeMessages(it.id, updated) }
+        story?.let {
+            vault.writeMessages(it.id, updated)
+            messageCounts = messageCounts + (it.id to updated.size)
+        }
     }
 
     fun deleteMessage(index: Int, includeFollowing: Boolean) {
@@ -402,7 +412,7 @@ class MainActivity : FragmentActivity() {
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, answer, 8)}; por sección=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre secciones (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
                     append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(answer)}.\n")
-                    append("Reutilización frente a narraciones anteriores (8-gramas compartidos): $historicalNgramOverlap; frases completas coincidentes: $historicalSentenceRepeats.\\n")
+                    append("Reutilización frente a narraciones anteriores (8-gramas compartidos): $historicalNgramOverlap; frases completas coincidentes: $historicalSentenceRepeats.\n")
                     append("Novedad léxica aproximada frente a narraciones anteriores (8-gramas nuevos): $narrativeNoveltyPercent%.")
                 }
                 val answerParts = splitNarrativeSegments(answer)
@@ -733,7 +743,7 @@ class MainActivity : FragmentActivity() {
                         if (story.characterName.isNotBlank()) {
                             Text("Protagonista: ${story.characterName}", style = MaterialTheme.typography.labelSmall)
                         }
-                        Text("${vault.readMessages(story.id).size} mensajes · Abrir historia", style = MaterialTheme.typography.labelSmall)
+                        Text("${messageCounts[story.id] ?: 0} mensajes · Abrir historia", style = MaterialTheme.typography.labelSmall)
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
@@ -751,6 +761,7 @@ class MainActivity : FragmentActivity() {
                     TextButton(onClick = {
                         vault.deleteStory(story.id)
                         stories = stories.filterNot { it.id == story.id }
+                        messageCounts = messageCounts - story.id
                         storyToDelete = null
                         notice = "Historia eliminada."
                     }) { Text("Eliminar") }
