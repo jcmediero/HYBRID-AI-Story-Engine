@@ -14,6 +14,9 @@ data class StoryMemory(
     val facts: List<String> = emptyList(),
     val locations: List<String> = emptyList(),
     val openThreads: List<String> = emptyList(),
+    val protagonistBackground: String = "",
+    val protagonistBackgroundUnknowns: List<String> = emptyList(),
+    val protagonistBackgroundHypotheses: List<String> = emptyList(),
     val updatedAt: Long = System.currentTimeMillis()
 ) {
     fun toJson(): String = JSONObject()
@@ -24,11 +27,17 @@ data class StoryMemory(
         .put("facts", JSONArray(facts))
         .put("locations", JSONArray(locations))
         .put("open_threads", JSONArray(openThreads))
+        .put("protagonist_background", protagonistBackground)
+        .put("protagonist_background_unknowns", JSONArray(protagonistBackgroundUnknowns))
+        .put("protagonist_background_hypotheses", JSONArray(protagonistBackgroundHypotheses))
         .put("updated_at", updatedAt)
         .toString()
 
     fun toPromptText(): String = buildString {
         if (summary.isNotBlank()) appendLine("RESUMEN: $summary")
+        if (protagonistBackground.isNotBlank()) appendLine("TRASFONDO CONFIRMADO DEL PROTAGONISTA: $protagonistBackground")
+        appendList("ASPECTOS DESCONOCIDOS DEL PASADO", protagonistBackgroundUnknowns)
+        appendList("HIPÓTESIS NO CONFIRMADAS SOBRE EL PASADO", protagonistBackgroundHypotheses)
         appendList("PERSONAJES", characters)
         appendList("RELACIONES", relationships)
         appendList("HECHOS CANÓNICOS", facts)
@@ -63,6 +72,9 @@ data class StoryMemory(
                 facts = strings("facts"),
                 locations = strings("locations"),
                 openThreads = strings("open_threads"),
+                protagonistBackground = json.optString("protagonist_background", "").take(1200),
+                protagonistBackgroundUnknowns = strings("protagonist_background_unknowns"),
+                protagonistBackgroundHypotheses = strings("protagonist_background_hypotheses"),
                 updatedAt = json.optLong("updated_at", System.currentTimeMillis())
             )
         }.getOrNull()

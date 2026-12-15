@@ -75,7 +75,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.35", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.36", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -298,12 +298,16 @@ class MainActivity : FragmentActivity() {
             busy = true
             diagnosticReport = ""
             val continuityTrigger = shouldUpdateContinuity(promptText, storyMemory)
-            val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation && continuityTrigger
+            val backgroundClueTrigger = !isOpening && !isContinuation &&
+                Regex("""(?iu)\b(recuerdo|recordé|recordaba|pasado|antes|infancia|niñez|familia|madre|padre|hermana|hermano|nací|crecí|vivía|trabajaba|origen|cuando era|de pequeño|de pequeña)\b""")
+                    .containsMatchIn(promptText)
+            val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation &&
+                (continuityTrigger || backgroundClueTrigger)
             val orchestratorSkipReason = when {
                 !orchestratorLoaded -> "modelo no cargado"
                 isOpening -> "apertura inicial"
                 isContinuation -> "continuación manual"
-                !continuityTrigger -> "el turno no requiere actualizar la continuidad"
+                !continuityTrigger && !backgroundClueTrigger -> "el turno no requiere actualizar la continuidad"
                 else -> ""
             }
             notice = if (shouldRunOrchestrator) "El Orquestador está revisando un cambio importante…" else "El Narrador está preparando la escena…"
@@ -344,7 +348,10 @@ class MainActivity : FragmentActivity() {
                 val hasCanonicalContinuity = memoryBeforeTurn.summary.isNotBlank() ||
                     memoryBeforeTurn.characters.isNotEmpty() || memoryBeforeTurn.relationships.isNotEmpty() ||
                     memoryBeforeTurn.facts.isNotEmpty() || memoryBeforeTurn.locations.isNotEmpty() ||
-                    memoryBeforeTurn.openThreads.isNotEmpty()
+                    memoryBeforeTurn.openThreads.isNotEmpty() ||
+                    memoryBeforeTurn.protagonistBackground.isNotBlank() ||
+                    memoryBeforeTurn.protagonistBackgroundUnknowns.isNotEmpty() ||
+                    memoryBeforeTurn.protagonistBackgroundHypotheses.isNotEmpty()
                 narratorPhase = true
                 notice = "El Narrador está escribiendo la respuesta…"
                 streamingText = ""
@@ -354,6 +361,7 @@ class MainActivity : FragmentActivity() {
                         "Narra en español natural el mundo y los personajes secundarios. El jugador controla al protagonista: nunca decidas sus palabras, pensamientos, emociones ni acciones. " +
                         "El historial es memoria de lo sucedido, no texto que debas reescribir. Responde a la intervención más reciente; no recapitules ni repitas frases, descripciones o advertencias ya narradas. " +
                         "Haz avanzar la escena con consecuencias concretas y coherentes. Distingue hechos confirmados de posibilidades; no inventes la ubicación, estado o identidad de personajes sin fundamento. " +
+                        "Si el trasfondo del protagonista está vacío o incompleto, puedes desarrollarlo gradualmente mediante recuerdos, pistas, conversaciones y revelaciones coherentes; no lo vuelques de golpe ni contradigas datos aportados. " +
                         "Responde preguntas concretas con información concreta cuando el canon la permita. Si algo se desconoce, conserva esa incertidumbre sin sustituirla por frases vagas repetidas. " +
                         "Respeta hechos, conocimientos, continuidad y personalidad. Los paréntesis son instrucciones meta, no diálogo.\n\n"
                     )
@@ -436,6 +444,9 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                 }.trim()
+                val narratorRevealsBackstory = !isOpening && orchestratorLoaded &&
+                    Regex("""(?iu)\b(recuerdo|recordó|recordaba|infancia|niñez|de pequeño|de pequeña|años atrás|cuando era niño|cuando era niña|su madre|su padre|su familia|antes de llegar|en el pasado)\b""")
+                        .containsMatchIn(answer)
                 streamingText = ""
                 streamingStatus = ""
                 check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
@@ -485,6 +496,7 @@ class MainActivity : FragmentActivity() {
                     append("Historial: ${updated.size} mensajes totales; ${promptHistoryMessages.size} mensajes previos incluidos + ${if (latestPlayerAction.isNotBlank()) "última intervención separada" else "sin intervención nueva"}; duplicados exactos entre los últimos diez=${duplicateRecentMessages}.\n")
                     append("Formato Narrador: chat estructurado con 1 mensaje system y ${chatMessages.size} mensajes user/assistant; historial incluido=${structuredHistoryChars} caracteres; roles preservados.\n")
                     append("Limpieza de contexto: frases repetidas del historial assistant eliminadas=${removedRepeatedAssistantSentences}; mensajes históricos conservados=${chatHistory.size}.\n")
+                    append("Trasfondo dinámico: ${if (story.characterBackground.isBlank()) "sin trasfondo inicial" else "trasfondo inicial aportado"}; hechos acumulados=${storyMemory.protagonistBackground.length} caracteres; incógnitas=${storyMemory.protagonistBackgroundUnknowns.size}; hipótesis=${storyMemory.protagonistBackgroundHypotheses.size}; activación por pista=${backgroundClueTrigger}.\n")
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, answer, 8)}; por sección=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre secciones (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
                     append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(answer)}.\n")
@@ -503,7 +515,7 @@ class MainActivity : FragmentActivity() {
 
                 var memoryUpdateNotice = ""
                 var orchestratorDiagnostics = ""
-                if (shouldRunOrchestrator) {
+                if (shouldRunOrchestrator || narratorRevealsBackstory) {
                     val orchestratorModelBeforeRun = engine.modelInfo(EngineRole.ORCHESTRATOR)
                     orchestratorDiagnostics = " · Orquestador INICIADO [$orchestratorModelBeforeRun]"
                     notice = "Respuesta guardada. Actualizando continuidad…"
@@ -528,10 +540,12 @@ class MainActivity : FragmentActivity() {
                             "Distingue hechos confirmados, información desconocida y tramas pendientes. " +
                             "Registra cambios importantes de personajes, relaciones, conocimientos, lugares y acontecimientos. " +
                             "Responde ÚNICAMENTE con un objeto JSON válido, sin Markdown ni texto adicional, con esta estructura exacta: " +
-                            """{"summary":"resumen acumulativo breve","characters":["personaje: rasgos y estado actual"],"relationships":["relación confirmada"],"facts":["hecho canónico"],"locations":["lugar conocido"],"open_threads":["trama o pregunta pendiente"]}""" +
+                            """{"summary":"resumen acumulativo breve","characters":["personaje: rasgos y estado actual"],"relationships":["relación confirmada"],"facts":["hecho canónico"],"locations":["lugar conocido"],"open_threads":["trama o pregunta pendiente"],"protagonist_background":"trasfondo confirmado y acumulativo del protagonista","protagonist_background_unknowns":["aspecto del pasado aún desconocido"],"protagonist_background_hypotheses":["hipótesis no confirmada"]}""" +
                             "\nMantén los datos anteriores que sigan vigentes, corrige solo contradicciones explícitas y elimina duplicados. " +
-                            "Cada elemento debe ser breve y concreto. Limita cada lista a 20 elementos.\n" +
-                            "PREMISA: ${story.premise.take(700)}\nMEMORIA PREVIA:\n${memoryBeforeTurn.toPromptText()}\n" +
+                            "Cada elemento debe ser breve y concreto. Limita cada lista a 20 elementos. " +
+                            "El trasfondo del protagonista debe crecer gradualmente a partir de datos revelados en la escena o aportados por el jugador. Si el Narrador acaba de revelar un recuerdo o dato del pasado, archívalo como confirmado. No inventes una biografía completa por rellenar espacio. " +
+                            "Separa hechos confirmados, incógnitas e hipótesis; nunca conviertas una hipótesis en recuerdo real. Si no hay datos nuevos, conserva el trasfondo previo sin cambios.\n" +
+                            "PREMISA: ${story.premise.take(700)}\nTRASFONDO INICIAL DEL JUGADOR: ${story.characterBackground.take(700)}\nMEMORIA PREVIA:\n${memoryBeforeTurn.toPromptText()}\n" +
                             "INSTRUCCIONES PRIORITARIAS DEL JUGADOR ENTRE PARÉNTESIS:\n" +
                             (playerInstructions.joinToString("\n").ifBlank { "Ninguna en este turno." }) +
                             "\nHISTORIAL RECIENTE:\n${memoryHistory}"
@@ -550,6 +564,11 @@ class MainActivity : FragmentActivity() {
                                 facts = updatedMemory.facts.ifEmpty { memoryBeforeTurn.facts },
                                 locations = updatedMemory.locations.ifEmpty { memoryBeforeTurn.locations },
                                 openThreads = updatedMemory.openThreads.ifEmpty { memoryBeforeTurn.openThreads },
+                                protagonistBackground = updatedMemory.protagonistBackground.ifBlank {
+                                    memoryBeforeTurn.protagonistBackground.ifBlank { story.characterBackground }
+                                },
+                                protagonistBackgroundUnknowns = updatedMemory.protagonistBackgroundUnknowns,
+                                protagonistBackgroundHypotheses = updatedMemory.protagonistBackgroundHypotheses,
                                 updatedAt = System.currentTimeMillis()
                             )
                             vault.writeStoryMemory(story.id, savedMemory)
@@ -650,6 +669,7 @@ class MainActivity : FragmentActivity() {
             diagnosticReport = diagnosticReport,
             streamingText = streamingText,
             streamingStatus = streamingStatus,
+            storyMemory = storyMemory,
             onBack = { activeStory = null },
             onStop = { engine.cancelGeneration() },
             onSend = { text ->
@@ -681,7 +701,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.35 · Prueba Q4_0 del Orquestador")
+        Text("Story Engine · Alpha 1.5.0-alpha.36 · Prueba Q4_0 del Orquestador")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
@@ -863,6 +883,7 @@ private fun StoryChatScreen(
     diagnosticReport: String,
     streamingText: String,
     streamingStatus: String,
+    storyMemory: StoryMemory,
     onBack: () -> Unit,
     onStop: () -> Unit,
     onSend: (String) -> Unit,
@@ -875,6 +896,7 @@ private fun StoryChatScreen(
     var deleteTarget by remember(story.id) { mutableStateOf<Pair<Int, ChatMessage>?>(null) }
     var draft by remember(story.id) { mutableStateOf("") }
     var diagnosticsDialogOpen by remember(story.id) { mutableStateOf(false) }
+    var backgroundDialogOpen by remember(story.id) { mutableStateOf(false) }
     val context = LocalContext.current
     fun copyToClipboard(label: String, content: String) {
         if (content.isBlank()) {
@@ -915,6 +937,9 @@ private fun StoryChatScreen(
             ) { Text("Copiar chat") }
         }
         HorizontalDivider()
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { backgroundDialogOpen = true }) { Text("Consultar trasfondo") }
+        }
         if (messages.isEmpty()) {
             Column(Modifier.weight(1f).fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.Center) {
                 Text("La historia comienza aquí", style = MaterialTheme.typography.headlineSmall)
@@ -1024,6 +1049,42 @@ private fun StoryChatScreen(
             onClick = { diagnosticsDialogOpen = true },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)
         ) { Text("Ver diagnóstico completo") }
+    }
+    if (backgroundDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { backgroundDialogOpen = false },
+            title = { Text("Origen y trasfondo del protagonista") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    if (story.characterBackground.isNotBlank()) {
+                        Text("APORTADO POR TI", style = MaterialTheme.typography.labelMedium)
+                        Text(story.characterBackground)
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    if (storyMemory.protagonistBackground.isNotBlank()) {
+                        Text("TRASFONDO DESCUBIERTO", style = MaterialTheme.typography.labelMedium)
+                        Text(storyMemory.protagonistBackground)
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    if (storyMemory.protagonistBackgroundUnknowns.isNotEmpty()) {
+                        Text("AÚN DESCONOCIDO", style = MaterialTheme.typography.labelMedium)
+                        storyMemory.protagonistBackgroundUnknowns.forEach { Text("• $it") }
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    if (storyMemory.protagonistBackgroundHypotheses.isNotEmpty()) {
+                        Text("HIPÓTESIS NO CONFIRMADAS", style = MaterialTheme.typography.labelMedium)
+                        storyMemory.protagonistBackgroundHypotheses.forEach { Text("• $it") }
+                    }
+                    if (story.characterBackground.isBlank() && storyMemory.protagonistBackground.isBlank() &&
+                        storyMemory.protagonistBackgroundUnknowns.isEmpty() && storyMemory.protagonistBackgroundHypotheses.isEmpty()) {
+                        Text("El trasfondo todavía no se ha descubierto. El Narrador podrá desarrollarlo gradualmente durante la historia. Para archivar los cambios automáticamente, carga el Orquestador.")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { backgroundDialogOpen = false }) { Text("Cerrar") }
+            }
+        )
     }
     if (diagnosticsDialogOpen) {
         AlertDialog(
