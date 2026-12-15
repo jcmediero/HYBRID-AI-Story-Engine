@@ -860,6 +860,14 @@ class MainActivity : FragmentActivity() {
                         orchestratorActive = false
                         orchestratorDiagnostics = " · Orquestador INTERRUMPIDO POR TEMPERATURA [$orchestratorModelBeforeRun] · ${error.diagnostics.ifBlank { "métricas no disponibles" }}"
                         memoryUpdateNotice = " · memoria pendiente por protección térmica"
+                    } catch (error: GenerationLimitException) {
+                        orchestratorActive = false
+                        orchestratorDiagnostics = " · Orquestador LIMITADO [$orchestratorModelBeforeRun] · ${error.diagnostics.ifBlank { "métricas no disponibles" }}"
+                        memoryUpdateNotice = " · memoria pendiente: el Orquestador alcanzó su límite de generación"
+                    } catch (error: EngineGenerationException) {
+                        orchestratorActive = false
+                        orchestratorDiagnostics = " · Orquestador ERROR [$orchestratorModelBeforeRun] · ${error.message ?: "error sin detalle"} · ${error.diagnostics}"
+                        memoryUpdateNotice = " · memoria pendiente de actualizar"
                     } catch (error: Exception) {
                         orchestratorActive = false
                         orchestratorDiagnostics = " · Orquestador ERROR [$orchestratorModelBeforeRun] · ${error.message ?: "error sin detalle"} · métricas no disponibles"
@@ -908,10 +916,14 @@ class MainActivity : FragmentActivity() {
                 val partialParts = splitNarrativeSegments(error.partialText)
                 if (narratorPhase && partialParts.isNotEmpty()) {
                     persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it, isIncomplete = true) }, story)
-                    notice = "Se han guardado ${partialParts.size} mensajes. Se alcanzó el límite total de esta intervención; puedes continuar la escena."
+                    notice = "Se han guardado ${partialParts.size} mensajes. Se alcanzó el límite total de esta intervención; puedes continuar la escena." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 } else {
-                    notice = "Se alcanzó el límite de generación sin texto visible."
+                    notice = "Se alcanzó el límite de generación sin texto visible." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 }
+            } catch (error: EngineGenerationException) {
+                streamingText = ""
+                streamingStatus = ""
+                notice = (error.message ?: "No se pudo generar la respuesta.") + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
             } catch (error: Exception) {
                 streamingText = ""
                 streamingStatus = ""
