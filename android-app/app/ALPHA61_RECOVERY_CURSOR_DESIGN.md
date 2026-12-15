@@ -19,6 +19,7 @@ Los mensajes históricos sin secuencia necesitan migración determinista antes d
 5. Si el commit falla, el cursor no avanza y el lote se puede repetir de forma segura.
 6. La generación/ticket latest-wins de Alpha60 protege el commit y el cursor frente a tareas obsoletas.
 7. Si quedan mensajes pendientes, se procesa como máximo otro lote en un turno posterior. No se encadenan inferencias pesadas ni se ejecuta una cola ilimitada en segundo plano.
+8. Los mensajes marcados como incompletos no entran en el backlog canónico ni en el contexto reciente del Orquestador. Se omiten sin bloquear mensajes completos posteriores.
 
 ## Límites de rendimiento
 
@@ -38,11 +39,12 @@ Esta entrega introduce y prueba el planificador puro, todavía sin conectarlo a 
 - Cursor que no avanza tras cancelación, fallo de cifrado o fallo de persistencia.
 - Ticket antiguo que no puede avanzar cursor de una generación nueva.
 - Lote antiguo más contexto reciente: el turno actual debe estar presente siempre.
+- Mensajes incompletos del Narrador excluidos del canon y del contexto de memoria.
 - Suite JVM, build arm64 y revisión estática completa.
 
 ## Hallazgos de la revisión del modelo de mensajes (Alpha60)
 
-El modelo actual `ChatMessage` ya tiene `id` UUID y `timestamp`, pero no una secuencia monotónica. `VaultStore.readMessages()` reconstruye los mensajes desde JSON y `writeMessages()` serializa los campos actuales. Por tanto, el cursor no debe implementarse usando el índice de lista ni el timestamp existente.
+El modelo actual `ChatMessage` ya tiene `id` UUID, `timestamp` e `isIncomplete`, pero no una secuencia monotónica. `VaultStore.readMessages()` reconstruye los mensajes desde JSON y `writeMessages()` serializa los campos actuales. Por tanto, el cursor no debe implementarse usando el índice de lista ni el timestamp existente.
 
 La integración deberá añadir un campo `sequence` con migración compatible:
 - Los mensajes existentes sin secuencia reciben números deterministas siguiendo el orden almacenado.
