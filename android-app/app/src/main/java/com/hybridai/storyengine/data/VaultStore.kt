@@ -187,15 +187,22 @@ class VaultStore(context: Context) {
     fun writePersonalityMemoryForUpdate(
         ticket: MemoryUpdateTicket,
         memory: CharacterPersonalityMemory,
-        shouldCommit: () -> Boolean
+        shouldCommit: () -> Boolean,
+        recoveryCursor: Long? = null
     ): MemoryUpdateWriteResult = synchronized(memoryUpdateLock) {
         if (!MemoryUpdateLedger.isCurrent(readMemoryUpdateState(ticket.storyId), ticket) || !shouldCommit()) {
             return@synchronized MemoryUpdateWriteResult.STALE
         }
-        val saved = preferences.edit()
+        val editor = preferences.edit()
             .putString("personality_memory_${ticket.storyId}", encrypt(memory.toJson()))
             .putBoolean("memory_update_pending_${ticket.storyId}", false)
-            .commit()
+        if (recoveryCursor != null) {
+            require(recoveryCursor >= preferences.getLong("orchestrator_recovery_cursor_${ticket.storyId}", 0L)) {
+                "El cursor de recuperación no puede retroceder."
+            }
+            editor.putLong("orchestrator_recovery_cursor_${ticket.storyId}", recoveryCursor)
+        }
+        val saved = editor.commit()
         if (saved) {
             MemoryUpdateWriteResult.COMMITTED
         } else {
