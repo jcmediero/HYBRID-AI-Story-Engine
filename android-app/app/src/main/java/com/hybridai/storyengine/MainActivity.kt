@@ -702,10 +702,7 @@ class MainActivity : FragmentActivity() {
         Text("Tus historias", style = MaterialTheme.typography.titleLarge)
         if (stories.isEmpty()) Text("Crea tu primera historia para abrir su chat.")
         stories.forEach { story ->
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Card(
                     onClick = {
                         val savedMessages = vault.readMessages(story.id)
@@ -722,7 +719,7 @@ class MainActivity : FragmentActivity() {
                         personalityMemory = vault.readPersonalityMemory(story.id)
                         undoPersonalityMemory = null
                     },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(Modifier.padding(14.dp)) {
                         Text(story.title, style = MaterialTheme.typography.titleMedium)
@@ -733,7 +730,7 @@ class MainActivity : FragmentActivity() {
                         Text("${vault.readMessages(story.id).size} mensajes · Abrir historia", style = MaterialTheme.typography.labelSmall)
                     }
                 }
-                Column(horizontalAlignment = Alignment.End) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = { copyHomeReport(story) }) { Text("Copiar informe") }
                     TextButton(onClick = { storyToDelete = story }) { Text("Eliminar") }
                 }
