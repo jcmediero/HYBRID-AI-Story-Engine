@@ -97,18 +97,15 @@ data class SegmentedStoryMemory(
             .filter { owner -> mentionsPhrase(owner) }
             .map { it.lowercase() }
             .toSet()
-        // When a scene explicitly names one or more characters, do not expose
-        // another character's private character/relationship blocks as fallback.
-        // Ownerless world facts remain eligible, and scenes naming several
-        // characters can still retrieve each of their respective profiles.
-        val eligibleBlocks = if (mentionedOwners.isEmpty()) blocks else blocks.filter { block ->
+        // World facts remain shared. Private relationship/secret blocks require an
+        // explicit character mention and a matching knownBy entry.
+        val eligibleBlocks = blocks.filter { block ->
             val owner = block.owner.trim().lowercase()
             when (block.category) {
-                "character" -> owner.isBlank() || owner in mentionedOwners
+                "character" -> mentionedOwners.isEmpty() || owner.isBlank() || owner in mentionedOwners
                 "relationship", "secret", "knowledge" -> {
                     val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
-                    readers.any { it in mentionedOwners } ||
-                        (readers.isEmpty() && owner.isNotBlank() && owner in mentionedOwners)
+                    mentionedOwners.isNotEmpty() && readers.any { it in mentionedOwners }
                 }
                 else -> true
             }

@@ -93,13 +93,14 @@ class SegmentedStoryMemoryTest {
                     content = "No se conoce quién lo encontró.", confidence = "unknown", importance = 5
                 ),
                 StoryMemoryBlock(
-                    id = "hypothesis", category = "relationship", title = "Posible parentesco",
-                    content = "Podrían ser hermanos, pero no hay pruebas.", confidence = "hypothesis", importance = 5
+                    id = "hypothesis", category = "relationship", owner = "Ethequiel", title = "Posible parentesco",
+                    content = "Podrían ser hermanos, pero no hay pruebas.", confidence = "hypothesis",
+                    knownBy = listOf("Ethequiel"), importance = 5
                 )
             )
         )
 
-        val result = memory.selectForScene("puerta sótano origen hermanos", maxChars = 5000)
+        val result = memory.selectForScene("Ethequiel puerta sótano origen hermanos", knownCharacterNames = listOf("Ethequiel"), maxChars = 5000)
 
         assertTrue(result.contains("HECHO CONFIRMADO"))
         assertTrue(result.contains("DATO DESCONOCIDO"))
@@ -229,6 +230,19 @@ class SegmentedStoryMemoryTest {
             "(Leila tiene una personalidad sarcástica.)", identities
         )
         assertTrue(result.directives.isEmpty())
+    }
+
+
+    @Test
+    fun privateKnowledgeIsNotInjectedWhenSceneHasNoIdentifiedCharacter() {
+        val secret = StoryMemoryBlock(
+            id = "secret", category = "secret", owner = "Leila",
+            title = "Alianza oculta", content = "Leila pactó con el guardián.",
+            knownBy = listOf("Leila"), importance = 5
+        )
+        val result = SegmentedStoryMemory(listOf(secret))
+            .selectForScene("La figura entra en la sala y mira alrededor.", maxChars = 2000)
+        assertTrue(!result.contains("Alianza oculta"))
     }
 
 }
