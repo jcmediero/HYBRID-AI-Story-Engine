@@ -54,6 +54,27 @@ data class StoryMemory(
     }
 
     companion object {
+        /**
+         * Strict parser for Orchestrator output. A syntactically valid but truncated
+         * object such as "{}" must not be mistaken for a completed memory update,
+         * otherwise the recovery cursor could skip an unprocessed batch.
+         */
+        fun fromOrchestratorJson(raw: String): StoryMemory? = runCatching {
+            val start = raw.indexOf("{")
+            val end = raw.lastIndexOf("}")
+            require(start >= 0 && end > start) { "El Orquestador no devolvió un objeto JSON." }
+            val json = JSONObject(raw.substring(start, end + 1))
+            val requiredStrings = listOf("summary", "protagonist_background")
+            val requiredArrays = listOf(
+                "characters", "relationships", "facts", "locations", "open_threads",
+                "protagonist_background_unknowns", "protagonist_background_hypotheses",
+                "character_developments", "memory_blocks"
+            )
+            require(requiredStrings.all { json.has(it) && !json.isNull(it) })
+            require(requiredArrays.all { json.optJSONArray(it) != null })
+            fromJson(raw) ?: error("La memoria del Orquestador no se pudo interpretar.")
+        }.getOrNull()
+
         fun fromJson(raw: String): StoryMemory? = runCatching {
             val start = raw.indexOf("{")
             val end = raw.lastIndexOf("}")
