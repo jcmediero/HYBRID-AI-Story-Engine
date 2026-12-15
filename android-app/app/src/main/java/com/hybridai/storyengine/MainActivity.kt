@@ -298,12 +298,16 @@ class MainActivity : FragmentActivity() {
             busy = true
             diagnosticReport = ""
             val continuityTrigger = shouldUpdateContinuity(promptText, storyMemory)
-            val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation && continuityTrigger
+            val backgroundClueTrigger = !isOpening && !isContinuation &&
+                Regex("""(?iu)\\b(recuerdo|recordé|recordaba|pasado|antes|infancia|niñez|familia|madre|padre|hermana|hermano|nací|crecí|vivía|trabajaba|origen|cuando era|de pequeño|de pequeña)\\b""")
+                    .containsMatchIn(promptText)
+            val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation &&
+                (continuityTrigger || backgroundClueTrigger)
             val orchestratorSkipReason = when {
                 !orchestratorLoaded -> "modelo no cargado"
                 isOpening -> "apertura inicial"
                 isContinuation -> "continuación manual"
-                !continuityTrigger -> "el turno no requiere actualizar la continuidad"
+                !continuityTrigger && !backgroundClueTrigger -> "el turno no requiere actualizar la continuidad"
                 else -> ""
             }
             notice = if (shouldRunOrchestrator) "El Orquestador está revisando un cambio importante…" else "El Narrador está preparando la escena…"
