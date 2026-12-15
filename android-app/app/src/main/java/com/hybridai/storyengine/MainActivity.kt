@@ -431,7 +431,15 @@ class MainActivity : FragmentActivity() {
                     .groupBy { "${it.role}:${it.text.trim().replace(Regex("""\s+"""), " ")}" }
                     .values.sumOf { (it.size - 1).coerceAtLeast(0) }
                 // Send the current player action once, separately from prior history.
-                val promptHistoryMessages = (if (addUserMessage && updated.isNotEmpty()) {
+                // Regeneration replays the existing last player message. Remove it
+                // from history and append it once as the current action, just like a new turn.
+                val replayExistingUserTurn = isExistingPlayerTurnReplay(
+                    addUserMessage = addUserMessage,
+                    isOpening = isOpening,
+                    isContinuation = isContinuation,
+                    promptText = promptText
+                )
+                val promptHistoryMessages = (if ((addUserMessage || replayExistingUserTurn) && updated.isNotEmpty()) {
                     updated.dropLast(1)
                 } else {
                     updated
@@ -444,7 +452,7 @@ class MainActivity : FragmentActivity() {
                     }
                     "${message.role.uppercase()}: ${excerpt}"
                 }.takeLast(1200)
-                val latestPlayerAction = if (addUserMessage) {
+                val latestPlayerAction = if (addUserMessage || replayExistingUserTurn) {
                     Regex("""\([^()]*\)""").replace(promptText, " ")
                         .replace(Regex("""\s+"""), " ").trim().take(900)
                 } else {
@@ -497,6 +505,7 @@ class MainActivity : FragmentActivity() {
                     append(
                         "Escribe la escena actual en español natural. Longitud habitual: 30-100 palabras, sin mínimo obligatorio; amplía solo si la escena lo necesita. " +
                         "El historial es memoria, no texto para repetir. Desarrolla gradualmente el trasfondo mediante pistas coherentes y conserva la incertidumbre cuando falten pruebas. " +
+                        "El último mensaje puede incluir CONTEXTO DE REFERENCIA y ACCIÓN DEL JUGADOR: el contexto no es diálogo ni una acción nueva. " +
                         "No muestres razonamientos internos, etiquetas ni metacomentarios.\n\n"
                     )
                     append("TÍTULO: ${story.title.take(100)}\n")
@@ -504,16 +513,6 @@ class MainActivity : FragmentActivity() {
                     if (story.characterName.isNotBlank()) append("PROTAGONISTA: ${story.characterName}\n")
                     if (story.characterDescription.isNotBlank()) append("DESCRIPCIÓN: ${story.characterDescription.take(450)}\n")
                     if (story.characterBackground.isNotBlank()) append("TRASFONDO: ${story.characterBackground.take(500)}\n")
-                    if (hasCanonicalContinuity) append("CONTINUIDAD CANÓNICA:\n${continuity}\n")
-                    if (selectedMemoryBlocks.isNotBlank()) append("MEMORIA SEGMENTADA RECUPERADA:\n${selectedMemoryBlocks}\n")
-                    if (narrativeMemory.characters.isNotEmpty()) append("IDENTIDADES:\n${identityContinuity}\n")
-                    if (personalityMemory.hasContent) append("PERSONALIDAD:\n${personalityContinuity}\n")
-                    if (narratorInstructions.isNotEmpty()) {
-                        append("INSTRUCCIONES DEL JUGADOR:\n${narratorInstructions.joinToString("\n")}\n")
-                    }
-                    if (isOpening) {
-                        append("Escribe una apertura inmersiva de 60-100 palabras. Presenta el entorno y un acontecimiento concreto, sin decidir acciones del protagonista.")
-                    }
                 }
                 // Old Narrator turns may contain a repeated loop. Keep the newest occurrence
                 // of each assistant sentence so stale repetitions do not reinforce themselves.
@@ -552,16 +551,23 @@ class MainActivity : FragmentActivity() {
                     }
                 }.asReversed()
                 val structuredHistoryChars = chatHistory.sumOf { it.second.length }
-                val chatMessages = chatHistory.toMutableList()
-                if (latestPlayerAction.isNotBlank()) {
-                    chatMessages += "user" to latestPlayerAction
-                } else if (isOpening) {
-                    chatMessages += "user" to "Comienza la historia siguiendo las instrucciones de apertura."
-                } else if (isContinuation) {
-                    chatMessages += "user" to "Continúa desde el punto exacto donde quedó la escena, sin recapitular."
-                } else if (chatMessages.isEmpty() || chatMessages.last().first != "user") {
-                    chatMessages += "user" to "Continúa la escena desde el último acontecimiento, sin resumir lo anterior."
+                val turnDirective = when {
+                    isOpening -> "APERTURA: escribe 60-100 palabras inmersivas. Presenta el entorno y un acontecimiento concreto, sin decidir acciones del protagonista."
+                    isContinuation -> "CONTINUACIÓN: retoma el punto exacto donde quedó la escena, sin recapitular."
+                    latestPlayerAction.isBlank() -> "CONTINUIDAD: avanza desde el último acontecimiento, sin resumir lo anterior."
+                    else -> ""
                 }
+                val turnMessage = buildNarratorTurnMessage(
+                    continuity = if (hasCanonicalContinuity) continuity else "",
+                    selectedMemoryBlocks = selectedMemoryBlocks,
+                    identities = if (narrativeMemory.characters.isNotEmpty()) identityContinuity else "",
+                    personality = if (personalityMemory.hasContent) personalityContinuity else "",
+                    playerInstructions = narratorInstructions,
+                    turnDirective = turnDirective,
+                    playerAction = latestPlayerAction
+                )
+                val chatMessages = chatHistory.toMutableList()
+                chatMessages += "user" to turnMessage
                 // Human-readable form is retained only for aggregate diagnostics.
                 // The native layer receives actual system/user/assistant messages.
                 val narratorPrompt = buildString {
