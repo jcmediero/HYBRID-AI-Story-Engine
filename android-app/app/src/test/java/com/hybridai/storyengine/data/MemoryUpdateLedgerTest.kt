@@ -109,6 +109,24 @@ class MemoryUpdateLedgerTest {
         assertTrue(begun.first.pending)
     }
 
+    @Test
+    fun deletionTombstoneGenerationInvalidatesEveryPreviousTicket() {
+        val begun = MemoryUpdateLedger.begin(MemoryUpdateState())
+        val oldTicket = MemoryUpdateTicket("story", begun.second)
+
+        // deleteStory retains the incremented generation but clears pending.
+        val tombstone = MemoryUpdateLedger.begin(begun.first).first.copy(pending = false)
+
+        assertEquals(2L, tombstone.generation)
+        assertFalse(tombstone.pending)
+        assertFalse(MemoryUpdateLedger.isCurrent(tombstone, oldTicket))
+
+        val recreated = MemoryUpdateLedger.begin(tombstone)
+        val newTicket = MemoryUpdateTicket("story", recreated.second)
+        assertTrue(MemoryUpdateLedger.isCurrent(recreated.first, newTicket))
+        assertFalse(MemoryUpdateLedger.isCurrent(recreated.first, oldTicket))
+    }
+
     @Test(expected = IllegalStateException::class)
     fun generationCounterNeverWrapsAndBreaksMonotonicIdentity() {
         MemoryUpdateLedger.begin(MemoryUpdateState(generation = Long.MAX_VALUE, pending = true))
