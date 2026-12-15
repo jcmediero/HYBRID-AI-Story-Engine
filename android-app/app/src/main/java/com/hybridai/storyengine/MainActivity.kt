@@ -269,7 +269,7 @@ class MainActivity : FragmentActivity() {
                     }
                     updated to HistoryMemorySnapshot(resetStory, resetSegmented, resetNarrative, resetPersonality)
                 }
-                val saved = withContext(Dispatchers.IO) {
+                val mutation = withContext(Dispatchers.IO) {
                     vault.commitHistoryMutation(
                         storyId = story.id,
                         messages = updated,
@@ -278,7 +278,8 @@ class MainActivity : FragmentActivity() {
                         narrativeMemory = rebuilt.narrative,
                         personalityMemory = rebuilt.personality
                     )
-                } ?: throw IllegalStateException("No se pudo confirmar la transacción del historial.")
+                }
+                val saved = mutation.messages
                 suppressAutoOpening = true
                 storyMemory = rebuilt.story
                 segmentedMemory = rebuilt.segmented
@@ -291,8 +292,11 @@ class MainActivity : FragmentActivity() {
                 undoSegmentedMemory = previousSegmentedMemory
                 undoNarrativeMemory = previousNarrativeMemory
                 undoPersonalityMemory = previousPersonalityMemory
-                notice = if (includeFollowing) "Mensaje y mensajes posteriores eliminados. La memoria narrativa se ha reconstruido."
-                    else "Mensaje eliminado. La memoria narrativa se ha reconstruido."
+                notice = when {
+                    !mutation.persisted -> "Historial y memoria actualizados. El guardado en disco no se confirmó; se ha programado un reintento."
+                    includeFollowing -> "Mensaje y mensajes posteriores eliminados. La memoria narrativa se ha reconstruido."
+                    else -> "Mensaje eliminado. La memoria narrativa se ha reconstruido."
+                }
             } catch (error: Exception) {
                 notice = error.message ?: "No se pudo modificar el historial. No se han aplicado los cambios en pantalla."
             } finally {
@@ -315,7 +319,7 @@ class MainActivity : FragmentActivity() {
         notice = "Restaurando historial y memorias…"
         scope.launch {
             try {
-                val saved = withContext(Dispatchers.IO) {
+                val mutation = withContext(Dispatchers.IO) {
                     vault.commitHistoryMutation(
                         storyId = story.id,
                         messages = previousMessages,
@@ -324,7 +328,8 @@ class MainActivity : FragmentActivity() {
                         narrativeMemory = restored.narrative,
                         personalityMemory = restored.personality
                     )
-                } ?: throw IllegalStateException("No se pudo confirmar la restauración del historial.")
+                }
+                val saved = mutation.messages
                 storyMemory = restored.story
                 segmentedMemory = restored.segmented
                 narrativeMemory = restored.narrative
@@ -336,7 +341,8 @@ class MainActivity : FragmentActivity() {
                 undoSegmentedMemory = null
                 undoNarrativeMemory = null
                 undoPersonalityMemory = null
-                notice = "Último borrado deshecho."
+                notice = if (mutation.persisted) "Último borrado deshecho."
+                    else "Historial restaurado. El guardado en disco no se confirmó; se ha programado un reintento."
             } catch (error: Exception) {
                 notice = error.message ?: "No se pudo deshacer el borrado. El estado anterior se conserva."
             } finally {
