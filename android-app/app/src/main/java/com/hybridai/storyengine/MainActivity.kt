@@ -1069,7 +1069,30 @@ private fun findRepeatedNgramPositions(text: String): String {
     return summaries.joinToString("; ").ifBlank { "ninguna detectada" }
 }
 
-private fun countSharedSentences(previous: String, current: String): Int {\n    fun sentences(value: String): Set<String> = value\n        .split(Regex("[.!?\\n]+"))\n        .map { it.lowercase().replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim() }\n        .filter { it.length >= 24 }\n        .toSet()\n    val previousSentences = sentences(previous)\n    if (previousSentences.isEmpty()) return 0\n    return sentences(current).count { it in previousSentences }\n}\n\nprivate fun calculateNgramNoveltyPercent(current: String, previous: String, size: Int): Int {\n    fun ngrams(value: String): Set<String> {\n        val words = Regex("""[\p{L}\p{N}]+""").findAll(value.lowercase()).map { it.value }.toList()\n        if (words.size < size) return emptySet()\n        return (0..(words.size - size)).map { words.subList(it, it + size).joinToString(" ") }.toSet()\n    }\n    val currentNgrams = ngrams(current)\n    if (currentNgrams.isEmpty()) return 100\n    val previousNgrams = ngrams(previous)\n    val newCount = currentNgrams.count { it !in previousNgrams }\n    return ((newCount * 100.0) / currentNgrams.size).toInt()\n}\nprivate fun formatBytes(bytes: Long): String = when {
+private fun countSharedSentences(previous: String, current: String): Int {
+    fun sentences(value: String): Set<String> = value
+        .split(Regex("[.!?\\n]+"))
+        .map { it.lowercase().replace(Regex("""[^\\p{L}\\p{N}]+"""), " ").trim() }
+        .filter { it.length >= 24 }
+        .toSet()
+    val previousSentences = sentences(previous)
+    if (previousSentences.isEmpty()) return 0
+    return sentences(current).count { it in previousSentences }
+}
+
+private fun calculateNgramNoveltyPercent(current: String, previous: String, size: Int): Int {
+    fun ngrams(value: String): Set<String> {
+        val words = Regex("""[\\p{L}\\p{N}]+""").findAll(value.lowercase()).map { it.value }.toList()
+        if (words.size < size) return emptySet()
+        return (0..(words.size - size)).map { words.subList(it, it + size).joinToString(" ") }.toSet()
+    }
+    val currentNgrams = ngrams(current)
+    if (currentNgrams.isEmpty()) return 100
+    val previousNgrams = ngrams(previous)
+    val newCount = currentNgrams.count { it !in previousNgrams }
+    return ((newCount * 100.0) / currentNgrams.size).toInt()
+}
+private fun formatBytes(bytes: Long): String = when {
     bytes >= 1024L * 1024L * 1024L -> "%.2f GB".format(bytes / (1024.0 * 1024.0 * 1024.0))
     bytes >= 1024L * 1024L -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
     else -> "$bytes bytes"
