@@ -259,7 +259,7 @@ class MainActivity : FragmentActivity() {
                     var resetNarrative = NarrativeMemory()
                     updated.forEachIndexed { messageIndex, message ->
                         if (message.role == "user") {
-                            val context = updated.take(messageIndex).takeLast(8).joinToString("\n") { it.text }
+                            val context = updated.subList((messageIndex - 8).coerceAtLeast(0), messageIndex).joinToString("\n") { it.text }
                             resetNarrative = resetNarrative.learnFromPlayerText(message.text, context)
                         }
                     }
