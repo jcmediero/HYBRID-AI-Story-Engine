@@ -173,7 +173,7 @@ data class SegmentedStoryMemory(
 
         fun fromJson(raw: String): SegmentedStoryMemory? = runCatching {
             val json = JSONObject(raw)
-            val array = json.optJSONArray("blocks") ?: JSONArray()
+            val array = json.optJSONArray("blocks") ?: json.optJSONArray("memory_blocks") ?: JSONArray()
             val parsed = (0 until array.length()).mapNotNull { index ->
                 val item = array.optJSONObject(index) ?: return@mapNotNull null
                 val title = item.optString("title").trim()
