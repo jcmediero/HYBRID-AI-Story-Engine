@@ -19,6 +19,33 @@ namespace {
 std::mutex g_mutex;
 std::atomic<bool> g_cancel_requested{false};
 #ifdef HYBRID_WITH_LLAMA_CPP
+std::string g_kleidiai_runtime_info = "sin comprobar";
+
+struct BackendLogCapture {
+    ggml_log_callback previous_callback = nullptr;
+    void * previous_user_data = nullptr;
+    std::string * captured_line = nullptr;
+};
+
+void hybrid_capture_backend_log(ggml_log_level level, const char * text, void * user_data) {
+    auto * capture = static_cast<BackendLogCapture *>(user_data);
+    if (capture && capture->captured_line && capture->captured_line->empty() && text) {
+        const std::string line(text);
+        const size_t marker = line.find("CPU_KLEIDIAI");
+        if (marker != std::string::npos) {
+            *capture->captured_line = line.substr(marker);
+            while (!capture->captured_line->empty() &&
+                   (capture->captured_line->back() == '\\n' ||
+                    capture->captured_line->back() == '\\r')) {
+                capture->captured_line->pop_back();
+            }
+        }
+    }
+    if (capture && capture->previous_callback) {
+        capture->previous_callback(level, text, capture->previous_user_data);
+    }
+}
+
 bool hybrid_abort_callback(void *) {
     return g_cancel_requested.load(std::memory_order_relaxed);
 }
@@ -101,7 +128,19 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
         auto session = std::make_unique<ModelSession>();
         auto model_params = llama_model_default_params();
         model_params.n_gpu_layers = std::max(0, static_cast<int>(gpu_layers));
+        // Capture llama.cpp's CPU_KLEIDIAI buffer message during model loading.
+        // This verifies whether KleidiAI actually receives model tensors at runtime;
+        // the CMake option alone only makes the kernels available.
+        std::string kleidiai_log_line;
+        BackendLogCapture log_capture;
+        log_capture.captured_line = &kleidiai_log_line;
+        llama_log_get(&log_capture.previous_callback, &log_capture.previous_user_data);
+        llama_log_set(hybrid_capture_backend_log, &log_capture);
         session->model = llama_model_load_from_file(path.c_str(), model_params);
+        llama_log_set(log_capture.previous_callback, log_capture.previous_user_data);
+        g_kleidiai_runtime_info = kleidiai_log_line.empty()
+            ? "sin confirmación CPU_KLEIDIAI en el registro de carga"
+            : kleidiai_log_line;
         if (!session->model) throw std::runtime_error("llama.cpp no pudo abrir el modelo GGUF.");
         auto context_params = llama_context_default_params();
         context_params.n_ctx = static_cast<uint32_t>(std::clamp(static_cast<int>(context_size), 512, 32768));
@@ -450,7 +489,8 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             std::to_string(decode_max_us) + " us" +
             " · rendimiento decode " + std::to_string(decode_tokens_per_second) + " tokens/s" +
             " · preparación fuera de decode " + std::to_string(prefill_overhead_us) + " us" +
-            " · diagnóstico KV: " + cache_diagnostic;
+            " · diagnóstico KV: " + cache_diagnostic +
+            " · backend ARM: " + g_kleidiai_runtime_info;
         s.cached_prompt_tokens = tokens;
         s.cache_valid = true;
         report("Prompt procesado en " + std::to_string(prefill_ms) + " ms (" +
