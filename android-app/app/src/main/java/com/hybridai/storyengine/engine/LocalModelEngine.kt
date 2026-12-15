@@ -123,6 +123,9 @@ class NativeLlamaEngine(
             }
             val handle = handles[role] ?: error("No hay un modelo cargado para el rol $role.")
             val thermalStatus = currentThermalStatus()
+            if (role == EngineRole.ORCHESTRATOR && shouldDeferBackgroundWork(thermalStatus)) {
+                throw BackgroundWorkDeferredException()
+            }
             if (isCriticalThermalStatus(thermalStatus)) {
                 throw ThermalProtectionException()
             }
