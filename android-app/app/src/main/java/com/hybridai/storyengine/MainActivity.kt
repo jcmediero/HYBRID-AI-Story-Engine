@@ -297,6 +297,8 @@ class MainActivity : FragmentActivity() {
                     includeFollowing -> "Mensaje y mensajes posteriores eliminados. La memoria narrativa se ha reconstruido."
                     else -> "Mensaje eliminado. La memoria narrativa se ha reconstruido."
                 }
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
                 notice = error.message ?: "No se pudo modificar el historial. No se han aplicado los cambios en pantalla."
             } finally {
@@ -343,6 +345,8 @@ class MainActivity : FragmentActivity() {
                 undoPersonalityMemory = null
                 notice = if (mutation.persisted) "Último borrado deshecho."
                     else "Historial restaurado. El guardado en disco no se confirmó; se ha programado un reintento."
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
                 notice = error.message ?: "No se pudo deshacer el borrado. El estado anterior se conserva."
             } finally {
