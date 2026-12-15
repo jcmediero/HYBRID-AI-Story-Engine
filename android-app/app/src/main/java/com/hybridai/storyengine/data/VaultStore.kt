@@ -171,7 +171,7 @@ class VaultStore(context: Context) {
         MemoryUpdateWriteResult.COMMITTED
     }
 
-    /** Persist valid character proposals without clearing an unfinished continuity update. */
+    /** Persist personality-only output and complete this ticket when no StoryMemory JSON was returned. */
     fun writePersonalityMemoryForUpdate(
         ticket: MemoryUpdateTicket,
         memory: CharacterPersonalityMemory,
@@ -182,6 +182,7 @@ class VaultStore(context: Context) {
         }
         val saved = preferences.edit()
             .putString("personality_memory_${ticket.storyId}", encrypt(memory.toJson()))
+            .putBoolean("memory_update_pending_${ticket.storyId}", false)
             .commit()
         if (saved) MemoryUpdateWriteResult.COMMITTED else MemoryUpdateWriteResult.PENDING_RETRY
     }
