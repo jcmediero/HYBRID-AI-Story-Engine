@@ -57,6 +57,7 @@ class NativeLlamaEngine(
     private val bridge: NativeBridge = NativeBridge()
 ) : LocalModelEngine, AutoCloseable {
     private val appContext = context.applicationContext
+    private val deviceCapabilities = DeviceCapabilitiesProvider.capture(appContext)
     private val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
     private val modelsDir = File(appContext.filesDir, "models").canonicalFile.apply { mkdirs() }
     @Volatile var lastMetrics: String = ""
@@ -128,7 +129,7 @@ class NativeLlamaEngine(
             } else {
                 ""
             }
-            val roleModelInfo = listOf(modelInfo, warmupInfo).filter { it.isNotBlank() }.joinToString(" · ")
+            val roleModelInfo = listOf(modelInfo, warmupInfo, deviceCapabilities.diagnosticSummary()).filter { it.isNotBlank() }.joinToString(" · ")
             modelInfos[role] = roleModelInfo
             lastModelInfo = roleModelInfo
             handles[role] = handle
