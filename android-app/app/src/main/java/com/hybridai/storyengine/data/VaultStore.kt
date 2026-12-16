@@ -316,6 +316,12 @@ class VaultStore(context: Context) {
             writeMessagesLocked(storyId, messages, invalidateMemoryUpdate = false)
         }
 
+    /** Synchronous disk confirmation for completed turns; call from Dispatchers.IO. */
+    fun writeMessagesDurably(storyId: String, messages: List<ChatMessage>): List<ChatMessage> =
+        synchronized(memoryUpdateLock) {
+            writeMessagesLocked(storyId, messages, invalidateMemoryUpdate = false, durable = true)
+        }
+
     /**
      * Canonicalize message identities and optionally invalidate recovery in the
      * very same SharedPreferences commit. History edits must never persist with an
@@ -324,7 +330,8 @@ class VaultStore(context: Context) {
     private fun writeMessagesLocked(
         storyId: String,
         messages: List<ChatMessage>,
-        invalidateMemoryUpdate: Boolean
+        invalidateMemoryUpdate: Boolean,
+        durable: Boolean = false
     ): List<ChatMessage> {
         val encoded = preferences.getString("messages_$storyId", null)
         val existing = encoded?.let {
@@ -392,6 +399,13 @@ class VaultStore(context: Context) {
                     .putBoolean("memory_update_pending_$storyId", true)
                     .putLong("orchestrator_recovery_cursor_$storyId", 0L)
                     .apply()
+            }
+        } else if (durable) {
+            if (!editor.commit()) {
+                // Best-effort fallback is retained, but callers are told the durable
+                // write did not complete and must not report it as confirmed.
+                editor.apply()
+                throw IllegalStateException("No se pudo confirmar en disco el historial de la historia.")
             }
         } else {
             editor.apply()
