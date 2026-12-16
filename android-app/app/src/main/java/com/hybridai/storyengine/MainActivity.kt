@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -48,6 +50,8 @@ import com.hybridai.storyengine.engine.ThermalProtectionException
 import com.hybridai.storyengine.engine.BackgroundWorkDeferredException
 import com.hybridai.storyengine.engine.GenerationCancelledException
 import com.hybridai.storyengine.engine.GenerationLimitException
+
+private val activityPersistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 private data class HistoryMemorySnapshot(
     val story: StoryMemory,
@@ -146,12 +150,12 @@ class MainActivity : FragmentActivity() {
     var activityLog by remember { mutableStateOf(emptyList<ActivityLogEntry>()) }
 
     fun recordActivity(storyId: String, event: String, details: String = "") {
-        val entry = ActivityLogEntry(event = event, details = details.take(1200))
-        scope.launch {
-            val updated = withContext(Dispatchers.IO) {
-                vault.appendActivityEvent(storyId, entry)
+        val entry = ActivityLogEntry(event = event, details = details.take(2500))
+        activityPersistenceScope.launch {
+            val updated = vault.appendActivityEvent(storyId, entry)
+            withContext(Dispatchers.Main.immediate) {
+                if (activeStory?.id == storyId) activityLog = updated
             }
-            if (activeStory?.id == storyId) activityLog = updated
         }
     }
 
