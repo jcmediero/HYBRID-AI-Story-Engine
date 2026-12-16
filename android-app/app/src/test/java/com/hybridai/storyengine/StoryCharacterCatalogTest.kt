@@ -114,4 +114,19 @@ class StoryCharacterCatalogTest {
         assertEquals(1, decoded.size)
         assertEquals("valid-id", decoded.single().id)
     }
+    @Test
+    fun renamedCharacterAliasKeepsSpeakerIdOnNewAndHistoricalDialogue() {
+        val story = Story(title = "Test", premise = "")
+        val original = StoryCharacterCatalog.create(story.id, "Aria")!!
+        val registered = StoryCharacterCatalog.upsert(story, original).story!!
+        val renamed = StoryCharacterCatalog.upsert(
+            registered,
+            original.copy(name = "Ariadna")
+        ).story!!
+        val oldLine = splitNarrativeSegments("[[D:Aria]]Estoy aquí.[[/D]]", renamed).single()
+        val newLine = splitNarrativeSegments("[[D:Ariadna]]He vuelto.[[/D]]", renamed).single()
+        assertEquals(original.id, oldLine.speakerId)
+        assertEquals(original.id, newLine.speakerId)
+    }
+
 }
