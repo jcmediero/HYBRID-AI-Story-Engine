@@ -124,6 +124,8 @@ class MainActivity : FragmentActivity() {
     var title by remember { mutableStateOf("") }
     var premise by remember { mutableStateOf("") }
     var storyline by remember { mutableStateOf("") }
+    var narratorStyleProfile by remember { mutableStateOf(NarratorStyleProfile.BALANCED.key) }
+    var narratorStyleMenuExpanded by remember { mutableStateOf(false) }
     var protagonistName by remember { mutableStateOf("") }
     var protagonistDescription by remember { mutableStateOf("") }
     var protagonistBackground by remember { mutableStateOf("") }
@@ -828,6 +830,9 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = "Iniciando generación del Narrador…"
                 val narratorSystemPrompt = buildString {
                     append(NarratorCoreRules.toPromptText()).append("\n\n")
+                    NarratorStyleProfile.promptFor(story.narratorStyleProfile).takeIf { it.isNotBlank() }?.let {
+                        append(it).append("\n\n")
+                    }
                     append(
                         "Escribe la escena actual en español natural. Longitud habitual: 30-100 palabras, sin mínimo obligatorio; amplía solo si la escena lo necesita. " +
                         "El historial es memoria, no texto para repetir. Desarrolla gradualmente el trasfondo mediante pistas coherentes y conserva la incertidumbre cuando falten pruebas. " +
@@ -1470,6 +1475,33 @@ class MainActivity : FragmentActivity() {
             placeholder = { Text("Pega aquí el argumento, los hitos o los giros que ya tengas preparados. El Narrador lo usará como guía flexible.") }
         )
         Spacer(Modifier.height(8.dp))
+        Text("Estilo del Narrador", style = MaterialTheme.typography.titleMedium)
+        Text("Elige la voz creativa de esta historia. Puedes cambiarla al crear otra sin alterar las anteriores.", style = MaterialTheme.typography.bodySmall)
+        Box {
+            OutlinedButton(onClick = { narratorStyleMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(NarratorStyleProfile.fromKey(narratorStyleProfile).label)
+            }
+            DropdownMenu(
+                expanded = narratorStyleMenuExpanded,
+                onDismissRequest = { narratorStyleMenuExpanded = false }
+            ) {
+                NarratorStyleProfile.entries.forEach { profile ->
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(profile.label)
+                                Text(profile.description, style = MaterialTheme.typography.bodySmall)
+                            }
+                        },
+                        onClick = {
+                            narratorStyleProfile = profile.key
+                            narratorStyleMenuExpanded = false
+                        }
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
         Text("Tu personaje", style = MaterialTheme.typography.titleMedium)
         Text("Define solo lo que ya tengas claro. Nombre, aspecto y pasado pueden descubrirse durante los primeros intercambios.", style = MaterialTheme.typography.bodySmall)
         OutlinedTextField(
@@ -1498,10 +1530,11 @@ class MainActivity : FragmentActivity() {
                     characterName = protagonistName.trim(),
                     characterDescription = protagonistDescription.trim(),
                     characterBackground = protagonistBackground.trim(),
-                    storyline = storyline.trim()
+                    storyline = storyline.trim(),
+                    narratorStyleProfile = narratorStyleProfile
                 )
                 vault.writeStories(stories)
-                title = ""; premise = ""; storyline = ""; protagonistName = ""; protagonistDescription = ""; protagonistBackground = ""
+                title = ""; premise = ""; storyline = ""; protagonistName = ""; protagonistDescription = ""; protagonistBackground = ""; narratorStyleProfile = NarratorStyleProfile.BALANCED.key
                 notice = "Historia guardada. Ábrela para comenzar a conversar."
             }
         }, modifier = Modifier.fillMaxWidth()) { Text("Crear historia") }
