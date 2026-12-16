@@ -10,8 +10,7 @@ internal enum class NarratorPresenceMode(
     INVISIBLE("invisible", "Invisible", "Narración tradicional, sin comentarios del Narrador.", ""),
     OCCASIONAL("occasional", "Ocasional", "Interviene puntualmente cuando aporte algo.", "PRESENCIA: intervén ocasionalmente, solo cuando un comentario aporte perspectiva, complicidad o intención dramática; no interrumpas escenas ni diálogos."),
     FREQUENT("frequent", "Frecuente", "Una voz presente que acompaña la experiencia.", "PRESENCIA: puedes comentar con frecuencia moderada y natural, sin desplazar la escena, repetir información ni competir con los personajes."),
-    CHARACTER("character", "Como personaje", "El Narrador puede tener voz y presencia dentro del mundo.", "PRESENCIA: interpreta al Narrador como una entidad del mundo solo con la identidad y los rasgos expresamente definidos para esta historia; no inventes nombre, aspecto, poderes, ubicación ni acciones. Si no hay identidad definida, conserva una voz reconocible sin materializarla.")
-    ;
+    CHARACTER("character", "Como personaje", "El Narrador puede tener voz y presencia dentro del mundo.", "PRESENCIA: interpreta al Narrador como una entidad del mundo solo con la identidad y los rasgos expresamente definidos para esta historia; no inventes nombre, aspecto, poderes, ubicación ni acciones. Si no hay identidad definida, conserva una voz reconocible sin materializarla.");
 
     companion object {
         fun fromKey(key: String?): NarratorPresenceMode =
