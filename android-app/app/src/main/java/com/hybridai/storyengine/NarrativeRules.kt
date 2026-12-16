@@ -128,6 +128,7 @@ internal fun splitNarrativeSegments(
     }
 
     var activeKind: String? = null
+    var activeCode = ""
     var activeSpeaker = ""
     var bodyStart = 0
     var cursor = 0
@@ -149,6 +150,7 @@ internal fun splitNarrativeSegments(
                 "N" -> if (allowNarratorCharacter) ChatSegmentKind.NARRATOR_CHARACTER.key else ChatSegmentKind.NARRATION.key
                 else -> ChatSegmentKind.NARRATION.key
             }
+            activeCode = opening
             activeSpeaker = when (opening) {
                 "D" -> value.ifBlank { "Personaje" }.take(60)
                 "A" -> when (value.uppercase()) {
@@ -161,14 +163,10 @@ internal fun splitNarrativeSegments(
             }
             bodyStart = match.range.last + 1
             cursor = bodyStart
-        } else if (activeKind != null && closing == when (activeKind) {
-                ChatSegmentKind.CHARACTER_DIALOGUE.key -> "D"
-                ChatSegmentKind.NARRATOR_ASIDE.key -> "A"
-                ChatSegmentKind.NARRATOR_CHARACTER.key -> "N"
-                else -> opening
-            }) {
+        } else if (activeKind != null && closing == activeCode) {
             appendContent(text.substring(bodyStart, match.range.first), activeKind!!, activeSpeaker)
             activeKind = null
+            activeCode = ""
             activeSpeaker = ""
             cursor = match.range.last + 1
         }
