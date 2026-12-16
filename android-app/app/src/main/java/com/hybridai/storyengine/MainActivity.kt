@@ -42,6 +42,7 @@ import com.hybridai.storyengine.data.CharacterPersonalityMemory
 import com.hybridai.storyengine.data.SegmentedStoryMemory
 import com.hybridai.storyengine.data.OrchestratorRecoveryPlanner
 import com.hybridai.storyengine.data.OrchestratorPromptBudgeter
+import com.hybridai.storyengine.data.OrchestratorMemoryMerger
 import com.hybridai.storyengine.data.RecoveryMessage
 import com.hybridai.storyengine.data.SceneMemoryContextBuilder
 import com.hybridai.storyengine.data.NarrativeDiscoveryPhase
@@ -848,32 +849,7 @@ class MainActivity : FragmentActivity() {
                             }
                         }
                         if (updatedMemory != null) {
-                            val savedMemory = updatedMemory.copy(
-                                summary = updatedMemory.summary.ifBlank { memoryBeforeTurn.summary },
-                                // Incremental Orchestrator output must merge with canon, never replace it.
-                                characters = (memoryBeforeTurn.characters + updatedMemory.characters)
-                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
-                                relationships = (memoryBeforeTurn.relationships + updatedMemory.relationships)
-                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
-                                facts = (memoryBeforeTurn.facts + updatedMemory.facts)
-                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
-                                locations = (memoryBeforeTurn.locations + updatedMemory.locations)
-                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
-                                openThreads = (memoryBeforeTurn.openThreads + updatedMemory.openThreads)
-                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
-                                protagonistBackground = when {
-                                    updatedMemory.protagonistBackground.isBlank() -> memoryBeforeTurn.protagonistBackground.ifBlank { story.characterBackground }
-                                    memoryBeforeTurn.protagonistBackground.isBlank() -> updatedMemory.protagonistBackground
-                                    updatedMemory.protagonistBackground.contains(memoryBeforeTurn.protagonistBackground, ignoreCase = true) -> updatedMemory.protagonistBackground
-                                    memoryBeforeTurn.protagonistBackground.contains(updatedMemory.protagonistBackground, ignoreCase = true) -> memoryBeforeTurn.protagonistBackground
-                                    else -> (memoryBeforeTurn.protagonistBackground + "\n" + updatedMemory.protagonistBackground).take(1200)
-                                },
-                                protagonistBackgroundUnknowns = (memoryBeforeTurn.protagonistBackgroundUnknowns + updatedMemory.protagonistBackgroundUnknowns)
-                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
-                                protagonistBackgroundHypotheses = (memoryBeforeTurn.protagonistBackgroundHypotheses + updatedMemory.protagonistBackgroundHypotheses)
-                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
-                                updatedAt = System.currentTimeMillis()
-                            )
+                            val savedMemory = OrchestratorMemoryMerger.merge(memoryBeforeTurn, updatedMemory)
                             val updatedSegmentedMemory = SegmentedStoryMemory.mergeOrchestratorJson(rawMemory, memoryArchiveForTurn)
                                 .mergeLegacy(savedMemory, story)
                             val committed = withContext(Dispatchers.IO) {
