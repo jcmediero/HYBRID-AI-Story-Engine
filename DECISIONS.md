@@ -245,7 +245,7 @@ Add a new ADR for decisions that materially affect architecture, data integrity,
 - **Revisit when:** Portraits, reference images, character knowledge scopes and explicit identity merge tools are designed.
 
 
-## ADR-020 · Rotation-safe chat composition
+## ADR-021 · Rotation-safe chat composition
 
 **Status:** Accepted for Alpha81.
 
