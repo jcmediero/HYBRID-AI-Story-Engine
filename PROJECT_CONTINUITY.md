@@ -475,3 +475,12 @@ The user wants the Orchestrator to keep story memories current in the background
 - Character descriptions/backgrounds are not added to Narrator or Orchestrator prompts. No inference, memory maintenance, timers, background jobs, native inference, KV, sampling, CPU dispatch, thread-count or thermal-policy changes.
 - Added CharacterStudio.kt as a separate Compose UI component. Alpha80 GitHub Actions run 49925769121 completed successfully: JVM regression-test step, Android debug APK build and artifact upload all passed. APK inspected: 30,985,435 bytes; ZIP integrity valid; manifest present; six DEX; seven ARM64 libraries; APK v2 signing block and certificate identity match established update-signing identity. SHA-256: 5e522901275e5158cd0a6f5fe573934842ed53476775c32974936aad227fbb8d. Full external apksigner verification unavailable. No device validation yet.
 - Draft PR #98 only; main untouched. ADR-020 added.
+
+
+## Alpha81 · Chat UI and rotation stability
+
+- Branch: `experiment/alpha94-chat-ui-rotation`; PR draft will track the implementation.
+- Version `1.5.0-alpha.81` / code 97. The Narrator configuration controls are now grouped in a compact panel, collapsed by default. Only controls collapse; story messages and narrator interventions remain visible.
+- `MainActivity` declares orientation/screen-size configuration changes so Compose state and Activity-scoped generation are not destroyed by a normal portrait/landscape rotation. This is a targeted lifecycle fix, not a forced portrait lock.
+- Pagination remains a dedicated storage migration, not a cosmetic `LazyColumn` slice. Current `VaultStore` keeps one encrypted JSON history value and read/write operations materialize or rewrite the full list. A proper solution needs page/chunk storage, backward-compatible migration, sequence/recovery integration, and bounded UI state. Do not claim pagination or memory reduction until those layers are implemented and tested.
+- NarratorCoreRules v5 already contains anti-repetition and scene-progression rules. Further work should improve compact dynamic scene-state continuity and tests, not simply add more permanent prompt text.
