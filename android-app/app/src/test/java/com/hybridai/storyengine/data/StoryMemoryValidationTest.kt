@@ -57,8 +57,8 @@ class StoryMemoryValidationTest {
     @Test
     fun acceptsBracesInsideJsonStringValues() {
         val withBraces = completeEmptyResponse.replace(
-            "\\"summary\\": \\"\\"",
-            "\\"summary\\": \\"La puerta tiene {dos} símbolos\\""
+            "\"summary\": \"\"",
+            "\"summary\": \"La puerta tiene {dos} símbolos\""
         )
         assertNotNull(StoryMemory.fromOrchestratorJson(withBraces))
     }
