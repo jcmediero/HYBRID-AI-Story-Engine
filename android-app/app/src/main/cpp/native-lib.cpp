@@ -298,7 +298,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
                 throw std::runtime_error("No se pudo obtener la carpeta de bibliotecas nativas para cargar el backend CPU.");
             }
             // Load the best CPU backend from the app sandbox before llama_backend_init.
-            // The generic libggml-cpu.so remains the fallback when the device lacks I8MM.
+            // The baseline ARMv8 CPU variant remains the fallback when the device lacks I8MM.
             ggml_backend_load_all_from_path(backend_dir.c_str());
             llama_backend_init();
             if (ggml_backend_reg_by_name("CPU") == nullptr) {
