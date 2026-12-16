@@ -121,22 +121,32 @@ internal object StoryCharacterJson {
 
     fun decode(array: JSONArray?): List<StoryCharacter> {
         if (array == null) return emptyList()
-        return (0 until array.length()).mapNotNull { index ->
-            val item = array.optJSONObject(index) ?: return@mapNotNull null
+        val decoded = mutableListOf<StoryCharacter>()
+        val seenIds = mutableSetOf<String>()
+        val claimedNames = mutableSetOf<String>()
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
             val id = item.optString("id", "").trim()
             val name = item.optString("name", "").trim()
-            if (id.isBlank() || name.isBlank()) return@mapNotNull null
-            StoryCharacter(
+            if (id.isBlank() || name.isBlank() || id in seenIds) continue
+            val aliases = item.optJSONArray("aliases")?.let { aliasArray ->
+                (0 until aliasArray.length()).map { aliasArray.optString(it).trim() }
+                    .filter { it.isNotBlank() }
+                    .distinctBy(::normalizeName)
+            } ?: emptyList()
+            val keys = (listOf(name) + aliases).map(::normalizeName).distinct()
+            if (keys.any { it.isBlank() || it in claimedNames }) continue
+            seenIds += id
+            claimedNames += keys
+            decoded += StoryCharacter(
                 id = id,
                 name = name,
-                aliases = item.optJSONArray("aliases")?.let { aliases ->
-                    (0 until aliases.length()).map { aliases.optString(it).trim() }
-                        .filter { it.isNotBlank() }
-                } ?: emptyList(),
+                aliases = aliases.filter { normalizeName(it) != normalizeName(name) },
                 description = item.optString("description", ""),
                 background = item.optString("background", ""),
                 portraitRef = item.optString("portraitRef", "")
             )
         }
+        return decoded
     }
 }
