@@ -44,3 +44,12 @@ enum class MemoryUpdateWriteResult {
     PENDING_RETRY,
     STALE
 }
+
+/**
+ * A follow-up inference batch is safe only after its preceding memory transaction
+ * was confirmed durable. PENDING_RETRY and STALE must leave the backlog untouched.
+ */
+internal fun shouldContinueAfterMemoryCommit(
+    result: MemoryUpdateWriteResult,
+    hasMorePending: Boolean
+): Boolean = result == MemoryUpdateWriteResult.COMMITTED && hasMorePending
