@@ -30,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import com.hybridai.storyengine.data.ModelRepository
 import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.Story
@@ -104,7 +105,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.74", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.75", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -126,6 +127,9 @@ class MainActivity : FragmentActivity() {
     var storyline by remember { mutableStateOf("") }
     var narratorStyleProfile by remember { mutableStateOf(NarratorStyleProfile.BALANCED.key) }
     var narratorStyleMenuExpanded by remember { mutableStateOf(false) }
+    var narratorTone by remember { mutableStateOf(NarratorTone.NEUTRAL.key) }
+    var narratorToneMenuExpanded by remember { mutableStateOf(false) }
+    var narratorIntensityLevel by remember { mutableIntStateOf(NarratorIntensity.BALANCED.level) }
     var protagonistName by remember { mutableStateOf("") }
     var protagonistDescription by remember { mutableStateOf("") }
     var protagonistBackground by remember { mutableStateOf("") }
@@ -833,6 +837,9 @@ class MainActivity : FragmentActivity() {
                     NarratorStyleProfile.promptFor(story.narratorStyleProfile).takeIf { it.isNotBlank() }?.let {
                         append(it).append("\n\n")
                     }
+                    NarratorDeliveryProfile.promptFor(story.narratorTone, story.narratorIntensity).takeIf { it.isNotBlank() }?.let {
+                        append(it).append("\n\n")
+                    }
                     append(
                         "Escribe la escena actual en español natural. Longitud habitual: 30-100 palabras, sin mínimo obligatorio; amplía solo si la escena lo necesita. " +
                         "El historial es memoria, no texto para repetir. Desarrolla gradualmente el trasfondo mediante pistas coherentes y conserva la incertidumbre cuando falten pruebas. " +
@@ -1338,6 +1345,28 @@ class MainActivity : FragmentActivity() {
                 }
             },
             storyMemory = storyMemory,
+            onChangeNarratorTone = { selectedKey ->
+                if (!busy && activeStory?.id == currentStory.id) {
+                    val normalizedKey = NarratorTone.fromKey(selectedKey).key
+                    val updatedStory = currentStory.copy(narratorTone = normalizedKey)
+                    val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
+                    vault.writeStories(updatedStories)
+                    stories = updatedStories
+                    activeStory = updatedStory
+                    notice = "Tono cambiado a ${NarratorTone.fromKey(normalizedKey).label}. Se aplicará en la próxima respuesta."
+                }
+            },
+            onChangeNarratorIntensity = { selectedKey ->
+                if (!busy && activeStory?.id == currentStory.id) {
+                    val normalizedKey = NarratorIntensity.fromKey(selectedKey).key
+                    val updatedStory = currentStory.copy(narratorIntensity = normalizedKey)
+                    val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
+                    vault.writeStories(updatedStories)
+                    stories = updatedStories
+                    activeStory = updatedStory
+                    notice = "Intensidad cambiada a ${NarratorIntensity.fromKey(normalizedKey).label}. Se aplicará en la próxima respuesta."
+                }
+            },
             personalityMemory = personalityMemory,
             onApproveEvolution = { id ->
                 if (!historyMutationInProgress) {
@@ -1405,7 +1434,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.74")
+        Text("Story Engine · Alpha 1.5.0-alpha.75")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
@@ -1513,6 +1542,29 @@ class MainActivity : FragmentActivity() {
             }
         }
         Spacer(Modifier.height(8.dp))
+        Text("Tono emocional", style = MaterialTheme.typography.titleSmall)
+        Text("Define la actitud emocional de la voz, independiente del género.", style = MaterialTheme.typography.bodySmall)
+        Box {
+            OutlinedButton(onClick = { narratorToneMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(NarratorTone.fromKey(narratorTone).label)
+            }
+            DropdownMenu(expanded = narratorToneMenuExpanded, onDismissRequest = { narratorToneMenuExpanded = false }) {
+                NarratorTone.values().forEach { tone ->
+                    DropdownMenuItem(
+                        text = { Column { Text(tone.label); Text(tone.description, style = MaterialTheme.typography.bodySmall) } },
+                        onClick = { narratorTone = tone.key; narratorToneMenuExpanded = false }
+                    )
+                }
+            }
+        }
+        Text("Intensidad narrativa: ${NarratorIntensity.fromLevel(narratorIntensityLevel).label}", style = MaterialTheme.typography.titleSmall)
+        Slider(
+            value = narratorIntensityLevel.toFloat(),
+            onValueChange = { narratorIntensityLevel = it.roundToInt() },
+            valueRange = 0f..4f,
+            steps = 3
+        )
+        Text(NarratorIntensity.fromLevel(narratorIntensityLevel).description, style = MaterialTheme.typography.bodySmall)
         Text("Tu personaje", style = MaterialTheme.typography.titleMedium)
         Text("Define solo lo que ya tengas claro. Nombre, aspecto y pasado pueden descubrirse durante los primeros intercambios.", style = MaterialTheme.typography.bodySmall)
         OutlinedTextField(
@@ -1542,10 +1594,12 @@ class MainActivity : FragmentActivity() {
                     characterDescription = protagonistDescription.trim(),
                     characterBackground = protagonistBackground.trim(),
                     storyline = storyline.trim(),
-                    narratorStyleProfile = narratorStyleProfile
+                    narratorStyleProfile = narratorStyleProfile,
+                    narratorTone = narratorTone,
+                    narratorIntensity = NarratorIntensity.fromLevel(narratorIntensityLevel).key
                 )
                 vault.writeStories(stories)
-                title = ""; premise = ""; storyline = ""; protagonistName = ""; protagonistDescription = ""; protagonistBackground = ""; narratorStyleProfile = NarratorStyleProfile.BALANCED.key
+                title = ""; premise = ""; storyline = ""; protagonistName = ""; protagonistDescription = ""; protagonistBackground = ""; narratorStyleProfile = NarratorStyleProfile.BALANCED.key; narratorTone = NarratorTone.NEUTRAL.key; narratorIntensityLevel = NarratorIntensity.BALANCED.level
                 notice = "Historia guardada. Ábrela para comenzar a conversar."
             }
         }, modifier = Modifier.fillMaxWidth()) { Text("Crear historia") }
@@ -1641,6 +1695,8 @@ private fun StoryChatScreen(
     streamingText: String,
     streamingStatus: String,
     onChangeNarratorStyle: (String) -> Unit,
+    onChangeNarratorTone: (String) -> Unit,
+    onChangeNarratorIntensity: (String) -> Unit,
     storyMemory: StoryMemory,
     personalityMemory: CharacterPersonalityMemory,
     onApproveEvolution: (String) -> Unit,
@@ -1660,6 +1716,8 @@ private fun StoryChatScreen(
     var diagnosticsDialogOpen by remember(story.id) { mutableStateOf(false) }
     var backgroundDialogOpen by remember(story.id) { mutableStateOf(false) }
     var styleMenuExpanded by remember(story.id) { mutableStateOf(false) }
+    var toneMenuExpanded by remember(story.id) { mutableStateOf(false) }
+    var intensitySliderValue by remember(story.id, story.narratorIntensity) { mutableFloatStateOf(NarratorIntensity.fromKey(story.narratorIntensity).level.toFloat()) }
     val context = LocalContext.current
     fun copyToClipboard(label: String, content: String) {
         if (content.isBlank()) {
@@ -1723,6 +1781,35 @@ private fun StoryChatScreen(
                     }
                 }
             }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Tono: ${NarratorTone.fromKey(story.narratorTone).label}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+            Box {
+                TextButton(onClick = { toneMenuExpanded = true }, enabled = !busy) { Text("Cambiar tono") }
+                DropdownMenu(expanded = toneMenuExpanded, onDismissRequest = { toneMenuExpanded = false }) {
+                    NarratorTone.values().forEach { tone ->
+                        DropdownMenuItem(
+                            text = { Column { Text(tone.label); Text(tone.description, style = MaterialTheme.typography.bodySmall) } },
+                            onClick = { onChangeNarratorTone(tone.key); toneMenuExpanded = false }
+                        )
+                    }
+                }
+            }
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
+            Text("Intensidad: ${NarratorIntensity.fromKey(story.narratorIntensity).label}", style = MaterialTheme.typography.labelMedium)
+            Slider(
+                value = intensitySliderValue,
+                onValueChange = { intensitySliderValue = it },
+                onValueChangeFinished = { onChangeNarratorIntensity(NarratorIntensity.fromLevel(intensitySliderValue.roundToInt()).key) },
+                valueRange = 0f..4f,
+                steps = 3,
+                enabled = !busy
+            )
+            Text(NarratorIntensity.fromKey(story.narratorIntensity).description, style = MaterialTheme.typography.bodySmall)
         }
         HorizontalDivider()
         Row(

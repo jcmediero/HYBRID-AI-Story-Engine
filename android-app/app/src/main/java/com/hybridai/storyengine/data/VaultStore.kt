@@ -24,7 +24,11 @@ data class Story(
     /** Optional player-authored plot outline; interpreted as flexible guidance. */
     val storyline: String = "",
     /** Compact per-story Narrator voice preset; unknown values fall back to balanced. */
-    val narratorStyleProfile: String = "balanced"
+    val narratorStyleProfile: String = "balanced",
+    /** Independent emotional tone; unknown values fall back to neutral. */
+    val narratorTone: String = "neutral",
+    /** Narrative intensity level; unknown values fall back to balanced. */
+    val narratorIntensity: String = "balanced"
 )
 
 data class ChatMessage(
@@ -81,7 +85,9 @@ class VaultStore(context: Context) {
                     characterDescription = item.optString("characterDescription", ""),
                     characterBackground = item.optString("characterBackground", ""),
                     storyline = item.optString("storyline", ""),
-                    narratorStyleProfile = item.optString("narratorStyleProfile", "balanced")
+                    narratorStyleProfile = item.optString("narratorStyleProfile", "balanced"),
+                    narratorTone = item.optString("narratorTone", "neutral"),
+                    narratorIntensity = item.optString("narratorIntensity", "balanced")
                 )
             }
             if ((0 until array.length()).any { array.getJSONObject(it).optString("id").isBlank() }) {
@@ -102,7 +108,9 @@ class VaultStore(context: Context) {
                 .put("characterDescription", story.characterDescription)
                 .put("characterBackground", story.characterBackground)
                 .put("storyline", story.storyline)
-                .put("narratorStyleProfile", story.narratorStyleProfile))
+                .put("narratorStyleProfile", story.narratorStyleProfile)
+                .put("narratorTone", story.narratorTone)
+                .put("narratorIntensity", story.narratorIntensity))
         }
         preferences.edit().putString("stories", encrypt(array.toString())).apply()
     }
