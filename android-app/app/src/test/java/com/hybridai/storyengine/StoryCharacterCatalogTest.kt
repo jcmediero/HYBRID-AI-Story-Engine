@@ -43,13 +43,24 @@ class StoryCharacterCatalogTest {
         val story = Story(title = "Test", premise = "")
         val aria = StoryCharacterCatalog.create(story.id, "Aria")!!
         val withAria = StoryCharacterCatalog.upsert(story, aria).story!!
-        val duplicate = StoryCharacterCatalog.create(story.id, "  ARIA  ")!!
+        val duplicate = StoryCharacterCatalog.create(story.id, "  ARIA  ")!!.copy(id = "different-character-id")
         val result = StoryCharacterCatalog.upsert(withAria, duplicate)
         assertFalse(result.accepted)
         assertEquals(
             StoryCharacterCatalog.Rejection.NAME_OR_ALIAS_ALREADY_CLAIMED,
             result.rejection
         )
+    }
+
+    @Test
+    fun updatingTheSameCharacterIdDoesNotCreateDuplicateRecords() {
+        val story = Story(title = "Test", premise = "")
+        val aria = StoryCharacterCatalog.create(story.id, "Aria")!!
+        val first = StoryCharacterCatalog.upsert(story, aria).story!!
+        val updated = StoryCharacterCatalog.upsert(first, aria.copy(description = "Updated")).story!!
+        assertEquals(1, updated.characters.size)
+        assertEquals("Updated", updated.characters.single().description)
+        assertEquals(aria.id, updated.characters.single().id)
     }
 
     @Test
