@@ -31,7 +31,7 @@ replacement = """        elseif (CMAKE_SYSTEM_NAME MATCHES "Android")
 if source.count(replacement) == 1:
     print("Android I8MM backend patch already applied.")
 elif source.count(original) == 1:
-    cmake_file.write_text(source.replace(original, replacement, 1), encoding="utf-8", newline="\n")
+    cmake_file.write_bytes(source.replace(original, replacement, 1).encode("utf-8"))
     print("Applied minimal Android I8MM backend variant patch.")
 else:
     raise SystemExit(
