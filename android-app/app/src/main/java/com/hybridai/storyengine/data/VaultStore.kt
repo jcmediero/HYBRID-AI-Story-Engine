@@ -129,24 +129,7 @@ class VaultStore(context: Context) {
                     narratorFourthWall = item.optString("narratorFourthWall", "never"),
                     narratorCharacterName = item.optString("narratorCharacterName", ""),
                     narratorCharacterDescription = item.optString("narratorCharacterDescription", ""),
-                    characters = item.optJSONArray("characters")?.let { characterArray ->
-                        (0 until characterArray.length()).mapNotNull { characterIndex ->
-                            characterArray.optJSONObject(characterIndex)?.let { character ->
-                                val characterId = character.optString("id", "").trim()
-                                val characterName = character.optString("name", "").trim()
-                                if (characterId.isBlank() || characterName.isBlank()) null else StoryCharacter(
-                                    id = characterId,
-                                    name = characterName,
-                                    aliases = character.optJSONArray("aliases")?.let { aliases ->
-                                        (0 until aliases.length()).map { aliases.optString(it) }.filter { it.isNotBlank() }
-                                    } ?: emptyList(),
-                                    description = character.optString("description", ""),
-                                    background = character.optString("background", ""),
-                                    portraitRef = character.optString("portraitRef", "")
-                                )
-                            }
-                        }
-                    } ?: emptyList()
+                    characters = StoryCharacterJson.decode(item.optJSONArray("characters"))
                 )
             }
             if ((0 until array.length()).any { array.getJSONObject(it).optString("id").isBlank() }) {
@@ -175,17 +158,7 @@ class VaultStore(context: Context) {
                 .put("narratorFourthWall", story.narratorFourthWall)
                 .put("narratorCharacterName", story.narratorCharacterName)
                 .put("narratorCharacterDescription", story.narratorCharacterDescription)
-                .put("characters", JSONArray().apply {
-                    story.characters.forEach { character ->
-                        put(JSONObject()
-                            .put("id", character.id)
-                            .put("name", character.name)
-                            .put("aliases", JSONArray(character.aliases))
-                            .put("description", character.description)
-                            .put("background", character.background)
-                            .put("portraitRef", character.portraitRef))
-                    }
-                }))
+                .put("characters", StoryCharacterJson.encode(story.characters)))
         }
         preferences.edit().putString("stories", encrypt(array.toString())).apply()
     }
