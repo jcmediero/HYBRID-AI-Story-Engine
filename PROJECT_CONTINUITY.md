@@ -288,3 +288,41 @@ At the start of a new development session:
 - Continue from the latest experimental branch; do not guess the latest commit.
 - Update this file when a meaningful state changes, including CI result, APK verification, user device feedback, new decision or blocker.
 - Clearly label facts as VERIFIED, USER-REPORTED, HYPOTHESIS or PENDING.
+
+
+### Newly accepted long-term direction: HYBRID AI-owned intelligence and specialized models
+
+The user accepted the recommendation to make HYBRID AI's intelligence architecture and, eventually, its specialized models a long-term product goal. This does not mean training a foundation model from scratch now.
+
+**A. Own the intelligence architecture first**
+- HYBRID AI owns orchestration, role contracts, prompt/context assembly, memory, validation, evaluation, narrative policies and provider abstraction.
+- Keep model providers replaceable. Open models and external inference engines can power the system without defining its product identity.
+- Define specialized roles: Narrator for interactive writing and dialogue; Orchestrator for durable memory and character/world state; a future Narrative Director for pacing, tension and story-level planning only if evaluation shows a real need.
+
+**B. Specialize models gradually**
+- Establish curated, consented and privacy-controlled training/evaluation datasets from authored and explicitly approved examples.
+- Build repeatable evaluation suites for player agency, continuity, character voice, knowledge boundaries, memory correctness, style control, latency and resource use.
+- Start with prompting, structured outputs, retrieval and small adapters/LoRA on suitable open models; compare against unchanged baselines.
+- Train separate Narrator/Orchestrator adapters or models only when role-specific gains justify their maintenance and device cost.
+- Consider a custom foundation model only if future scale, data, expertise, compute budget and measured product needs justify it. Training from scratch is explicitly not a near-term target.
+
+**C. Android and provider strategy**
+- Maintain a compact local model path for supported devices and remote larger-model options through the provider system.
+- Model identity/version, adapter compatibility, quantization and device capability must be explicit and diagnosable.
+- No model update may silently replace a validated baseline; use offline evaluations, regression tests and staged opt-in experiments.
+- Preserve Narrator-first streaming, Orchestrator isolation, memory transaction guarantees, privacy and thermal constraints.
+
+**Suggested sequence**
+1. Stabilize memory/Orchestrator and provider architecture.
+2. Create narrative quality and memory correctness benchmark datasets/evaluators.
+3. Establish a reproducible baseline across local and remote models.
+4. Experiment with small LoRA/adapters for Narrator and Orchestrator separately.
+5. Deploy only validated specialized models as optional selectable profiles.
+6. Reassess custom pretraining only with evidence, funding and sufficient data.
+
+**Acceptance criteria**
+- Specialized models measurably outperform the baseline on their intended role without degrading core regressions.
+- No private story/user data enters training without explicit opt-in and appropriate controls.
+- Model/adapters remain replaceable and versioned; rollback is straightforward.
+- Device performance, memory, battery and thermal impact are measured on representative Android tiers.
+- HYBRID AI remains usable with existing compatible external providers if a custom model is unavailable.
