@@ -887,26 +887,32 @@ class MainActivity : FragmentActivity() {
                         throw error
                     } catch (error: GenerationCancelledException) {
                         orchestratorActive = false
+                        recordActivity(story.id, "Orquestador detenido", error.diagnostics)
                         orchestratorDiagnostics = " · Orquestador DETENIDO [$orchestratorModelBeforeRun] · ${error.diagnostics.ifBlank { "métricas no disponibles" }}"
                         memoryUpdateNotice = " · actualización de continuidad pendiente; se priorizó la conversación"
                     } catch (error: BackgroundWorkDeferredException) {
                         orchestratorActive = false
+                        recordActivity(story.id, "Orquestador aplazado por política térmica", error.diagnostics)
                         orchestratorDiagnostics = " · Orquestador APLAZADO POR POLÍTICA TÉRMICA [$orchestratorModelBeforeRun] · ${error.diagnostics.ifBlank { "métricas no disponibles" }}"
                         memoryUpdateNotice = " · actualización de memoria aplazada por la política preventiva de carga térmica"
                     } catch (error: ThermalProtectionException) {
                         orchestratorActive = false
+                        recordActivity(story.id, "Orquestador interrumpido por temperatura", error.diagnostics)
                         orchestratorDiagnostics = " · Orquestador INTERRUMPIDO POR TEMPERATURA [$orchestratorModelBeforeRun] · ${error.diagnostics.ifBlank { "métricas no disponibles" }}"
                         memoryUpdateNotice = " · memoria pendiente por protección térmica"
                     } catch (error: GenerationLimitException) {
                         orchestratorActive = false
+                        recordActivity(story.id, "Orquestador alcanzó el límite", error.diagnostics)
                         orchestratorDiagnostics = " · Orquestador LIMITADO [$orchestratorModelBeforeRun] · ${error.diagnostics.ifBlank { "métricas no disponibles" }}"
                         memoryUpdateNotice = " · memoria pendiente: el Orquestador alcanzó su límite de generación"
                     } catch (error: EngineGenerationException) {
                         orchestratorActive = false
+                        recordActivity(story.id, "Error del Orquestador", error.message.orEmpty() + " " + error.diagnostics)
                         orchestratorDiagnostics = " · Orquestador ERROR [$orchestratorModelBeforeRun] · ${error.message ?: "error sin detalle"} · ${error.diagnostics}"
                         memoryUpdateNotice = " · memoria pendiente de actualizar"
                     } catch (error: Exception) {
                         orchestratorActive = false
+                        recordActivity(story.id, "Error del Orquestador", error.message.orEmpty())
                         orchestratorDiagnostics = " · Orquestador ERROR [$orchestratorModelBeforeRun] · ${error.message ?: "error sin detalle"} · métricas no disponibles"
                         memoryUpdateNotice = " · memoria pendiente de actualizar"
                     } finally {
@@ -1551,7 +1557,7 @@ private fun StoryChatScreen(
                         onClick = { copyToClipboard("Informe técnico", diagnosticReport) },
                         enabled = diagnosticReport.isNotBlank()
                     ) { Text("Copiar informe") }
-                    TextButton(onClick = { copyToClipboard("Historial de actividad", activityLog.joinToString("\\n") { "${it.timestamp} · ${it.event} · ${it.details}" }) }, enabled = activityLog.isNotEmpty()) { Text("Copiar actividad") }
+                    TextButton(onClick = { copyToClipboard("Historial de actividad", activityLog.joinToString("\n") { "${it.timestamp} · ${it.event} · ${it.details}" }) }, enabled = activityLog.isNotEmpty()) { Text("Copiar actividad") }
             TextButton(onClick = { diagnosticsDialogOpen = false }) { Text("Cerrar") }
                 }
             }
