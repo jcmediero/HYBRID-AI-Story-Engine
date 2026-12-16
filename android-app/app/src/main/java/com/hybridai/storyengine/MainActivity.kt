@@ -402,7 +402,8 @@ class MainActivity : FragmentActivity() {
                 when (committed) {
                     MemoryUpdateWriteResult.COMMITTED,
                     MemoryUpdateWriteResult.PENDING_RETRY -> {
-                        continueRecoveryAfterRun = plan.hasMorePending
+                        // Retry only after a confirmed commit; failed persistence remains queued for a later resume.
+                        continueRecoveryAfterRun = committed == MemoryUpdateWriteResult.COMMITTED && plan.hasMorePending
                         if (activeStory?.id == story.id) {
                             storyMemory = mergedMemory
                             segmentedMemory = mergedArchive
@@ -1131,9 +1132,8 @@ class MainActivity : FragmentActivity() {
                                     pendingAfterCommit = recoveryPlan.hasMorePending
                                 )
                             }
-                            if (committed != MemoryUpdateWriteResult.STALE) {
-                                continueRecoveryAfterTurn = recoveryPlan.hasMorePending
-                            }
+                            // Continue only after a durable commit; a failed write stays queued for a later resume.
+                            continueRecoveryAfterTurn = committed == MemoryUpdateWriteResult.COMMITTED && recoveryPlan.hasMorePending
                             when (committed) {
                                 MemoryUpdateWriteResult.COMMITTED -> {
                                     if (personalityWithProposals != personalityMemory) {
