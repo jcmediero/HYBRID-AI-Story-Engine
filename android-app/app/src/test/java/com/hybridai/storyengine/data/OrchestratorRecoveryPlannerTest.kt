@@ -162,7 +162,7 @@ class OrchestratorRecoveryPlannerTest {
     }
 
     @Test
-    fun orchestratorTranscriptPreservesSpeakerAndMarksMetaCommentaryAsNonCanon() {
+    fun orchestratorTranscriptPreservesSpeakerAndOmitsMetaCommentary() {
         val dialogue = RecoveryMessage(
             sequence = 1L,
             role = "assistant",
@@ -180,5 +180,25 @@ class OrchestratorRecoveryPlannerTest {
         assertEquals("DIÁLOGO DE Aria: No pienso marcharme.", dialogue.toOrchestratorTranscript())
         assertTrue(aside.toOrchestratorTranscript().isBlank())
         assertFalse(aside.toOrchestratorTranscript().contains("[["))
+    }
+}
+
+    @Test
+    fun omittedMetaAsideDoesNotConsumeOrchestratorCharacterBudget() {
+        val history = listOf(
+            RecoveryMessage(
+                sequence = 1L,
+                role = "assistant",
+                text = "comentario ".repeat(200),
+                segmentKind = ChatSegmentKind.NARRATOR_ASIDE.key,
+                speakerName = "Al lector"
+            ),
+            RecoveryMessage(2L, "user", "Hola")
+        )
+        val batch = OrchestratorRecoveryPlanner.plan(
+            history, lastProcessedSequence = 0L, maxBatchSize = 3, maxBatchChars = 32
+        )
+        assertEquals(listOf(1L, 2L), batch.pendingMessages.map { it.sequence })
+        assertEquals(2L, batch.nextCursor)
     }
 }
