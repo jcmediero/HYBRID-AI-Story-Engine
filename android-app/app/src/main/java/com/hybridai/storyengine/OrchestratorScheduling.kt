@@ -33,10 +33,12 @@ internal fun shouldCancelBackgroundForPlayerTurn(
  */
 internal fun mayStartOrchestratorWork(
     turnIsCurrent: Boolean,
+    storyIsActive: Boolean,
     narratorBusy: Boolean,
     historyMutationInProgress: Boolean,
     orchestratorBusy: Boolean
 ): Boolean = turnIsCurrent &&
+    storyIsActive &&
     !narratorBusy &&
     !historyMutationInProgress &&
     !orchestratorBusy
