@@ -456,6 +456,6 @@ The user wants the Orchestrator to keep story memories current in the background
 - Deterministic initial character IDs reuse the previous speaker ID algorithm. Registering an existing character therefore preserves historical dialogue identity. Renaming through upsert retains the former canonical name as an alias; canonical names and aliases are checked for normalized collisions.
 - Typed character dialogue resolves canonical names and aliases through the catalog. Unknown speakers continue using the deterministic fallback identity. Narrator-as-character and external narrator asides retain their separate identity rules.
 - Catalog records are not automatically inserted into prompts or memory. No Orchestrator call, background job, prompt tokens, image/file access, native inference changes, KV/sampling/thread/backend/thermal changes.
-- Added tests for legacy compatibility, JSON round-trip, malformed entry handling, identity compatibility, alias-based rename, collision rejection, blank names and removal.
+- Added eleven JVM tests for legacy compatibility, JSON round-trip, malformed and duplicate entry handling, identity compatibility, alias-based rename, collision rejection, invalid/blank identities and removal.
 - This is the data foundation only; no Character Studio UI or portrait generation in this phase.
 - CI/APK validation pending. Draft PR only; main untouched. ADR-019 added.
