@@ -38,12 +38,6 @@ data class HistoryMutationResult(
     val persisted: Boolean
 )
 
-data class ActivityLogEntry(
-    val timestamp: Long = System.currentTimeMillis(),
-    val event: String,
-    val details: String = ""
-)
-
 class VaultStore(context: Context) {
     private val preferences = context.getSharedPreferences("hybrid_vault", Context.MODE_PRIVATE)
     private val alias = "hybrid_story_vault_key"
@@ -532,7 +526,7 @@ class VaultStore(context: Context) {
     fun appendActivityEvent(storyId: String, entry: ActivityLogEntry): List<ActivityLogEntry> =
         synchronized(memoryUpdateLock) {
             val existing = readActivityLog(storyId)
-            val updated = (existing + entry).takeLast(MAX_ACTIVITY_LOG_ENTRIES)
+            val updated = ActivityLogLedger.append(existing, entry)
             val array = JSONArray()
             updated.forEach { item ->
                 array.put(JSONObject()
@@ -609,7 +603,6 @@ class VaultStore(context: Context) {
     companion object {
         /** Shared by all VaultStore instances to serialize generation checks and commits. */
         private val memoryUpdateLock = Any()
-        private const val MAX_ACTIVITY_LOG_ENTRIES = 120
     }
 
     private fun encrypt(value: String): String {
