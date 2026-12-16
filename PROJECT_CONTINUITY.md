@@ -441,6 +441,6 @@ The user wants the Orchestrator to keep story memories current in the background
 - NarrativeSpeakerIdentity derives deterministic UUIDs from story ID, segment role and normalized speaker key. Same character name is stable across messages and app launches; IDs cannot collide across stories by construction. Narrator-as-character identity is independent of its display name; player/reader asides have distinct identities; ordinary narration has no speaker identity.
 - Complete and interrupted dialogue segments carry their identity through persistence. The current initial-avatar UI remains unchanged; speakerId is the stable lookup contract for future Character Studio portraits.
 - IDs are local metadata only: never sent to Narrator or Orchestrator. No additional inference, prompt tokens, timers, background jobs, or changes to native inference, KV, sampling, thread counts, backend selection or thermal policy.
-- Added six JVM tests for normalization, repeatability, story scoping, distinct speakers, narrator rename stability, aside target separation and parser integration.
+- Added seven JVM tests for normalization, repeatability, story scoping, distinct speakers, narrator rename stability, aside target separation and parser integration.
 - Known limitation: a character rename or two characters sharing the same normalized name requires a future explicit Character Studio alias/identity registry. This phase deliberately avoids introducing a half-built character database.
 - CI/APK validation pending. Draft PR only; main untouched. ADR-018 added.
