@@ -473,6 +473,15 @@ class MainActivity : FragmentActivity() {
         return saved
     }
 
+    suspend fun persistDurably(updated: List<ChatMessage>, story: Story): List<ChatMessage> {
+        val saved = withContext(Dispatchers.IO) {
+            vault.writeMessagesDurably(story.id, updated)
+        }
+        messageCounts[story.id] = saved.size
+        messages = saved
+        return saved
+    }
+
     fun deleteMessage(index: Int, includeFollowing: Boolean) {
         val story = activeStory ?: return
         if (historyMutationInProgress || busy || orchestratorActive) {
@@ -916,7 +925,10 @@ class MainActivity : FragmentActivity() {
                 val memoryTicketForTurn = if (shouldRunOrchestrator || narratorRevealsBackstory) {
                     withContext(Dispatchers.IO) { vault.beginMemoryUpdate(story.id) }
                 } else null
-                val persistedHistory = persist(updated + answerParts.map { ChatMessage(role = "assistant", text = it) }, story)
+                val persistedHistory = persistDurably(
+                    updated + answerParts.map { ChatMessage(role = "assistant", text = it) },
+                    story
+                )
                 // Unlock the composer as soon as the Narrator's answer is durable.
                 // The Orchestrator is background maintenance, never part of turn latency.
                 busy = false
