@@ -20,6 +20,40 @@ std::mutex g_mutex;
 std::atomic<bool> g_cancel_requested{false};
 #ifdef HYBRID_WITH_LLAMA_CPP
 std::string g_kleidiai_runtime_info = "sin comprobar";
+std::string summarize_kleidiai_compatibility() {
+    const std::string & log = g_kleidiai_runtime_info;
+    if (log.empty() || log == "sin comprobar" ||
+        log.find("sin mensajes de asignación/KleidiAI") != std::string::npos) {
+        return "compatibilidad ARM: sin diagnóstico KleidiAI disponible";
+    }
+
+    std::vector<std::string> details;
+    if (log.find("no compatible q4_k kernels") != std::string::npos) {
+        details.emplace_back("Q4_K sin kernel KleidiAI compatible; GGML usa su ruta CPU alternativa");
+    } else if (log.find("primary q4_k kernel feature") != std::string::npos) {
+        const size_t start = log.find("primary q4_k kernel feature");
+        const size_t end = log.find('\n', start);
+        details.emplace_back(log.substr(start, end == std::string::npos ? std::string::npos : end - start));
+    }
+    if (log.find("primary q4 kernel feature I8MM") != std::string::npos) {
+        details.emplace_back("Q4_0 dispone de kernel I8MM");
+    }
+    if (log.find("SME disabled") != std::string::npos) {
+        details.emplace_back("SME desactivado");
+    } else if (log.find("SME enabled") != std::string::npos) {
+        details.emplace_back("SME habilitado");
+    }
+    if (details.empty()) {
+        return "compatibilidad ARM: diagnóstico disponible, sin coincidencias Q4 conocidas";
+    }
+    std::string summary = "compatibilidad ARM: ";
+    for (size_t i = 0; i < details.size(); ++i) {
+        if (i > 0) summary += " · ";
+        summary += details[i];
+    }
+    return summary;
+}
+
 
 struct BackendLogCapture {
     ggml_log_callback previous_callback = nullptr;
@@ -764,7 +798,8 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeModelInfo(
         " · Contexto activo: " + std::to_string(session.context_tokens) +
         " tokens · contexto de entrenamiento GGUF: " + std::to_string(trained_context) +
         " tokens · lote: " + std::to_string(llama_n_batch(session.context)) +
-        " · micro-lote: " + std::to_string(llama_n_ubatch(session.context)));
+        " · micro-lote: " + std::to_string(llama_n_ubatch(session.context)) +
+        " · " + summarize_kleidiai_compatibility());
 #endif
 }
 
