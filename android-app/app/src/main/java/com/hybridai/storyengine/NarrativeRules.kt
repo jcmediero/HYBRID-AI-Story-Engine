@@ -1,5 +1,6 @@
 package com.hybridai.storyengine
 
+import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.ChatSegmentKind
 import com.hybridai.storyengine.data.Story
 import com.hybridai.storyengine.data.StoryMemory
@@ -103,6 +104,15 @@ internal data class NarrativeSegment(
     val kind: String = ChatSegmentKind.NARRATION.key,
     val speakerName: String = ""
 )
+
+/** Adds speaker attribution to Narrator context without reintroducing protocol tags. */
+internal fun ChatMessage.toNarratorContextText(textOverride: String = text): String =
+    when (ChatSegmentKind.fromKey(segmentKind)) {
+        ChatSegmentKind.PLAYER, ChatSegmentKind.NARRATION -> textOverride
+        ChatSegmentKind.CHARACTER_DIALOGUE -> "${speakerName.ifBlank { "PERSONAJE" }} dijo: $textOverride"
+        ChatSegmentKind.NARRATOR_ASIDE -> "COMENTARIO EXTERNO DEL NARRADOR (${speakerName.ifBlank { "fuera del mundo" }}, no oído por personajes): $textOverride"
+        ChatSegmentKind.NARRATOR_CHARACTER -> "${speakerName.ifBlank { "Narrador" }} dijo: $textOverride"
+    }
 
 /**
  * Splits a generation into typed chat bubbles. Explicit model markers identify
