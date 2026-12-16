@@ -18,5 +18,7 @@ Version: `1.5.0-alpha.71` · versionCode `87`
 
 ## Validation
 
-- CI and APK inspection pending.
+- CI run #806 passed: JVM regression tests, Android build and artifact upload.
+- APK verified: 30,685,899 bytes; SHA-256 `40c5ec00f0fc9ab118fd89344ab19182672da36f3b484169917eeda21a827ce4`.
+- ZIP integrity, manifest/versionCode 87, six DEX files, seven ARM64 libraries and APK v2 certificate continuity verified.
 - No device-level performance or thermal claims are made for this change.
