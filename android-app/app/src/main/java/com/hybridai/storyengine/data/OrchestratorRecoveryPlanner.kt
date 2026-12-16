@@ -8,8 +8,19 @@ internal data class RecoveryMessage(
     val sequence: Long,
     val role: String,
     val text: String,
-    val isIncomplete: Boolean = false
+    val isIncomplete: Boolean = false,
+    val segmentKind: String = if (role == "user") ChatSegmentKind.PLAYER.key else ChatSegmentKind.NARRATION.key,
+    val speakerName: String = ""
 )
+
+internal fun RecoveryMessage.toOrchestratorTranscript(textOverride: String = text): String =
+    when (ChatSegmentKind.fromKey(segmentKind)) {
+        ChatSegmentKind.PLAYER -> "JUGADOR: $textOverride"
+        ChatSegmentKind.CHARACTER_DIALOGUE -> "DIÁLOGO DE ${speakerName.ifBlank { "PERSONAJE" }}: $textOverride"
+        ChatSegmentKind.NARRATOR_ASIDE -> "COMENTARIO EXTERNO DEL NARRADOR (${speakerName.ifBlank { "fuera del mundo" }}, NO CANON): $textOverride"
+        ChatSegmentKind.NARRATOR_CHARACTER -> "NARRADOR-PERSONAJE ${speakerName.ifBlank { "Narrador" }}: $textOverride"
+        ChatSegmentKind.NARRATION -> "NARRADOR: $textOverride"
+    }
 
 internal data class OrchestratorRecoveryBatch(
     /** Oldest complete, unprocessed messages, capped to keep background work bounded. */
