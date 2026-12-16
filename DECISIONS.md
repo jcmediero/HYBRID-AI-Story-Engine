@@ -121,6 +121,19 @@
 - **Delivery order:** Complete Orchestrator durability and provider foundation; add native Android TTS and per-character voice assignment; evaluate cloud TTS; add provider-neutral image generation and reference consistency; integrate caching/gallery and character/scene links.
 - **Revisit when:** Provider quality, pricing, licensing, content policy, privacy or Android integration changes materially, or device testing shows an unacceptable impact on responsiveness or thermals.
 
+
+## ADR-011 · HYBRID AI-owned intelligence architecture and gradual model specialization
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Decision:** HYBRID AI will own its intelligence architecture and pursue role-specialized Narrator and Orchestrator models as a long-term goal. Begin with existing open models and modular providers; consider fine-tuning/LoRA only after establishing datasets and reproducible evaluations. Training a foundation model from scratch is not a near-term objective.
+- **Context:** The product should develop a distinct narrative identity and reliable memory behavior without depending permanently on one model vendor or paying the cost of premature large-scale model training.
+- **Alternatives considered:** Remain a thin frontend around third-party models; immediately train a foundation model; fine-tune before building quality and regression evaluations.
+- **Consequences / trade-offs:** Owning orchestration, evaluation, memory and role contracts creates a durable product identity while retaining provider flexibility. Model specialization adds dataset governance, training, versioning, evaluation and deployment complexity. Smaller adapters may offer a practical first step but gains must be demonstrated.
+- **Guardrails:** Narrator and Orchestrator are evaluated separately. No private story/user data enters training without explicit opt-in and privacy controls. No specialized model replaces a validated baseline without regression tests and staged approval. Preserve streaming, memory transaction guarantees, Android capability adaptation and thermal constraints.
+- **Delivery order:** Stabilize Orchestrator and provider interfaces; build curated benchmark/evaluation suites; establish baselines; experiment with small LoRA/adapters; deploy optional validated role-specialized models; reconsider foundation-model training only if scale, expertise, compute and evidence justify it.
+- **Revisit when:** Evaluation data and product scale demonstrate a measurable advantage from specialization, or a credible compute/data/training plan makes custom pretraining viable.
+
 ## Future entries
 
 Add a new ADR for decisions that materially affect architecture, data integrity, performance, compatibility, security or user-facing product behavior. Do not create an ADR for routine implementation details.
