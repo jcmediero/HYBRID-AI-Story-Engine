@@ -181,7 +181,6 @@ class OrchestratorRecoveryPlannerTest {
         assertTrue(aside.toOrchestratorTranscript().isBlank())
         assertFalse(aside.toOrchestratorTranscript().contains("[["))
     }
-}
 
     @Test
     fun omittedMetaAsideDoesNotConsumeOrchestratorCharacterBudget() {
