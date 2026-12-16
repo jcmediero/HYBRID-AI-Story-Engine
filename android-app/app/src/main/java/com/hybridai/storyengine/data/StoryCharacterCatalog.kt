@@ -4,6 +4,8 @@ import java.nio.charset.StandardCharsets
 import java.text.Normalizer
 import java.util.Locale
 import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** Pure, deterministic catalog operations for characters owned by one story. */
 internal object StoryCharacterCatalog {
@@ -102,5 +104,42 @@ internal object StoryCharacterCatalog {
             normalizeName(character.name) == key ||
                 character.aliases.any { normalizeName(it) == key }
         }?.id
+    }
+}
+
+
+/** Backward-compatible JSON codec for the encrypted story record. */
+internal object StoryCharacterJson {
+    fun encode(characters: List<StoryCharacter>): JSONArray = JSONArray().apply {
+        characters.forEach { character ->
+            put(JSONObject()
+                .put("id", character.id)
+                .put("name", character.name)
+                .put("aliases", JSONArray(character.aliases))
+                .put("description", character.description)
+                .put("background", character.background)
+                .put("portraitRef", character.portraitRef))
+        }
+    }
+
+    fun decode(array: JSONArray?): List<StoryCharacter> {
+        if (array == null) return emptyList()
+        return (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val id = item.optString("id", "").trim()
+            val name = item.optString("name", "").trim()
+            if (id.isBlank() || name.isBlank()) return@mapNotNull null
+            StoryCharacter(
+                id = id,
+                name = name,
+                aliases = item.optJSONArray("aliases")?.let { aliases ->
+                    (0 until aliases.length()).map { aliases.optString(it).trim() }
+                        .filter { it.isNotBlank() }
+                } ?: emptyList(),
+                description = item.optString("description", ""),
+                background = item.optString("background", ""),
+                portraitRef = item.optString("portraitRef", "")
+            )
+        }
     }
 }
