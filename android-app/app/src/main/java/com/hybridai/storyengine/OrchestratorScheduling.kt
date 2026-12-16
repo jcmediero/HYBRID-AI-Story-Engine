@@ -22,3 +22,17 @@ internal fun shouldCancelBackgroundForPlayerTurn(
     narratorBusy: Boolean,
     orchestratorActive: Boolean
 ): Boolean = !narratorBusy && orchestratorActive
+
+/**
+ * Final main-thread gate immediately before launching background inference.
+ * A turn may become stale while a snapshot or prompt is being prepared on IO.
+ */
+internal fun mayStartOrchestratorWork(
+    turnIsCurrent: Boolean,
+    narratorBusy: Boolean,
+    historyMutationInProgress: Boolean,
+    orchestratorBusy: Boolean
+): Boolean = turnIsCurrent &&
+    !narratorBusy &&
+    !historyMutationInProgress &&
+    !orchestratorBusy
