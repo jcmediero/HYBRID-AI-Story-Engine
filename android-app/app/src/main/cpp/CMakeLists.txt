@@ -5,11 +5,12 @@ project(hybrid_inference LANGUAGES C CXX)
 # commit. The build itself never downloads source or dependencies.
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
-# Runtime-dispatched ARM kernels for mobile CPUs. In this pinned upstream revision,
-# Q4_K kernels require SME-family support; I8MM-only devices may use Q4/Q8 kernels
-# while Q4_K tensors fall back to the ordinary CPU path. Do not assume Q4_K acceleration.
+# Runtime-dispatched ARM kernels for mobile CPUs.
 set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
-set(GGML_CPU_REPACK OFF CACHE BOOL "" FORCE)
+# Experimental: enable GGML's ARM repack backend. On DOTPROD/I8MM devices this
+# can select optimized Q4_K/Q6_K matrix kernels without changing model quantization.
+# Runtime shape/feature checks keep unsupported tensors on their normal CPU path.
+set(GGML_CPU_REPACK ON CACHE BOOL "" FORCE)
 set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
 set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
