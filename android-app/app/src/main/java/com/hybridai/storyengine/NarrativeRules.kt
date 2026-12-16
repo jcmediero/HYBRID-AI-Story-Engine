@@ -119,7 +119,7 @@ internal fun splitNarrativeSegments(
     fun appendContent(raw: String, kind: String, speaker: String) {
         raw.split(separator).forEach { piece ->
             val clean = piece
-                .replace(Regex("""\[\[/?(?:D|A|N)(?::[^\]\r\n]*)?\]\]"""), "")
+                .replace(Regex("""\[\[/?(?:D|A|N)(?::[^\r\n]{0,80}?)?\]\]"""), "")
                 .replace(Regex("""\[\[(?:D|A|N)(?::[^\r\n]*)?$"""), "")
                 .trim()
             if (clean.isNotBlank()) {
