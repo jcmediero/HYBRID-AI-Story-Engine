@@ -196,3 +196,14 @@ Add a new ADR for decisions that materially affect architecture, data integrity,
 - **Consequences / trade-offs:** A few compact per-story settings and additional prompt instructions. Character identity is explicit and bounded; the engine must not invent a name, appearance, powers or actions for an undefined narrator entity.
 - **Guardrails:** Invisible is the backward-compatible default and adds no presence prompt tokens. No additional model call or background work. Meta-commentary addressed to the player/reader is not a world event, character dialogue, memory or knowledge. Orchestrator instructions explicitly exclude it from canonical memory. Presence settings never override player agency, established canon or character-scoped knowledge.
 - **Revisit when:** Dialogue rendering gains typed speaker/aside segments, or user testing shows that stronger structural separation is needed to prevent meta-commentary from entering memory.
+
+## ADR-017 · Typed narrative segments and speaker metadata
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Decision:** Preserve each chat message's canonical text while attaching small presentation metadata fields for segment kind and speaker name. The Narrator uses a compact marker protocol for attributed dialogue and optional narrator asides/persona speech. A local parser strips markers and produces typed bubbles.
+- **Context:** The UI needs to distinguish narration, character dialogue, external narrator commentary and an in-world Narrator character. The Orchestrator must not confuse meta-commentary with canon or character knowledge.
+- **Alternatives considered:** Heuristic classification of quotation marks and names; a second LLM pass; storing raw formatting markers in message text; a full JSON output schema.
+- **Consequences / trade-offs:** A small stable-prompt instruction and a few output tokens. Parsing adds negligible local work and no model call. Speaker attribution can still be imperfect if the model emits incorrect markers; unmarked text safely remains narration.
+- **Guardrails:** Message text remains marker-free and is the only content used for memory, recovery, diagnostics and future context. Segment metadata is presentation-only and persisted inside the existing encrypted story history. Legacy records default to player/narration based on role. Fourth-wall and narrator-character markers are accepted only when enabled by the story configuration. Incomplete generations retain partial segment text and metadata.
+- **Revisit when:** Character Studio supplies stable character IDs and portraits, enabling speaker IDs/avatar lookup rather than name-only metadata; or when evaluation shows the marker protocol harms output quality.
