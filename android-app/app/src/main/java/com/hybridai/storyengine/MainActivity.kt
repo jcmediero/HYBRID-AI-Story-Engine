@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.lifecycleScope
 import androidx.activity.compose.setContent
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -71,7 +72,7 @@ class MainActivity : FragmentActivity() {
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    if (unlocked) StoryHome(vault) else LockedScreen { authenticate() }
+                    if (unlocked) StoryHome(vault, lifecycleScope) else LockedScreen { authenticate() }
                 }
             }
         }
@@ -97,7 +98,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.57", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.60", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -105,7 +106,7 @@ class MainActivity : FragmentActivity() {
     }
 }
 
-@Composable private fun StoryHome(vault: VaultStore) {
+@Composable private fun StoryHome(vault: VaultStore, generationScope: CoroutineScope) {
     val context = LocalContext.current
     val repository = remember(context) { ModelRepository(context.contentResolver, context.filesDir) }
     val engine = remember(context.applicationContext) { EngineRuntime.get(context.applicationContext) }
@@ -442,7 +443,7 @@ class MainActivity : FragmentActivity() {
             notice = "Mensaje guardado. Carga el Narrador integrado para recibir respuestas. El Orquestador puede cargarse después."
             return
         }
-        scope.launch {
+        generationScope.launch {
             busy = true
             diagnosticReport = ""
             recordActivity(story.id, "Narrador iniciado", if (isOpening) "Apertura de historia" else if (isContinuation) "Continuación" else "Nueva intervención")
@@ -963,6 +964,9 @@ class MainActivity : FragmentActivity() {
                     recordActivity(story.id, "Turno guardado", diagnosticReport)
                     notice = diagnosticReport
                 }
+            } catch (error: CancellationException) {
+                recordActivity(story.id, "Generación cancelada por cierre de Activity", error.message.orEmpty())
+                throw error
             } catch (error: ThermalProtectionException) {
                 recordActivity(story.id, "Narrador interrumpido por temperatura", error.diagnostics)
                 streamingText = ""
@@ -1104,7 +1108,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.55")
+        Text("Story Engine · Alpha 1.5.0-alpha.60")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
