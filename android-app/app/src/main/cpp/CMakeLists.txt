@@ -5,6 +5,10 @@ project(hybrid_inference LANGUAGES C CXX)
 # commit. The build itself never downloads source or dependencies.
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+# Dynamic CPU backend selection: ship a generic fallback plus a runtime-checked I8MM variant.
+set(BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
+set(GGML_BACKEND_DL ON CACHE BOOL "" FORCE)
+set(GGML_CPU_ALL_VARIANTS ON CACHE BOOL "" FORCE)
 # Runtime-dispatched ARM kernels for mobile CPUs.
 set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
 # Experimental: enable GGML's CPU repack backend without changing model quantization.
