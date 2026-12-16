@@ -1884,9 +1884,23 @@ private fun StoryChatScreen(
         clipboard.setPrimaryClip(ClipData.newPlainText(label, content))
         Toast.makeText(context, "$label copiado.", Toast.LENGTH_SHORT).show()
     }
+    var narratorMessagesCollapsed by remember(story.id) { mutableStateOf(false) }
+    val narratorMessageCount = messages.count { message ->
+        val kind = ChatSegmentKind.fromKey(message.segmentKind)
+        message.role == "assistant" &&
+            (kind == ChatSegmentKind.NARRATION || kind == ChatSegmentKind.NARRATOR_ASIDE)
+    }
+    val visibleMessages = remember(messages, narratorMessagesCollapsed) {
+        if (!narratorMessagesCollapsed) messages
+        else messages.filterNot { message ->
+            val kind = ChatSegmentKind.fromKey(message.segmentKind)
+            message.role == "assistant" &&
+                (kind == ChatSegmentKind.NARRATION || kind == ChatSegmentKind.NARRATOR_ASIDE)
+        }
+    }
     val listState = rememberLazyListState()
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+    LaunchedEffect(visibleMessages.lastOrNull()?.id, narratorMessagesCollapsed) {
+        if (visibleMessages.isNotEmpty()) listState.animateScrollToItem(visibleMessages.lastIndex + 1)
     }
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(
@@ -2075,7 +2089,35 @@ private fun StoryChatScreen(
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(messages, key = { it.id }) { message ->
+                if (narratorMessageCount > 0) {
+                    item(key = "narrator-visibility-tab") {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            TextButton(onClick = { narratorMessagesCollapsed = !narratorMessagesCollapsed }) {
+                                Text(
+                                    if (narratorMessagesCollapsed) {
+                                        "Mostrar Narrador · $narratorMessageCount ocultas"
+                                    } else {
+                                        "Minimizar Narrador"
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+                if (visibleMessages.isEmpty()) {
+                    item(key = "narrator-collapsed-empty") {
+                        Text(
+                            "Las intervenciones del Narrador están minimizadas.",
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                items(visibleMessages, key = { it.id }) { message ->
                     val messageIndex = messages.indexOfFirst { it.id == message.id }
                     val isUser = message.role == "user"
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
