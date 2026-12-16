@@ -17,4 +17,8 @@ Version: 1.5.0-alpha.81 (versionCode 97)
 - Scene repetition already has explicit NarratorCoreRules v5 guidance. The next narrative pass will focus on supplying compact scene-state/evolution context and regression cases rather than duplicating more static prompt instructions.
 
 ## Validation
-- Source review corrected the panel's nested Compose scope before CI. Automated JVM tests and Android build are triggered from the final source revision.
+- Source review corrected the panel's nested Compose scope before CI.
+- GitHub Actions run #936 / ID `49931759122` passed JVM regression tests, Android debug APK build and artifact upload.
+- APK inspected: 30,994,439 bytes; SHA-256 `12d8dc7e188c75cf266f4d17a4cd0ba6f5a23610535029f0e8f3d24607ca629b`; ZIP integrity valid; manifest present; six DEX; seven ARM64 libraries.
+- APK v2 signing block parsed and certificate SHA-256 matches established update identity `e1866a3b102f7cac2b9bb5651281d5f206ceaee17b529f27531e90b9a5ede829`. Full external apksigner verification unavailable.
+- Portrait/landscape device validation remains pending.
