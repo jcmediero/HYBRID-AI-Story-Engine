@@ -20,11 +20,17 @@ internal object MessageSequenceRepair {
         storedCounter: Long,
         repairedMissingIds: Boolean = false
     ): MessageSequenceRepairResult {
-        val sequences = messages.map { it.sequence }
-        val invalidSequenceOrder = schemaVersion < 1 ||
-            sequences.any { it <= 0L } ||
-            sequences.distinct().size != sequences.size ||
-            sequences.zipWithNext().any { (previous, next) -> previous >= next }
+        // One allocation-free pass on the valid-history path. readMessages can
+        // run while preparing a turn, so avoid building temporary sequence lists/sets.
+        var invalidSequenceOrder = schemaVersion < 1
+        var previousSequence = 0L
+        for (message in messages) {
+            val sequence = message.sequence
+            if (sequence <= 0L || sequence <= previousSequence) {
+                invalidSequenceOrder = true
+            }
+            previousSequence = sequence
+        }
 
         val repairedMessages = if (invalidSequenceOrder) {
             messages.mapIndexed { index, message ->
