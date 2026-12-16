@@ -473,5 +473,5 @@ The user wants the Orchestrator to keep story memories current in the background
 - Deleting a catalog entry does not rewrite historic messages; their saved text and speaker labels remain intact.
 - Portrait and reference-image fields remain reserved metadata. No image generation, file access or download is included.
 - Character descriptions/backgrounds are not added to Narrator or Orchestrator prompts. No inference, memory maintenance, timers, background jobs, native inference, KV, sampling, CPU dispatch, thread-count or thermal-policy changes.
-- Added CharacterStudio.kt as a separate Compose UI component. Alpha80 JVM regression-test step completed successfully in workflow run 49925769121; Android debug APK build remains in progress, APK inspection pending.
+- Added CharacterStudio.kt as a separate Compose UI component. Alpha80 GitHub Actions run 49925769121 completed successfully: JVM regression-test step, Android debug APK build and artifact upload all passed. APK inspected: 30,985,435 bytes; ZIP integrity valid; manifest present; six DEX; seven ARM64 libraries; APK v2 signing block and certificate identity match established update-signing identity. SHA-256: 5e522901275e5158cd0a6f5fe573934842ed53476775c32974936aad227fbb8d. Full external apksigner verification unavailable. No device validation yet.
 - Draft PR #98 only; main untouched. ADR-020 added.
