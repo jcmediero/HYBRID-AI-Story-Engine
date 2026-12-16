@@ -965,9 +965,10 @@ class MainActivity : FragmentActivity() {
                     .trim()
                 val answerParts = splitNarrativeSegments(answer, story)
                 val plainAnswer = answerParts.joinToString("\n") { it.text }
+                val canonicalAnswer = canonicalNarrativeText(answerParts)
                 val narratorRevealsBackstory = !isOpening && orchestratorLoaded &&
                     Regex("""(?iu)\b(recuerdo|recordó|recordaba|infancia|niñez|de pequeño|de pequeña|años atrás|cuando era niño|cuando era niña|su madre|su padre|su familia|antes de llegar|en el pasado)\b""")
-                        .containsMatchIn(plainAnswer)
+                        .containsMatchIn(canonicalAnswer)
                 streamingText = ""
                 streamingStatus = ""
                 check(plainAnswer.isNotBlank()) { "El modelo no ha devuelto texto narrativo válido. Comprueba el GGUF y vuelve a intentarlo." }
@@ -1859,14 +1860,16 @@ private fun StoryChatScreen(
             TextButton(
                 onClick = {
                     val transcript = messages.joinToString("\n\n") { message ->
-                        val speaker = when (ChatSegmentKind.fromKey(message.segmentKind)) {
+                        val kind = ChatSegmentKind.fromKey(message.segmentKind)
+                        val speaker = when (kind) {
                             ChatSegmentKind.PLAYER -> "TÚ"
                             ChatSegmentKind.CHARACTER_DIALOGUE -> message.speakerName.ifBlank { "PERSONAJE" }
                             ChatSegmentKind.NARRATOR_ASIDE -> "NARRADOR · ${message.speakerName}"
                             ChatSegmentKind.NARRATOR_CHARACTER -> message.speakerName.ifBlank { "NARRADOR" }
                             ChatSegmentKind.NARRATION -> if (message.isIncomplete) "NARRADOR · RESPUESTA INTERRUMPIDA" else "NARRADOR"
                         }
-                        "$speaker:\n${message.text}"
+                        val interrupted = if (message.isIncomplete && kind != ChatSegmentKind.NARRATION) " · RESPUESTA INTERRUMPIDA" else ""
+                        "$speaker$interrupted:\n${message.text}"
                     }
                     copyToClipboard("Chat", transcript)
                 },
@@ -2042,13 +2045,14 @@ private fun StoryChatScreen(
                         ) {
                             Column(Modifier.padding(12.dp)) {
                                 val segmentKind = if (isUser) ChatSegmentKind.PLAYER else ChatSegmentKind.fromKey(message.segmentKind)
-                                val speakerLabel = when (segmentKind) {
+                                val speakerBase = when (segmentKind) {
                                     ChatSegmentKind.PLAYER -> "TÚ"
                                     ChatSegmentKind.CHARACTER_DIALOGUE -> message.speakerName.ifBlank { "PERSONAJE" }
                                     ChatSegmentKind.NARRATOR_ASIDE -> "NARRADOR · ${message.speakerName}"
                                     ChatSegmentKind.NARRATOR_CHARACTER -> message.speakerName.ifBlank { "NARRADOR" }
                                     ChatSegmentKind.NARRATION -> if (message.isIncomplete) "NARRADOR · RESPUESTA INTERRUMPIDA" else "NARRADOR · MUNDO"
                                 }
+                                val speakerLabel = if (message.isIncomplete && segmentKind != ChatSegmentKind.NARRATION) "$speakerBase · INTERRUMPIDO" else speakerBase
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                     Surface(
                                         shape = androidx.compose.foundation.shape.CircleShape,
