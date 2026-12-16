@@ -4,6 +4,11 @@ import com.hybridai.storyengine.data.ChatSegmentKind
 import com.hybridai.storyengine.data.Story
 import com.hybridai.storyengine.data.StoryMemory
 
+private val NARRATIVE_MARKER_PATTERN = Regex("""\[\[(D|A|N):([^\r\n]{1,60}?)\]\]|\[\[/(D|A|N)\]\]""")
+private val NARRATIVE_MARKER_SANITIZER = Regex("""\[\[/?(?:D|A|N)(?::[^\r\n]{0,80}?)?\]\]""")
+private val NARRATIVE_PARTIAL_MARKER_SANITIZER = Regex("""\[\[/?(?:D|A|N)(?::[^\r\n]*)?$""")
+private const val NARRATIVE_SEGMENT_SEPARATOR = "\u001eHYBRID_SEGMENT\u001e"
+
 /**
  * Extracts player meta-instructions without removing them from the original message.
  * Parenthetical content is repeated in a dedicated high-priority prompt section.
@@ -113,14 +118,11 @@ internal fun splitNarrativeSegments(
     allowNarratorCharacter: Boolean = false
 ): List<NarrativeSegment> {
     val result = mutableListOf<NarrativeSegment>()
-    val markerPattern = Regex("""\[\[(D|A|N):([^\r\n]{1,60}?)\]\]|\[\[/(D|A|N)\]\]""")
-    val separator = "\u001eHYBRID_SEGMENT\u001e"
-
     fun appendContent(raw: String, kind: String, speaker: String) {
-        raw.split(separator).forEach { piece ->
+        raw.split(NARRATIVE_SEGMENT_SEPARATOR).forEach { piece ->
             val clean = piece
-                .replace(Regex("""\[\[/?(?:D|A|N)(?::[^\r\n]{0,80}?)?\]\]"""), "")
-                .replace(Regex("""\[\[/?(?:D|A|N)(?::[^\r\n]*)?$"""), "")
+                .replace(NARRATIVE_MARKER_SANITIZER, "")
+                .replace(NARRATIVE_PARTIAL_MARKER_SANITIZER, "")
                 .trim()
             if (clean.isNotBlank()) {
                 result += NarrativeSegment(clean, kind, speaker.take(60))
@@ -134,7 +136,7 @@ internal fun splitNarrativeSegments(
     var bodyStart = 0
     var cursor = 0
 
-    markerPattern.findAll(text).forEach { match ->
+    NARRATIVE_MARKER_PATTERN.findAll(text).forEach { match ->
         val opening = match.groupValues[1]
         val value = match.groupValues[2].trim()
         val closing = match.groupValues[3]
@@ -205,5 +207,5 @@ internal fun narrativeSegmentFormatInstruction(
     if (allowPlayerAside) append(" Aparte externo al jugador: [[A:PLAYER]]texto[[/A]].")
     if (allowReaderAside) append(" Aparte externo al lector: [[A:READER]]texto[[/A]].")
     if (allowNarratorCharacter) append(" Si el Narrador habla como personaje del mundo: [[N:Nombre]]frase[[/N]].")
-    append(" No muestres las marcas.")
+    append(" Emite las marcas; la app las retira antes de mostrar el texto.")
 }
