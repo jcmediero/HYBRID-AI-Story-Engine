@@ -740,6 +740,7 @@ class MainActivity : FragmentActivity() {
             streamingText = ""
             streamingStatus = "Iniciando motor nativo…"
             var narratorPhase = false
+            var continueRecoveryAfterTurn = false
             try {
                 val recentMessages = updated.takeLast(10)
                 val duplicateRecentMessages = recentMessages
@@ -1130,6 +1131,9 @@ class MainActivity : FragmentActivity() {
                                     pendingAfterCommit = recoveryPlan.hasMorePending
                                 )
                             }
+                            if (committed != MemoryUpdateWriteResult.STALE) {
+                                continueRecoveryAfterTurn = recoveryPlan.hasMorePending
+                            }
                             when (committed) {
                                 MemoryUpdateWriteResult.COMMITTED -> {
                                     if (personalityWithProposals != personalityMemory) {
@@ -1195,6 +1199,14 @@ class MainActivity : FragmentActivity() {
                     }
                 } else {
                     orchestratorDiagnostics = " · Orquestador NO EJECUTADO: $orchestratorSkipReason"
+                }
+                if (continueRecoveryAfterTurn && turnGate.isCurrent(thisTurnId)) {
+                    generationScope.launch {
+                        delay(5_000)
+                        if (activeStory?.id == story.id && !busy && !historyMutationInProgress && !orchestratorActive) {
+                            resumePendingMemoryRecovery(story)
+                        }
+                    }
                 }
                 if (turnGate.isCurrent(thisTurnId)) {
                     diagnosticReport = responseNotice +
