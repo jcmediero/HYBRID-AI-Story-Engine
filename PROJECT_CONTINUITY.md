@@ -426,5 +426,7 @@ The user wants the Orchestrator to keep story memories current in the background
 - UI shows speaker names and initial-based visual tokens, distinguishes narrator asides, parses streaming output, and preserves labels in copied transcripts.
 - Persisted ChatMessage.text remains clean and marker-free. Narrator context adds compact speaker labels; Orchestrator recovery uses a plain-text speaker-aware projection for character dialogue and narrator-character speech; external narrator asides are omitted entirely from canonical input, backstory triggers and character-budget accounting. Raw metadata and protocol tags are never forwarded. Diagnostics and canonical stored text remain presentation-independent.
 - No extra model call, Orchestrator inference, timers, polling, native inference/KV/sampling/thread/backend/thermal policy changes. Compact output contract is added to the stable Narrator system prompt.
-- JVM parser tests added. CI/APK/device validation pending.
+- JVM parser and Orchestrator projection tests pass. CI run #887 / ID `49919919322` completed success on code head `904801b724effd35a0f1b18c7986473fb3502185`; Android debug APK artifact `17053179871` built successfully.
+- APK `/mnt/data/HYBRID-AI-Story-Engine-alpha77.apk`: 30,894,119 bytes, SHA-256 `e1bc267077408c5beacc8f75e2c9c760b11ce8ad2ad3ae4df4c14db5bec0c079`. ZIP integrity, AndroidManifest presence, six DEX files, seven ARM64 native libraries and APK v2 signer certificate identity verified. No `apksigner`/`aapt` binary available for a full external signing or manifest decode audit.
+- Device validation pending. Draft PR only; main untouched.
 - ADR-017 added. Draft PR only; main untouched.
