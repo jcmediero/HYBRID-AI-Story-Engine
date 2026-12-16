@@ -413,3 +413,18 @@ The user wants the Orchestrator to keep story memories current in the background
 - New JVM tests cover backward-compatible defaults, zero prompt in invisible mode, fourth-wall boundaries, identity constraints and compactness.
 - ADR-016 added. CI/APK/device validation pending.
 - Draft PR and main remain untouched.
+
+## Alpha77 · Typed narrative and dialogue segments (in progress)
+
+- Branch: experiment/alpha90-typed-narrative-segments
+- Base: Alpha76 branch experiment/alpha89-narrator-presence-fourth-wall, current branch head at implementation start.
+- Version: 1.5.0-alpha.77, versionCode 93.
+- ChatMessage now stores segmentKind and speakerName alongside the original clean text. Segment kinds: player, narration, character_dialogue, narrator_aside, narrator_character.
+- VaultStore reads old records with safe role-based defaults and writes metadata through all three message persistence paths (migration, regular writes, atomic history mutation).
+- NarrativeRules parses compact markers locally: [[D:Name]]...[[/D]], optional [[A:PLAYER/READER]]...[[/A]], and [[N:Name]]...[[/N]]. Existing native separator U+001EHYBRID_SEGMENT remains a bubble boundary.
+- Fourth-wall and narrator-character segments are gated by the story's presence settings. Unknown or disallowed types fall back to narration; malformed/incomplete output is retained without exposing protocol markers.
+- UI shows speaker names and initial-based visual tokens, distinguishes narrator asides, parses streaming output, and preserves labels in copied transcripts.
+- The Orchestrator receives only ChatMessage.text, never speaker metadata or protocol tags. Memory and diagnostics therefore remain presentation-independent.
+- No extra model call, Orchestrator inference, timers, polling, native inference/KV/sampling/thread/backend/thermal policy changes. Compact output contract is added to the stable Narrator system prompt.
+- JVM parser tests added. CI/APK/device validation pending.
+- ADR-017 added. Draft PR only; main untouched.
