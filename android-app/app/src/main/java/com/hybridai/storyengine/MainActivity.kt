@@ -250,6 +250,8 @@ class MainActivity : FragmentActivity() {
      * determine what still needs to be archived.
      */
     fun resumePendingMemoryRecovery(story: Story) {
+        // A recovery is valid only for the story currently visible in the chat.
+        if (activeStory?.id != story.id) return
         if (!OrchestratorRecoveryEligibility.shouldResume(
                 pending = true,
                 orchestratorLoaded = orchestratorLoaded,
@@ -272,6 +274,7 @@ class MainActivity : FragmentActivity() {
                 }
                 if (!mayStartOrchestratorWork(
                         turnIsCurrent = turnGate.isCurrent(recoveryTurnId),
+                        storyIsActive = activeStory?.id == story.id,
                         narratorBusy = busy,
                         historyMutationInProgress = historyMutationInProgress,
                         orchestratorBusy = orchestratorActive
@@ -352,6 +355,7 @@ class MainActivity : FragmentActivity() {
 
                 if (!mayStartOrchestratorWork(
                         turnIsCurrent = turnGate.isCurrent(recoveryTurnId),
+                        storyIsActive = activeStory?.id == story.id,
                         narratorBusy = busy,
                         historyMutationInProgress = historyMutationInProgress,
                         orchestratorBusy = orchestratorActive
@@ -1032,6 +1036,7 @@ class MainActivity : FragmentActivity() {
                         }
                         if (!mayStartOrchestratorWork(
                                 turnIsCurrent = turnGate.isCurrent(thisTurnId),
+                                storyIsActive = activeStory?.id == story.id,
                                 narratorBusy = busy,
                                 historyMutationInProgress = historyMutationInProgress,
                                 orchestratorBusy = orchestratorActive
@@ -1085,6 +1090,7 @@ class MainActivity : FragmentActivity() {
                         )
                         if (!mayStartOrchestratorWork(
                                 turnIsCurrent = turnGate.isCurrent(thisTurnId),
+                                storyIsActive = activeStory?.id == story.id,
                                 narratorBusy = busy,
                                 historyMutationInProgress = historyMutationInProgress,
                                 orchestratorBusy = orchestratorActive
@@ -1330,7 +1336,16 @@ class MainActivity : FragmentActivity() {
                     notice = "Evolución contextual revertida."
                 }
             },
-            onBack = { if (!historyMutationInProgress) activeStory = null },
+            onBack = {
+                if (!historyMutationInProgress) {
+                    // Invalidate and stop recovery before leaving its story.
+                    if (orchestratorActive && !busy) {
+                        turnGate.beginTurn()
+                        engine.cancelGeneration()
+                    }
+                    activeStory = null
+                }
+            },
             onStop = { engine.cancelGeneration() },
             onSend = { text ->
                 generateReply(currentStory, messages, text, true)
