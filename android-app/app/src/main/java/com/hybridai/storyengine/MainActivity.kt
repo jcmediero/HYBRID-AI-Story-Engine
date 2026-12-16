@@ -853,6 +853,15 @@ class MainActivity : FragmentActivity() {
                         story.narratorCharacterName, story.narratorCharacterDescription
                     ).takeIf { it.isNotBlank() }?.let { append(it).append("\n\n") }
                     append(
+                        narrativeSegmentFormatInstruction(
+                            allowPlayerAside = story.narratorPresenceMode != NarratorPresenceMode.INVISIBLE.key &&
+                                story.narratorFourthWall in setOf(NarratorFourthWall.PLAYER.key, NarratorFourthWall.BOTH.key),
+                            allowReaderAside = story.narratorPresenceMode != NarratorPresenceMode.INVISIBLE.key &&
+                                story.narratorFourthWall in setOf(NarratorFourthWall.READER.key, NarratorFourthWall.BOTH.key),
+                            allowNarratorCharacter = story.narratorPresenceMode == NarratorPresenceMode.CHARACTER.key
+                        )
+                    ).append("\n\n")
+                    append(
                         "Escribe la escena actual en español natural. Longitud habitual: 30-100 palabras, sin mínimo obligatorio; amplía solo si la escena lo necesita. " +
                         "El historial es memoria, no texto para repetir. Desarrolla gradualmente el trasfondo mediante pistas coherentes y conserva la incertidumbre cuando falten pruebas. " +
                         "El último mensaje puede incluir CONTEXTO DE REFERENCIA y ACCIÓN DEL JUGADOR: el contexto no es diálogo ni una acción nueva. " +
@@ -950,9 +959,11 @@ class MainActivity : FragmentActivity() {
                     .replace(Regex("""(?is)<think>.*?(?:</think>|$)"""), "")
                     .replace(Regex("""(?i)</?think>"""), "")
                     .trim()
+                val answerParts = splitNarrativeSegments(answer, story)
+                val plainAnswer = answerParts.joinToString("\n") { it.text }
                 val narratorRevealsBackstory = !isOpening && orchestratorLoaded &&
                     Regex("""(?iu)\b(recuerdo|recordó|recordaba|infancia|niñez|de pequeño|de pequeña|años atrás|cuando era niño|cuando era niña|su madre|su padre|su familia|antes de llegar|en el pasado)\b""")
-                        .containsMatchIn(answer)
+                        .containsMatchIn(plainAnswer)
                 streamingText = ""
                 streamingStatus = ""
                 check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
@@ -976,7 +987,7 @@ class MainActivity : FragmentActivity() {
                     promptSections["ULTIMA_INTERVENCION"] = latestPlayerAction
                 }
                 val sectionOutputOverlap = promptSections.mapValues { (_, section) ->
-                    countSharedNgrams(section, answer, 8)
+                    countSharedNgrams(section, plainAnswer, 8)
                 }.filterValues { it > 0 }
                 val sectionPairs = listOf(
                     "CONTINUIDAD" to "ESCENA_RECIENTE",
@@ -994,9 +1005,9 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 val previousNarration = updated.filter { it.role == "assistant" }.joinToString("\n") { it.text }
-                val historicalNgramOverlap = countSharedNgrams(previousNarration, answer, 8)
-                val historicalSentenceRepeats = countSharedSentences(previousNarration, answer)
-                val narrativeNoveltyPercent = calculateNgramNoveltyPercent(answer, previousNarration, 8)
+                val historicalNgramOverlap = countSharedNgrams(previousNarration, plainAnswer, 8)
+                val historicalSentenceRepeats = countSharedSentences(previousNarration, plainAnswer)
+                val narrativeNoveltyPercent = calculateNgramNoveltyPercent(plainAnswer, previousNarration, 8)
                 val promptAudit = buildString {
                     append("AUDITORÍA DEL TURNO\n")
                     append("Prompt Narrador: ${narratorPrompt.length} caracteres; saltos reales=${narratorPrompt.count { it == '\n' }}; marcadores \n literales=${countLiteralNewlineMarkers(narratorPrompt)}.\n")
@@ -1005,13 +1016,12 @@ class MainActivity : FragmentActivity() {
                     append("Limpieza de contexto: frases repetidas del historial assistant eliminadas=${removedRepeatedAssistantSentences}; mensajes históricos conservados=${chatHistory.size}.\n")
                     append("Trasfondo dinámico: ${if (story.characterBackground.isBlank()) "sin trasfondo inicial" else "trasfondo inicial aportado"}; hechos acumulados=${storyMemory.protagonistBackground.length} caracteres; incógnitas=${storyMemory.protagonistBackgroundUnknowns.size}; hipótesis=${storyMemory.protagonistBackgroundHypotheses.size}; activación por pista=${backgroundClueTrigger}.\n")
                     append("Memoria segmentada: bloques almacenados=${memoryArchiveForTurn.blocks.size}; caracteres recuperados=${selectedMemoryBlocks.length}; selección semántica local, presupuesto orientativo=${SegmentedStoryMemory.DEFAULT_CONTEXT_CHARS} caracteres.\n")
-                    append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, answer, 8)}; por sección=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
+                    append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, plainAnswer, 8)}; por sección=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre secciones (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
-                    append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(answer)}.\n")
+                    append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(plainAnswer)}.\n")
                     append("Reutilización frente a narraciones anteriores (8-gramas compartidos): $historicalNgramOverlap; frases completas coincidentes: $historicalSentenceRepeats.\n")
                     append("Novedad léxica aproximada frente a narraciones anteriores (8-gramas nuevos): $narrativeNoveltyPercent%.")
                 }
-                val answerParts = splitNarrativeSegments(answer)
                 val narratorMetrics = narratorResult.diagnostics
                 val narratorModelInfo = engine.modelInfo(EngineRole.NARRATOR)
                 // Write the durable recovery marker before the completed answer enters
@@ -1021,7 +1031,14 @@ class MainActivity : FragmentActivity() {
                     withContext(Dispatchers.IO) { vault.beginMemoryUpdate(story.id) }
                 } else null
                 val persistedHistory = persistDurably(
-                    updated + answerParts.map { ChatMessage(role = "assistant", text = it) },
+                    updated + answerParts.map { part ->
+                        ChatMessage(
+                            role = "assistant",
+                            text = part.text,
+                            segmentKind = part.kind,
+                            speakerName = part.speakerName
+                        )
+                    },
                     story
                 )
                 // Unlock the composer as soon as the Narrator's answer is durable.
