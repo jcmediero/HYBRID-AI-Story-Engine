@@ -7,25 +7,25 @@ class NarratorCoreRulesTest {
     @Test
     fun narratorMustPreservePlayerAgencyAndCanonicalNames() {
         val prompt = NarratorCoreRules.toPromptText()
-        assertTrue(prompt.contains("NÚCLEO v3"))
-        assertTrue(prompt.contains("nunca decidas ni inventes"))
-        assertTrue(prompt.contains("grafía canónica exacta de nombres propios"))
-        assertTrue(prompt.contains("alias solo si están establecidos"))
+        assertTrue(prompt.contains("NÚCLEO v4"))
+        assertTrue(prompt.contains("No atribuyas al protagonista ninguna acción"))
+        assertTrue(prompt.contains("nombres propios exactamente como figuran en la ficha"))
+        assertTrue(prompt.contains("nunca los autocorrijas ni alternes variantes"))
     }
 
     @Test
     fun narratorMustPreserveEstablishedPhysicalState() {
         val prompt = NarratorCoreRules.toPromptText()
-        assertTrue(prompt.contains("ropa, heridas, postura, rasgos físicos y objetos establecidos"))
+        assertTrue(prompt.contains("ropa, desnudez, heridas, postura, rasgos físicos y objetos establecidos"))
         assertTrue(prompt.contains("hasta que un cambio explícito los modifique"))
     }
 
     @Test
     fun narratorMustRevealBackstoryGraduallyAndAdvanceNpcDialogue() {
         val prompt = NarratorCoreRules.toPromptText()
-        assertTrue(prompt.contains("gradualmente mediante pistas"))
-        assertTrue(prompt.contains("sin adelantar explicaciones decisivas"))
-        assertTrue(prompt.contains("Cada intervención de un NPC"))
-        assertTrue(prompt.contains("evita evasivas vacías y frases repetidas"))
+        assertTrue(prompt.contains("mediante pistas graduales"))
+        assertTrue(prompt.contains("no confirmes prematuramente misterios"))
+        assertTrue(prompt.contains("los NPC responden a lo que se les pregunta"))
+        assertTrue(prompt.contains("No repitas frases, advertencias o evasivas ya utilizadas"))
     }
 }
