@@ -444,3 +444,18 @@ The user wants the Orchestrator to keep story memories current in the background
 - Added seven JVM tests for normalization, repeatability, story scoping, distinct speakers, narrator rename stability, aside target separation and parser integration.
 - Known limitation: a character rename or two characters sharing the same normalized name requires a future explicit Character Studio alias/identity registry. This phase deliberately avoids introducing a half-built character database.
 - CI/APK validation pending. Draft PR only; main untouched. ADR-018 added.
+
+
+## Alpha79 · Character catalog foundation (in progress)
+
+- Branch: experiment/alpha92-character-catalog-foundation
+- Base: Alpha78 stable story-scoped speaker identities, branch experiment/alpha91-stable-speaker-identities.
+- Version: 1.5.0-alpha.79, versionCode 95.
+- Story now carries an explicit list of StoryCharacter records: stable ID, canonical name, aliases, description, background and opaque portrait reference.
+- Character catalog is serialized through a dedicated backward-compatible JSON codec inside the existing encrypted stories record. Older records with no characters array load as an empty catalog; malformed individual records are skipped without dropping the story.
+- Deterministic initial character IDs reuse the previous speaker ID algorithm. Registering an existing character therefore preserves historical dialogue identity. Renaming through upsert retains the former canonical name as an alias; canonical names and aliases are checked for normalized collisions.
+- Typed character dialogue resolves canonical names and aliases through the catalog. Unknown speakers continue using the deterministic fallback identity. Narrator-as-character and external narrator asides retain their separate identity rules.
+- Catalog records are not automatically inserted into prompts or memory. No Orchestrator call, background job, prompt tokens, image/file access, native inference changes, KV/sampling/thread/backend/thermal changes.
+- Added tests for legacy compatibility, JSON round-trip, malformed entry handling, identity compatibility, alias-based rename, collision rejection, blank names and removal.
+- This is the data foundation only; no Character Studio UI or portrait generation in this phase.
+- CI/APK validation pending. Draft PR only; main untouched. ADR-019 added.
