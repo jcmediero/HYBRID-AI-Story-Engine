@@ -1,0 +1,106 @@
+package com.hybridai.storyengine.data
+
+import java.nio.charset.StandardCharsets
+import java.text.Normalizer
+import java.util.Locale
+import java.util.UUID
+
+/** Pure, deterministic catalog operations for characters owned by one story. */
+internal object StoryCharacterCatalog {
+    enum class Rejection {
+        BLANK_NAME,
+        DUPLICATE_ID,
+        NAME_OR_ALIAS_ALREADY_CLAIMED
+    }
+
+    data class UpdateResult(
+        val story: Story?,
+        val rejection: Rejection? = null
+    ) {
+        val accepted: Boolean get() = story != null && rejection == null
+    }
+
+    fun normalizeName(value: String): String =
+        Normalizer.normalize(value.trim(), Normalizer.Form.NFKC)
+            .lowercase(Locale.ROOT)
+            .replace(Regex("\\s+"), " ")
+
+    /** Matches the legacy speaker-ID algorithm so catalog adoption does not orphan existing dialogue. */
+    fun initialId(storyId: String, name: String): String {
+        val key = normalizeName(name)
+        require(key.isNotBlank()) { "El nombre del personaje no puede estar vacío." }
+        return UUID.nameUUIDFromBytes(
+            "$storyId|character:$key".toByteArray(StandardCharsets.UTF_8)
+        ).toString()
+    }
+
+    fun create(
+        storyId: String,
+        name: String,
+        description: String = "",
+        background: String = ""
+    ): StoryCharacter? {
+        val cleanName = name.trim()
+        if (normalizeName(cleanName).isBlank()) return null
+        return StoryCharacter(
+            id = initialId(storyId, cleanName),
+            name = cleanName,
+            description = description.trim(),
+            background = background.trim()
+        )
+    }
+
+    /**
+     * Upsert preserves the existing ID. A renamed canonical name is retained as an alias,
+     * so historical speaker references continue resolving to the same character.
+     */
+    fun upsert(story: Story, candidate: StoryCharacter): UpdateResult {
+        val cleanName = candidate.name.trim()
+        val normalizedName = normalizeName(cleanName)
+        if (normalizedName.isBlank()) return UpdateResult(null, Rejection.BLANK_NAME)
+        val existing = story.characters.firstOrNull { it.id == candidate.id }
+        if (existing == null && story.characters.any { it.id == candidate.id }) {
+            return UpdateResult(null, Rejection.DUPLICATE_ID)
+        }
+
+        val aliases = buildList {
+            candidate.aliases.map(String::trim).filter(String::isNotBlank).forEach(::add)
+            if (existing != null && normalizeName(existing.name) != normalizedName) add(existing.name)
+        }.distinctBy(::normalizeName)
+            .filter { normalizeName(it) != normalizedName }
+
+        val proposedKeys = (listOf(cleanName) + aliases).map(::normalizeName).toSet()
+        val collision = story.characters
+            .filterNot { it.id == candidate.id }
+            .any { other ->
+                (listOf(other.name) + other.aliases).map(::normalizeName).any { it in proposedKeys }
+            }
+        if (collision) return UpdateResult(null, Rejection.NAME_OR_ALIAS_ALREADY_CLAIMED)
+
+        val saved = candidate.copy(
+            name = cleanName,
+            aliases = aliases,
+            description = candidate.description.trim(),
+            background = candidate.background.trim(),
+            portraitRef = candidate.portraitRef.trim()
+        )
+        val updated = if (existing == null) {
+            story.copy(characters = story.characters + saved)
+        } else {
+            story.copy(characters = story.characters.map { if (it.id == candidate.id) saved else it })
+        }
+        return UpdateResult(updated)
+    }
+
+    fun remove(story: Story, characterId: String): Story =
+        story.copy(characters = story.characters.filterNot { it.id == characterId })
+
+    fun resolveId(story: Story, speakerName: String): String? {
+        val key = normalizeName(speakerName)
+        if (key.isBlank()) return null
+        return story.characters.firstOrNull { character ->
+            normalizeName(character.name) == key ||
+                character.aliases.any { normalizeName(it) == key }
+        }?.id
+    }
+}
