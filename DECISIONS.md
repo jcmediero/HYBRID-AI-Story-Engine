@@ -162,3 +162,14 @@
 ## Future entries
 
 Add a new ADR for decisions that materially affect architecture, data integrity, performance, compatibility, security or user-facing product behavior. Do not create an ADR for routine implementation details.
+
+
+## ADR-014: Compact per-story Narrator style presets
+
+- **Status:** Accepted for the initial implementation in Alpha74.
+- **Decision:** Store a stable style-preset key on each story and resolve it to a short, deterministic instruction when building the Narrator system prompt. Initial presets are Balanced, Epic Fantasy, Dark Fantasy, Horror, Friendly/Warm and Cinematic. Missing or unknown keys resolve to Balanced.
+- **Context:** The Narrator needs a configurable creative voice per story, while its permanent behavioral contract and stable prompt prefix must remain intact for continuity and KV-prefix reuse.
+- **Alternatives considered:** Append style instructions to every user turn; expand the permanent core rules; use free-form prompts and multiple sliders immediately.
+- **Consequences / trade-offs:** The style instruction is included only for non-balanced presets and remains stable for the story. Presets are compact and predictable, but do not yet offer free-form tuning or live editing.
+- **Guardrails:** Style presets are subordinate to NarratorCoreRules, player agency, canonical continuity and safety. They do not invoke another model or the Orchestrator and do not alter inference parameters. Legacy stories default to Balanced.
+- **Revisit when:** The Story Studio supports editing settings mid-story; evaluate tone/intensity sliders and narrator presence/fourth-wall controls without bloating the system prompt.
