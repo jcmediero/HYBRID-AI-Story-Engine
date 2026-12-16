@@ -129,4 +129,20 @@ class NarrativeSegmentParserTest {
         assertEquals("Aria dijo: No pienso marcharme.", dialogue.toNarratorContextText())
         assertFalse(dialogue.toNarratorContextText().contains("[["))
     }
+
+    @Test
+    fun canonicalNarrativeTextExcludesExternalAsides() {
+        val parts = splitNarrativeSegments(
+            "El guardia alzó la espada. [[A:PLAYER]]Eso ha sido imprudente.[[/A]]",
+            allowPlayerAside = true
+        )
+        assertEquals("El guardia alzó la espada.", canonicalNarrativeText(parts))
+    }
+
+    @Test
+    fun partialClosingBracketIsHiddenDuringStreaming() {
+        val parts = splitNarrativeSegments("[[D:Aria]]Hola[[/D]")
+        assertEquals("Hola", parts.single().text)
+        assertEquals(ChatSegmentKind.CHARACTER_DIALOGUE.key, parts.single().kind)
+    }
 }
