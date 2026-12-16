@@ -51,6 +51,7 @@ import com.hybridai.storyengine.data.NarratorKnowledgeContextBuilder
 import com.hybridai.storyengine.data.StorylinePromptBuilder
 import com.hybridai.storyengine.data.OrchestratorRecoveryEligibility
 import com.hybridai.storyengine.data.RecoveryMessage
+import com.hybridai.storyengine.data.toOrchestratorTranscript
 import com.hybridai.storyengine.data.SceneMemoryContextBuilder
 import com.hybridai.storyengine.data.NarrativeDiscoveryPhase
 import com.hybridai.storyengine.engine.EngineGenerationException
