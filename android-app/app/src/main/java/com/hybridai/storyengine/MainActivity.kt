@@ -43,6 +43,7 @@ import com.hybridai.storyengine.data.OrchestratorRecoveryPlanner
 import com.hybridai.storyengine.data.OrchestratorPromptBudgeter
 import com.hybridai.storyengine.data.RecoveryMessage
 import com.hybridai.storyengine.data.SceneMemoryContextBuilder
+import com.hybridai.storyengine.data.NarrativeDiscoveryPhase
 import com.hybridai.storyengine.engine.EngineGenerationException
 import com.hybridai.storyengine.engine.EngineRole
 import com.hybridai.storyengine.engine.EngineRuntime
@@ -96,7 +97,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.56", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.57", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -450,13 +451,20 @@ class MainActivity : FragmentActivity() {
                 Regex("""(?iu)\b(recuerdo|recordé|recordaba|pasado|antes|infancia|niñez|familia|madre|padre|hermana|hermano|nací|crecí|vivía|trabajaba|origen|cuando era|de pequeño|de pequeña)\b""")
                     .containsMatchIn(promptText)
             val pendingMemoryUpdate = vault.readMemoryUpdatePending(story.id)
+            val playerTurnCount = updated.count { it.role == "user" }
+            val discoveryReviewDue = !isOpening && !isContinuation && promptText.isNotBlank() &&
+                NarrativeDiscoveryPhase.shouldReviewMemory(playerTurnCount)
+            if (discoveryReviewDue && !orchestratorLoaded) {
+                // Preserve early discovery events for a later Orchestrator connection.
+                activityPersistenceScope.launch { vault.beginMemoryUpdate(story.id) }
+            }
             val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation &&
-                (pendingMemoryUpdate || continuityTrigger || backgroundClueTrigger)
+                (pendingMemoryUpdate || continuityTrigger || backgroundClueTrigger || discoveryReviewDue)
             val orchestratorSkipReason = when {
                 !orchestratorLoaded -> "modelo no cargado"
                 isOpening -> "apertura inicial"
                 isContinuation -> "continuación manual"
-                !continuityTrigger && !backgroundClueTrigger -> "el turno no requiere actualizar la continuidad"
+                !pendingMemoryUpdate && !continuityTrigger && !backgroundClueTrigger && !discoveryReviewDue -> "el turno no requiere actualizar la continuidad"
                 else -> ""
             }
             notice = if (shouldRunOrchestrator) "El Orquestador está revisando un cambio importante…" else "El Narrador está preparando la escena…"
@@ -519,7 +527,8 @@ class MainActivity : FragmentActivity() {
                     (
                         listOf(story.characterName).filter { it.isNotBlank() } +
                             memoryBeforeTurn.characters.map { it.substringBefore(":").trim() }
-                    ).distinct()
+                    ).distinct(),
+                    maxChars = 1400
                 )
                 val playerInstructions = extractParentheticalInstructions(promptText)
                 val narratorInstructions = playerInstructions.filterNot(::isPersonalityOnlyDirection)
@@ -579,7 +588,7 @@ class MainActivity : FragmentActivity() {
                 // Bound the actual role-separated history, not just its diagnostic preview.
                 // Prioritize the newest sanitized turns and trim only the oldest retained excerpt.
                 val chatHistory = buildList {
-                    var remainingChars = 1800
+                    var remainingChars = 1400
                     sanitizedHistory.asReversed().forEach { (role, content) ->
                         if (remainingChars > 0) {
                             val excerpt = if (content.length > remainingChars) content.takeLast(remainingChars) else content
@@ -590,8 +599,9 @@ class MainActivity : FragmentActivity() {
                 }.asReversed()
                 val structuredHistoryChars = chatHistory.sumOf { it.second.length }
                 val turnDirective = when {
-                    isOpening -> "APERTURA: escribe 60-100 palabras inmersivas. Presenta el entorno y un acontecimiento concreto, sin decidir acciones del protagonista."
+                    isOpening -> NarrativeDiscoveryPhase.openingDirective(story.premise.isNotBlank())
                     isContinuation -> "CONTINUACIÓN: retoma el punto exacto donde quedó la escena, sin recapitular."
+                    NarrativeDiscoveryPhase.isActive(playerTurnCount) -> NarrativeDiscoveryPhase.discoveryDirective(playerTurnCount)
                     latestPlayerAction.isBlank() -> "CONTINUIDAD: avanza desde el último acontecimiento, sin resumir lo anterior."
                     else -> ""
                 }
@@ -774,7 +784,7 @@ class MainActivity : FragmentActivity() {
                             maxChars = 600
                         )
                         val memoryInstructions =
-                            "Eres el gestor de continuidad de una novela interactiva. No escribas escenas. Extrae solo cambios explícitos de este turno. " +
+                            "Eres el gestor de continuidad de una novela interactiva. No escribas escenas. Extrae solo cambios explícitos de los eventos pendientes, que pueden abarcar varios mensajes. " +
                             "No inventes ni conviertas hipótesis en hechos. Separa lo que ocurrió, lo que cada personaje sabe, lo que cree y lo desconocido. " +
                             "Para cada bloque relationship, secret o knowledge, rellena known_by únicamente con personajes que hayan recibido evidencia o presenciado el dato. " +
                             "No confundas el sujeto owner con quienes conocen el secreto. Si no puedes determinar quién lo sabe, deja known_by vacío. " +
@@ -1006,7 +1016,6 @@ class MainActivity : FragmentActivity() {
     LaunchedEffect(currentStory?.id, narratorLoaded, messages.size) {
         if (currentStory != null &&
             messages.isEmpty() &&
-            currentStory.premise.isNotBlank() &&
             narratorLoaded &&
             !busy &&
             !suppressAutoOpening
@@ -1167,10 +1176,10 @@ class MainActivity : FragmentActivity() {
         Spacer(Modifier.height(12.dp))
         Text("Nueva historia", style = MaterialTheme.typography.titleLarge)
         OutlinedTextField(title, { title = it }, label = { Text("Título de la historia") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(premise, { premise = it }, label = { Text("Premisa (opcional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+        OutlinedTextField(premise, { premise = it }, label = { Text("Idea inicial (opcional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2, placeholder = { Text("Una frase basta. Puedes descubrir el resto jugando.") })
         Spacer(Modifier.height(8.dp))
         Text("Tu personaje", style = MaterialTheme.typography.titleMedium)
-        Text("Define a quién controlarás durante la historia. Puedes completar estos datos ahora o dejarlos en blanco.", style = MaterialTheme.typography.bodySmall)
+        Text("Define solo lo que ya tengas claro. Nombre, aspecto y pasado pueden descubrirse durante los primeros intercambios.", style = MaterialTheme.typography.bodySmall)
         OutlinedTextField(
             protagonistName, { protagonistName = it },
             label = { Text("Nombre del protagonista") },
@@ -1185,7 +1194,7 @@ class MainActivity : FragmentActivity() {
         )
         OutlinedTextField(
             protagonistBackground, { protagonistBackground = it },
-            label = { Text("Origen o trasfondo (opcional)") },
+            label = { Text("Pasado (opcional)") },
             modifier = Modifier.fillMaxWidth(),
             minLines = 2
         )

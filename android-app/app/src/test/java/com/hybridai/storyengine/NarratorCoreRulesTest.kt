@@ -28,4 +28,5 @@ class NarratorCoreRulesTest {
         assertTrue(prompt.contains("los NPC responden a lo que se les pregunta"))
         assertTrue(prompt.contains("No repitas frases, advertencias o evasivas ya utilizadas"))
     }
+
 }
