@@ -919,6 +919,12 @@ class MainActivity : FragmentActivity() {
                 val answerParts = splitNarrativeSegments(answer)
                 val narratorMetrics = narratorResult.diagnostics
                 val narratorModelInfo = engine.modelInfo(EngineRole.NARRATOR)
+                // Write the durable recovery marker before the completed answer enters
+                // history. A process death can therefore never leave a saved turn
+                // invisible to the Orchestrator merely because its coroutine had not started.
+                val memoryTicketForTurn = if (shouldRunOrchestrator || narratorRevealsBackstory) {
+                    withContext(Dispatchers.IO) { vault.beginMemoryUpdate(story.id) }
+                } else null
                 val persistedHistory = persist(updated + answerParts.map { ChatMessage(role = "assistant", text = it) }, story)
                 // Unlock the composer as soon as the Narrator's answer is durable.
                 // The Orchestrator is background maintenance, never part of turn latency.
@@ -934,8 +940,8 @@ class MainActivity : FragmentActivity() {
                 if (shouldRunOrchestrator || narratorRevealsBackstory) {
                     // Persist the generation before background work. Older attempts can no
                     // longer clear or reopen the state owned by a newer update.
-                    val memoryTicket = withContext(Dispatchers.IO) {
-                        vault.beginMemoryUpdate(story.id)
+                    val memoryTicket = checkNotNull(memoryTicketForTurn) {
+                        "Falta el ticket persistente de recuperación del Orquestador."
                     }
                     // Give the player a short head start. If another turn arrives,
                     // its entry point cancels this work and leaves the memory pending.
