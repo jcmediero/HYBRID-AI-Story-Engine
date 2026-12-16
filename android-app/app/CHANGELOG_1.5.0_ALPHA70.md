@@ -6,7 +6,8 @@
 - Tras un lote confirmado con más historial pendiente, se programa otro ciclo con cinco segundos de separación, solo si la misma historia sigue abierta y el Narrador, el historial y el Orquestador están libres.
 - La revisión de memoria mantiene la cadencia inicial cada dos turnos durante los seis primeros y pasa a cada cuatro turnos a partir de entonces, además de los disparadores por acontecimientos relevantes.
 - Se corrige la liberación de estado por recuperaciones obsoletas: una tarea antigua ya no puede marcar como libre una ranura que pertenece a otra ejecución.
-- Se añaden pruebas para la propiedad del turno de recuperación y la nueva cadencia de revisiones.
+- Se añaden pruebas para la propiedad del turno de recuperación, la cadencia de revisiones y el bloqueo de recuperaciones cuando la historia deja de estar abierta.
+- Al salir de una historia se invalida y cancela cualquier recuperación activa; una tarea que aún prepara el prompt no puede arrancar si la historia ya no está visible.
 
 ## Protección de recursos y durabilidad
 - No se introduce inferencia del Orquestador en la ruta crítica del Narrador ni se ejecuta mientras el Narrador está ocupado.
