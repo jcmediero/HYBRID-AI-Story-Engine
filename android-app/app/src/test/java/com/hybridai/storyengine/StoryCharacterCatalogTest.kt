@@ -138,4 +138,15 @@ class StoryCharacterCatalogTest {
         )
     }
 
+    @Test
+    fun decoderSkipsDuplicateIdsAndConflictingNames() {
+        val array = JSONArray()
+            .put(org.json.JSONObject().put("id", "id-1").put("name", "Aria"))
+            .put(org.json.JSONObject().put("id", "id-1").put("name", "Bram"))
+            .put(org.json.JSONObject().put("id", "id-3").put("name", "ARIA"))
+            .put(org.json.JSONObject().put("id", "id-4").put("name", "Cora"))
+        val decoded = StoryCharacterJson.decode(array)
+        assertEquals(listOf("Aria", "Cora"), decoded.map { it.name })
+    }
+
 }
