@@ -127,6 +127,14 @@ class MemoryUpdateLedgerTest {
         assertFalse(MemoryUpdateLedger.isCurrent(recreated.first, oldTicket))
     }
 
+    @Test
+    fun onlyConfirmedCommitCanScheduleAnotherRecoveryBatch() {
+        assertTrue(shouldContinueAfterMemoryCommit(MemoryUpdateWriteResult.COMMITTED, hasMorePending = true))
+        assertFalse(shouldContinueAfterMemoryCommit(MemoryUpdateWriteResult.COMMITTED, hasMorePending = false))
+        assertFalse(shouldContinueAfterMemoryCommit(MemoryUpdateWriteResult.PENDING_RETRY, hasMorePending = true))
+        assertFalse(shouldContinueAfterMemoryCommit(MemoryUpdateWriteResult.STALE, hasMorePending = true))
+    }
+
     @Test(expected = IllegalStateException::class)
     fun generationCounterNeverWrapsAndBreaksMonotonicIdentity() {
         MemoryUpdateLedger.begin(MemoryUpdateState(generation = Long.MAX_VALUE, pending = true))
