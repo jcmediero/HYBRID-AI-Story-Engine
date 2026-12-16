@@ -23,6 +23,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
@@ -31,6 +33,7 @@ import com.hybridai.storyengine.data.ModelRepository
 import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.Story
 import com.hybridai.storyengine.data.VaultStore
+import com.hybridai.storyengine.data.ActivityLogEntry
 import com.hybridai.storyengine.data.MemoryUpdateWriteResult
 import com.hybridai.storyengine.data.StoryMemory
 import com.hybridai.storyengine.data.NarrativeMemory
@@ -41,11 +44,13 @@ import com.hybridai.storyengine.data.RecoveryMessage
 import com.hybridai.storyengine.data.SceneMemoryContextBuilder
 import com.hybridai.storyengine.engine.EngineGenerationException
 import com.hybridai.storyengine.engine.EngineRole
-import com.hybridai.storyengine.engine.NativeLlamaEngine
+import com.hybridai.storyengine.engine.EngineRuntime
 import com.hybridai.storyengine.engine.ThermalProtectionException
 import com.hybridai.storyengine.engine.BackgroundWorkDeferredException
 import com.hybridai.storyengine.engine.GenerationCancelledException
 import com.hybridai.storyengine.engine.GenerationLimitException
+
+private val activityPersistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 private data class HistoryMemorySnapshot(
     val story: StoryMemory,
@@ -90,7 +95,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.54", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.55", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -101,9 +106,8 @@ class MainActivity : FragmentActivity() {
 @Composable private fun StoryHome(vault: VaultStore) {
     val context = LocalContext.current
     val repository = remember(context) { ModelRepository(context.contentResolver, context.filesDir) }
-    val engine = remember(context) { NativeLlamaEngine(context) }
+    val engine = remember(context.applicationContext) { EngineRuntime.get(context.applicationContext) }
     val scope = rememberCoroutineScope()
-    DisposableEffect(engine) { onDispose { engine.close() } }
 
     var stories by remember { mutableStateOf(vault.readStories()) }
     val messageCounts = remember { mutableStateMapOf<String, Int>() }
@@ -142,6 +146,31 @@ class MainActivity : FragmentActivity() {
     var downloadProgress by remember { mutableStateOf(0f) }
     var notice by remember { mutableStateOf("Preparando los modelos integrados. Las conversaciones se guardan cifradas en este dispositivo.") }
     var diagnosticReport by remember { mutableStateOf("") }
+    var activityLog by remember { mutableStateOf(emptyList<ActivityLogEntry>()) }
+
+    fun recordActivity(storyId: String, event: String, details: String = "") {
+        val entry = ActivityLogEntry(event = event, details = details.take(2500))
+        activityPersistenceScope.launch {
+            val updated = vault.appendActivityEvent(storyId, entry)
+            withContext(Dispatchers.Main.immediate) {
+                if (activeStory?.id == storyId) activityLog = updated
+            }
+        }
+    }
+
+    fun disconnectEngine(role: EngineRole) {
+        if (busy || (role == EngineRole.ORCHESTRATOR && orchestratorActive)) return
+        scope.launch {
+            runCatching { engine.unloadModel(role) }
+                .onSuccess {
+                    if (role == EngineRole.ORCHESTRATOR) orchestratorLoaded = false else narratorLoaded = false
+                    val label = if (role == EngineRole.ORCHESTRATOR) "Orquestador" else "Narrador"
+                    activeStory?.let { recordActivity(it.id, "$label desconectado", "Modelo liberado de memoria. Los registros de la historia se conservan.") }
+                    notice = "$label desconectado. Los registros e historias se conservan."
+                }
+                .onFailure { error -> notice = error.message ?: "No se pudo desconectar el motor." }
+        }
+    }
 
     fun copyHomeReport(story: Story) {
         val report = vault.readDiagnosticReport(story.id)
@@ -173,6 +202,8 @@ class MainActivity : FragmentActivity() {
         orchestratorModel = models.firstOrNull { it.fileName == "Qwen3-1.7B-Q4_K_M.gguf" }
             ?.fileName
             ?: models.firstOrNull { it.fileName == "Qwen_Qwen3-1.7B-Q4_0.gguf" }?.fileName.orEmpty()
+        narratorLoaded = engine.isModelLoaded(EngineRole.NARRATOR)
+        orchestratorLoaded = engine.isModelLoaded(EngineRole.ORCHESTRATOR)
         notice = if (models.isEmpty()) "Aún no hay modelos instalados. Descarga el Narrador para empezar."
             else "Modelos detectados en el almacenamiento privado de la aplicación."
     }
@@ -209,6 +240,10 @@ class MainActivity : FragmentActivity() {
             val result = withContext(Dispatchers.Default) { engine.loadModel(role, fileName) }
             result.onSuccess {
                 if (role == EngineRole.ORCHESTRATOR) orchestratorLoaded = true else narratorLoaded = true
+                activeStory?.let {
+                    val label = if (role == EngineRole.ORCHESTRATOR) "Orquestador" else "Narrador"
+                    recordActivity(it.id, "$label conectado", engine.modelInfo(role))
+                }
                 notice = "Modelo cargado correctamente en memoria. ${engine.modelInfo(role)}"
             }.onFailure { error ->
                 if (role == EngineRole.ORCHESTRATOR) orchestratorLoaded = false else narratorLoaded = false
@@ -408,6 +443,7 @@ class MainActivity : FragmentActivity() {
         scope.launch {
             busy = true
             diagnosticReport = ""
+            recordActivity(story.id, "Narrador iniciado", if (isOpening) "Apertura de historia" else if (isContinuation) "Continuación" else "Nueva intervención")
             val continuityTrigger = shouldUpdateContinuity(promptText, storyMemory)
             val backgroundClueTrigger = !isOpening && !isContinuation &&
                 Regex("""(?iu)\b(recuerdo|recordé|recordaba|pasado|antes|infancia|niñez|familia|madre|padre|hermana|hermano|nací|crecí|vivía|trabajaba|origen|cuando era|de pequeño|de pequeña)\b""")
@@ -592,6 +628,7 @@ class MainActivity : FragmentActivity() {
                         }
                     )
                 }
+                recordActivity(story.id, "Narrador completado", narratorResult.diagnostics)
                 val rawAnswer = narratorResult.text
                 // Never expose internal reasoning tags, including empty or unfinished blocks.
                 val answer = rawAnswer
@@ -748,6 +785,7 @@ class MainActivity : FragmentActivity() {
                             "EVENTOS PENDIENTES PARA PROCESAR (única fuente para extraer cambios y avanzar el cursor): ${pendingHistory.ifBlank { "Ninguno." }}\n" +
                             "CONTEXTO RECIENTE (solo para desambiguar; no extraigas novedades fuera de los eventos pendientes): ${recentHistory.ifBlank { "Ninguno." }}"
                         orchestratorActive = true
+                        recordActivity(story.id, "Orquestador iniciado", "Procesando continuidad pendiente")
                         val orchestratorResult = withContext(Dispatchers.Default) {
                             engine.generateWithMetrics(
                                 memoryPrompt,
@@ -763,6 +801,7 @@ class MainActivity : FragmentActivity() {
                         val orchestratorMetrics = orchestratorResult.diagnostics
                         val orchestratorModelInfo = engine.modelInfo(EngineRole.ORCHESTRATOR)
                         orchestratorDiagnostics = " · Orquestador COMPLETADO [$orchestratorModelInfo] · $orchestratorMetrics"
+                        recordActivity(story.id, "Orquestador completado", orchestratorMetrics)
                         val updatedMemory = StoryMemory.fromOrchestratorJson(rawMemory)
                         val personalityWithProposals = personalityMemory.mergeProposalsFromOrchestrator(rawMemory, narrativeMemory)
                         if (updatedMemory == null && personalityWithProposals != personalityMemory) {
@@ -851,26 +890,32 @@ class MainActivity : FragmentActivity() {
                         throw error
                     } catch (error: GenerationCancelledException) {
                         orchestratorActive = false
+                        recordActivity(story.id, "Orquestador detenido", error.diagnostics)
                         orchestratorDiagnostics = " · Orquestador DETENIDO [$orchestratorModelBeforeRun] · ${error.diagnostics.ifBlank { "métricas no disponibles" }}"
                         memoryUpdateNotice = " · actualización de continuidad pendiente; se priorizó la conversación"
                     } catch (error: BackgroundWorkDeferredException) {
                         orchestratorActive = false
+                        recordActivity(story.id, "Orquestador aplazado por política térmica", error.diagnostics)
                         orchestratorDiagnostics = " · Orquestador APLAZADO POR POLÍTICA TÉRMICA [$orchestratorModelBeforeRun] · ${error.diagnostics.ifBlank { "métricas no disponibles" }}"
                         memoryUpdateNotice = " · actualización de memoria aplazada por la política preventiva de carga térmica"
                     } catch (error: ThermalProtectionException) {
                         orchestratorActive = false
+                        recordActivity(story.id, "Orquestador interrumpido por temperatura", error.diagnostics)
                         orchestratorDiagnostics = " · Orquestador INTERRUMPIDO POR TEMPERATURA [$orchestratorModelBeforeRun] · ${error.diagnostics.ifBlank { "métricas no disponibles" }}"
                         memoryUpdateNotice = " · memoria pendiente por protección térmica"
                     } catch (error: GenerationLimitException) {
                         orchestratorActive = false
+                        recordActivity(story.id, "Orquestador alcanzó el límite", error.diagnostics)
                         orchestratorDiagnostics = " · Orquestador LIMITADO [$orchestratorModelBeforeRun] · ${error.diagnostics.ifBlank { "métricas no disponibles" }}"
                         memoryUpdateNotice = " · memoria pendiente: el Orquestador alcanzó su límite de generación"
                     } catch (error: EngineGenerationException) {
                         orchestratorActive = false
+                        recordActivity(story.id, "Error del Orquestador", error.message.orEmpty() + " " + error.diagnostics)
                         orchestratorDiagnostics = " · Orquestador ERROR [$orchestratorModelBeforeRun] · ${error.message ?: "error sin detalle"} · ${error.diagnostics}"
                         memoryUpdateNotice = " · memoria pendiente de actualizar"
                     } catch (error: Exception) {
                         orchestratorActive = false
+                        recordActivity(story.id, "Error del Orquestador", error.message.orEmpty())
                         orchestratorDiagnostics = " · Orquestador ERROR [$orchestratorModelBeforeRun] · ${error.message ?: "error sin detalle"} · métricas no disponibles"
                         memoryUpdateNotice = " · memoria pendiente de actualizar"
                     } finally {
@@ -889,9 +934,11 @@ class MainActivity : FragmentActivity() {
                         memoryUpdateNotice +
                         "\n\n" + promptAudit
                     vault.writeDiagnosticReport(story.id, diagnosticReport)
+                    recordActivity(story.id, "Turno guardado", diagnosticReport)
                     notice = diagnosticReport
                 }
             } catch (error: ThermalProtectionException) {
+                recordActivity(story.id, "Narrador interrumpido por temperatura", error.diagnostics)
                 streamingText = ""
                 streamingStatus = ""
                 val partialParts = splitNarrativeSegments(error.partialText)
@@ -902,6 +949,7 @@ class MainActivity : FragmentActivity() {
                     notice = (error.message ?: "Generación detenida para proteger el móvil del calor.") + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 }
             } catch (error: GenerationCancelledException) {
+                recordActivity(story.id, "Generación del Narrador cancelada", error.diagnostics)
                 streamingText = ""
                 streamingStatus = ""
                 val partialParts = splitNarrativeSegments(error.partialText)
@@ -912,6 +960,7 @@ class MainActivity : FragmentActivity() {
                     notice = "Generación detenida." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 }
             } catch (error: GenerationLimitException) {
+                recordActivity(story.id, "Narrador alcanzó el límite", error.diagnostics)
                 streamingText = ""
                 streamingStatus = ""
                 val partialParts = splitNarrativeSegments(error.partialText)
@@ -922,10 +971,12 @@ class MainActivity : FragmentActivity() {
                     notice = "Se alcanzó el límite de generación sin texto visible." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 }
             } catch (error: EngineGenerationException) {
+                recordActivity(story.id, "Error del Narrador", error.message.orEmpty() + " " + error.diagnostics)
                 streamingText = ""
                 streamingStatus = ""
                 notice = (error.message ?: "No se pudo generar la respuesta.") + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
             } catch (error: Exception) {
+                recordActivity(story.id, "Error del Narrador", error.message.orEmpty())
                 streamingText = ""
                 streamingStatus = ""
                 notice = error.message ?: "No se pudo generar la respuesta."
@@ -960,6 +1011,13 @@ class MainActivity : FragmentActivity() {
             busy = busy,
             notice = notice,
             diagnosticReport = diagnosticReport,
+            activityLog = activityLog,
+            narratorConnected = narratorLoaded,
+            orchestratorConnected = orchestratorLoaded,
+            canDisconnectNarrator = !busy,
+            canDisconnectOrchestrator = !busy && !orchestratorActive,
+            onDisconnectNarrator = { disconnectEngine(EngineRole.NARRATOR) },
+            onDisconnectOrchestrator = { disconnectEngine(EngineRole.ORCHESTRATOR) },
             streamingText = streamingText,
             streamingStatus = streamingStatus,
             storyMemory = storyMemory,
@@ -1021,7 +1079,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.54")
+        Text("Story Engine · Alpha 1.5.0-alpha.55")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
@@ -1077,17 +1135,17 @@ class MainActivity : FragmentActivity() {
         ModelChoice(models.map { it.fileName }, orchestratorModel, { orchestratorModel = it })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(enabled = !busy && orchestratorModel.isNotBlank(), onClick = { load(EngineRole.ORCHESTRATOR, orchestratorModel) }, modifier = Modifier.weight(1f)) { Text(if (orchestratorLoaded) "Recargar" else "Cargar") }
-            OutlinedButton(enabled = !busy && orchestratorLoaded, onClick = {
-                scope.launch { engine.unloadModel(EngineRole.ORCHESTRATOR); orchestratorLoaded = false; notice = "Orquestador descargado de memoria." }
-            }) { Text("Descargar") }
+            OutlinedButton(enabled = !busy && !orchestratorActive && orchestratorLoaded, onClick = {
+                disconnectEngine(EngineRole.ORCHESTRATOR)
+            }) { Text("Desconectar") }
         }
         Text("Narrador", style = MaterialTheme.typography.titleSmall)
         ModelChoice(models.map { it.fileName }, narratorModel, { narratorModel = it })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(enabled = !busy && narratorModel.isNotBlank(), onClick = { load(EngineRole.NARRATOR, narratorModel) }, modifier = Modifier.weight(1f)) { Text(if (narratorLoaded) "Recargar" else "Cargar") }
             OutlinedButton(enabled = !busy && narratorLoaded, onClick = {
-                scope.launch { engine.unloadModel(EngineRole.NARRATOR); narratorLoaded = false; notice = "Narrador descargado de memoria." }
-            }) { Text("Descargar") }
+                disconnectEngine(EngineRole.NARRATOR)
+            }) { Text("Desconectar") }
         }
 
         Spacer(Modifier.height(12.dp))
@@ -1141,6 +1199,7 @@ class MainActivity : FragmentActivity() {
                         activeStory = story
                         messages = savedMessages
                         diagnosticReport = vault.readDiagnosticReport(story.id)
+                        activityLog = vault.readActivityLog(story.id)
                         undoMessages = null
                         undoStoryMemory = null
                         undoNarrativeMemory = null
@@ -1211,6 +1270,13 @@ private fun StoryChatScreen(
     busy: Boolean,
     notice: String,
     diagnosticReport: String,
+    activityLog: List<ActivityLogEntry>,
+    narratorConnected: Boolean,
+    orchestratorConnected: Boolean,
+    canDisconnectNarrator: Boolean,
+    canDisconnectOrchestrator: Boolean,
+    onDisconnectNarrator: () -> Unit,
+    onDisconnectOrchestrator: () -> Unit,
     streamingText: String,
     streamingStatus: String,
     storyMemory: StoryMemory,
@@ -1271,6 +1337,21 @@ private fun StoryChatScreen(
             ) { Text("Copiar chat") }
         }
         HorizontalDivider()
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = onDisconnectNarrator,
+                enabled = narratorConnected && canDisconnectNarrator,
+                modifier = Modifier.weight(1f)
+            ) { Text(if (narratorConnected) "Desconectar Narrador" else "Narrador desconectado") }
+            OutlinedButton(
+                onClick = onDisconnectOrchestrator,
+                enabled = orchestratorConnected && canDisconnectOrchestrator,
+                modifier = Modifier.weight(1f)
+            ) { Text(if (orchestratorConnected) "Desconectar Orquestador" else "Orquestador desconectado") }
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = { backgroundDialogOpen = true }) { Text("Consultar trasfondo") }
         }
@@ -1460,6 +1541,22 @@ private fun StoryChatScreen(
             text = {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                     Text(notice, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(12.dp))
+                    Text("HISTORIAL DE ACTIVIDAD", style = MaterialTheme.typography.labelMedium)
+                    if (activityLog.isEmpty()) {
+                        Text("Todavía no hay eventos registrados.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        activityLog.asReversed().forEach { entry ->
+                            Text(
+                                "${android.text.format.DateFormat.format("dd/MM HH:mm:ss", entry.timestamp)} · ${entry.event}",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                            if (entry.details.isNotBlank()) {
+                                Text(entry.details, style = MaterialTheme.typography.bodySmall)
+                            }
+                            HorizontalDivider()
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -1468,7 +1565,8 @@ private fun StoryChatScreen(
                         onClick = { copyToClipboard("Informe técnico", diagnosticReport) },
                         enabled = diagnosticReport.isNotBlank()
                     ) { Text("Copiar informe") }
-                    TextButton(onClick = { diagnosticsDialogOpen = false }) { Text("Cerrar") }
+                    TextButton(onClick = { copyToClipboard("Historial de actividad", activityLog.joinToString("\n") { "${it.timestamp} · ${it.event} · ${it.details}" }) }, enabled = activityLog.isNotEmpty()) { Text("Copiar actividad") }
+            TextButton(onClick = { diagnosticsDialogOpen = false }) { Text("Cerrar") }
                 }
             }
         )
