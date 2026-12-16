@@ -64,8 +64,10 @@ class NativeLlamaEngine(
         private set
     private val modelInfos = mutableMapOf<EngineRole, String>()
     private val handles = mutableMapOf<EngineRole, Long>()
+    @Volatile private var loadedRoles: Set<EngineRole> = emptySet()
 
     fun modelInfo(role: EngineRole): String = modelInfos[role].orEmpty()
+    fun isModelLoaded(role: EngineRole): Boolean = role in loadedRoles
     private val mutex = Mutex()
 
     companion object {
@@ -73,7 +75,7 @@ class NativeLlamaEngine(
     }
 
     override val isReady: Boolean
-        get() = handles[EngineRole.ORCHESTRATOR] != null && handles[EngineRole.NARRATOR] != null
+        get() = EngineRole.ORCHESTRATOR in loadedRoles && EngineRole.NARRATOR in loadedRoles
 
     suspend fun loadModel(role: EngineRole, fileName: String): Result<Unit> = withContext(Dispatchers.IO) {
         mutex.withLock { runCatching {
@@ -125,6 +127,7 @@ class NativeLlamaEngine(
             modelInfos[role] = roleModelInfo
             lastModelInfo = roleModelInfo
             handles[role] = handle
+            loadedRoles = handles.keys.toSet()
         } }
     }
 
@@ -279,6 +282,7 @@ class NativeLlamaEngine(
 
     private fun unloadModelInternal(role: EngineRole) {
         handles.remove(role)?.let(bridge::nativeUnloadModel)
+        loadedRoles = handles.keys.toSet()
         modelInfos.remove(role)
     }
 
@@ -286,5 +290,6 @@ class NativeLlamaEngine(
         // close() is called during owner teardown; all active operations must be cancelled first.
         handles.values.toList().forEach(bridge::nativeUnloadModel)
         handles.clear()
+        loadedRoles = emptySet()
     }
 }
