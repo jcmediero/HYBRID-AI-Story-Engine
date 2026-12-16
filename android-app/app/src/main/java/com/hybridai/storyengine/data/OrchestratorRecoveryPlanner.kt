@@ -22,6 +22,15 @@ internal data class OrchestratorRecoveryBatch(
 )
 
 internal object OrchestratorRecoveryPlanner {
+    fun hasPendingRecovery(
+        messages: List<RecoveryMessage>,
+        lastProcessedSequence: Long,
+        pendingFlag: Boolean
+    ): Boolean {
+        require(lastProcessedSequence >= 0L) { "El cursor no puede ser negativo." }
+        return pendingFlag || messages.any { !it.isIncomplete && it.sequence > lastProcessedSequence }
+    }
+
     fun plan(
         messages: List<RecoveryMessage>,
         lastProcessedSequence: Long,

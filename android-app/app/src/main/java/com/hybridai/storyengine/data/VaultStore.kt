@@ -38,6 +38,20 @@ data class HistoryMutationResult(
     val persisted: Boolean
 )
 
+data class OrchestratorRecoverySnapshot(
+    val messages: List<ChatMessage>,
+    val recoveryCursor: Long,
+    val pendingFlag: Boolean
+)
+
+/** Consistent in-memory view of one story's canonical knowledge documents. */
+data class StoryKnowledgeSnapshot(
+    val storyMemory: StoryMemory,
+    val segmentedMemory: SegmentedStoryMemory,
+    val narrativeMemory: NarrativeMemory,
+    val personalityMemory: CharacterPersonalityMemory
+)
+
 /** Stable identifiers retained across in-place app upgrades. */
 internal object VaultStorageContract {
     const val PREFERENCES_NAME = "hybrid_vault"
@@ -310,6 +324,12 @@ class VaultStore(context: Context) {
             writeMessagesLocked(storyId, messages, invalidateMemoryUpdate = false)
         }
 
+    /** Synchronous disk confirmation for completed turns; call from Dispatchers.IO. */
+    fun writeMessagesDurably(storyId: String, messages: List<ChatMessage>): List<ChatMessage> =
+        synchronized(memoryUpdateLock) {
+            writeMessagesLocked(storyId, messages, invalidateMemoryUpdate = false, durable = true)
+        }
+
     /**
      * Canonicalize message identities and optionally invalidate recovery in the
      * very same SharedPreferences commit. History edits must never persist with an
@@ -318,7 +338,8 @@ class VaultStore(context: Context) {
     private fun writeMessagesLocked(
         storyId: String,
         messages: List<ChatMessage>,
-        invalidateMemoryUpdate: Boolean
+        invalidateMemoryUpdate: Boolean,
+        durable: Boolean = false
     ): List<ChatMessage> {
         val encoded = preferences.getString("messages_$storyId", null)
         val existing = encoded?.let {
@@ -387,6 +408,13 @@ class VaultStore(context: Context) {
                     .putLong("orchestrator_recovery_cursor_$storyId", 0L)
                     .apply()
             }
+        } else if (durable) {
+            if (!editor.commit()) {
+                // Best-effort fallback is retained, but callers are told the durable
+                // write did not complete and must not report it as confirmed.
+                editor.apply()
+                throw IllegalStateException("No se pudo confirmar en disco el historial de la historia.")
+            }
         } else {
             editor.apply()
         }
@@ -395,6 +423,27 @@ class VaultStore(context: Context) {
 
     fun readOrchestratorRecoveryCursor(storyId: String): Long =
         preferences.getLong("orchestrator_recovery_cursor_$storyId", 0L)
+
+    /** Read one consistent, per-story recovery snapshot for process-resume handling. */
+    fun readOrchestratorRecoverySnapshot(storyId: String): OrchestratorRecoverySnapshot =
+        synchronized(memoryUpdateLock) {
+            OrchestratorRecoverySnapshot(
+                messages = readMessages(storyId),
+                recoveryCursor = preferences.getLong("orchestrator_recovery_cursor_$storyId", 0L),
+                pendingFlag = readMemoryUpdateState(storyId).pending
+            )
+        }
+
+    /** Detect durable backlog even if the process died before setting the pending flag. */
+    fun hasPendingOrchestratorRecovery(storyId: String): Boolean {
+        val snapshot = readOrchestratorRecoverySnapshot(storyId)
+        val history = snapshot.messages.map { message ->
+            RecoveryMessage(message.sequence, message.role, message.text, message.isIncomplete)
+        }
+        return OrchestratorRecoveryPlanner.hasPendingRecovery(
+            history, snapshot.recoveryCursor, snapshot.pendingFlag
+        )
+    }
 
     /**
      * A history mutation invalidates both the recovery cursor and any in-flight
@@ -568,7 +617,26 @@ class VaultStore(context: Context) {
             .getOrElse { StoryMemory() }
     }
 
-    fun writeStoryMemory(storyId: String, memory: StoryMemory) {
+    /**
+     * Read all Narrator-facing knowledge under the same lock used by Orchestrator
+     * commits, preventing a mixed old/new snapshot between memory documents.
+     */
+    fun readStoryKnowledgeSnapshot(story: Story): StoryKnowledgeSnapshot =
+        synchronized(memoryUpdateLock) {
+            val storyMemory = readStoryMemory(story.id).let { memory ->
+                if (memory.protagonistBackground.isBlank() && story.characterBackground.isNotBlank()) {
+                    memory.copy(protagonistBackground = story.characterBackground.take(1200))
+                } else memory
+            }
+            StoryKnowledgeSnapshot(
+                storyMemory = storyMemory,
+                segmentedMemory = readSegmentedStoryMemory(story.id).mergeLegacy(storyMemory, story),
+                narrativeMemory = readNarrativeMemory(story.id),
+                personalityMemory = readPersonalityMemory(story.id)
+            )
+        }
+
+    fun writeStoryMemory(storyId: String, memory: StoryMemory) = synchronized(memoryUpdateLock) {
         preferences.edit().putString("story_memory_$storyId", encrypt(memory.toJson())).apply()
     }
 
@@ -580,11 +648,12 @@ class VaultStore(context: Context) {
         }.getOrElse { SegmentedStoryMemory() }
     }
 
-    fun writeSegmentedStoryMemory(storyId: String, memory: SegmentedStoryMemory) {
-        preferences.edit()
-            .putString("segmented_memory_$storyId", encrypt(memory.toJson()))
-            .apply()
-    }
+    fun writeSegmentedStoryMemory(storyId: String, memory: SegmentedStoryMemory) =
+        synchronized(memoryUpdateLock) {
+            preferences.edit()
+                .putString("segmented_memory_$storyId", encrypt(memory.toJson()))
+                .apply()
+        }
 
     fun readNarrativeMemory(storyId: String): NarrativeMemory {
         val encoded = preferences.getString("narrative_memory_$storyId", null) ?: return NarrativeMemory()
@@ -592,7 +661,7 @@ class VaultStore(context: Context) {
             .getOrElse { NarrativeMemory() }
     }
 
-    fun writeNarrativeMemory(storyId: String, memory: NarrativeMemory) {
+    fun writeNarrativeMemory(storyId: String, memory: NarrativeMemory) = synchronized(memoryUpdateLock) {
         preferences.edit().putString("narrative_memory_$storyId", encrypt(memory.toJson())).apply()
     }
 
@@ -602,9 +671,10 @@ class VaultStore(context: Context) {
             .getOrElse { CharacterPersonalityMemory() }
     }
 
-    fun writePersonalityMemory(storyId: String, memory: CharacterPersonalityMemory) {
-        preferences.edit().putString("personality_memory_$storyId", encrypt(memory.toJson())).apply()
-    }
+    fun writePersonalityMemory(storyId: String, memory: CharacterPersonalityMemory) =
+        synchronized(memoryUpdateLock) {
+            preferences.edit().putString("personality_memory_$storyId", encrypt(memory.toJson())).apply()
+        }
 
     companion object {
         /** Shared by all VaultStore instances to serialize generation checks and commits. */

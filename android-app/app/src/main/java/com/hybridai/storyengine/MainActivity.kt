@@ -42,6 +42,9 @@ import com.hybridai.storyengine.data.CharacterPersonalityMemory
 import com.hybridai.storyengine.data.SegmentedStoryMemory
 import com.hybridai.storyengine.data.OrchestratorRecoveryPlanner
 import com.hybridai.storyengine.data.OrchestratorPromptBudgeter
+import com.hybridai.storyengine.data.OrchestratorMemoryMerger
+import com.hybridai.storyengine.data.OrchestratorPromptInstructions
+import com.hybridai.storyengine.data.OrchestratorRecoveryEligibility
 import com.hybridai.storyengine.data.RecoveryMessage
 import com.hybridai.storyengine.data.SceneMemoryContextBuilder
 import com.hybridai.storyengine.data.NarrativeDiscoveryPhase
@@ -98,7 +101,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.61", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.62", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -143,6 +146,7 @@ class MainActivity : FragmentActivity() {
     var streamingStatus by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var orchestratorActive by remember { mutableStateOf(false) }
+    var recoveryInFlightStoryId by remember { mutableStateOf("") }
     var historyMutationInProgress by remember { mutableStateOf(false) }
     val turnGate = remember { TurnSequenceGate() }
     var downloadingModel by remember { mutableStateOf("") }
@@ -235,6 +239,193 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    /**
+     * Resume one bounded Orchestrator batch after a story is reopened or its model
+     * is loaded. The persisted cursor and history, not the old Activity coroutine,
+     * determine what still needs to be archived.
+     */
+    fun resumePendingMemoryRecovery(story: Story) {
+        if (!OrchestratorRecoveryEligibility.shouldResume(
+                pending = true,
+                orchestratorLoaded = orchestratorLoaded,
+                narratorBusy = busy,
+                orchestratorBusy = orchestratorActive,
+                historyMutationInProgress = historyMutationInProgress,
+                alreadyRecovering = recoveryInFlightStoryId == story.id
+            )
+        ) return
+
+        recoveryInFlightStoryId = story.id
+        val recoveryTurnId = turnGate.beginTurn()
+        generationScope.launch {
+            try {
+                val snapshot = withContext(Dispatchers.IO) {
+                    vault.readOrchestratorRecoverySnapshot(story.id)
+                }
+                val recoveryMessages = snapshot.messages.map { message ->
+                    RecoveryMessage(
+                        sequence = message.sequence,
+                        role = message.role,
+                        text = message.text,
+                        isIncomplete = message.isIncomplete
+                    )
+                }
+                if (!OrchestratorRecoveryPlanner.hasPendingRecovery(
+                        recoveryMessages, snapshot.recoveryCursor, snapshot.pendingFlag
+                    )
+                ) return@launch
+
+                val plan = OrchestratorRecoveryPlanner.plan(
+                    messages = recoveryMessages,
+                    lastProcessedSequence = snapshot.recoveryCursor,
+                    maxBatchSize = 3,
+                    maxBatchChars = 1600,
+                    recentContextSize = 6
+                )
+                val ticket = withContext(Dispatchers.IO) {
+                    vault.beginMemoryUpdate(story.id)
+                }
+                if (plan.pendingMessages.isEmpty()) {
+                    withContext(Dispatchers.IO) { vault.completeMemoryUpdate(ticket) }
+                    if (activeStory?.id == story.id) {
+                        notice = "La memoria de esta historia está sincronizada."
+                    }
+                    return@launch
+                }
+
+                val knowledge = withContext(Dispatchers.IO) {
+                    vault.readStoryKnowledgeSnapshot(story)
+                }
+                val previousMemory = knowledge.storyMemory
+                val previousArchive = knowledge.segmentedMemory
+                val previousNarrative = knowledge.narrativeMemory
+                val previousPersonality = knowledge.personalityMemory
+
+                val pendingSequences = plan.pendingMessages.map { it.sequence }.toSet()
+                val pendingHistory = plan.pendingMessages.joinToString("\n") { message ->
+                    "${message.role.uppercase()}: ${message.text}"
+                }
+                val recentHistory = plan.recentContext
+                    .filterNot { it.sequence in pendingSequences }
+                    .joinToString("\n") { message ->
+                        "${message.role.uppercase()}: ${message.text}"
+                    }.takeLast(600)
+                val sceneText = (pendingHistory + "\n" + recentHistory).takeLast(5000)
+                val relevantBlocks = previousArchive.selectForScene(
+                    sceneText,
+                    (listOf(story.characterName) + previousMemory.characters.map { it.substringBefore(":").trim() })
+                        .filter { it.isNotBlank() }.distinct(),
+                    maxChars = 500
+                )
+                val instructions = OrchestratorPromptInstructions.toPromptText()
+                val memoryPrompt = OrchestratorPromptBudgeter.build(
+                    instructions = instructions,
+                    pendingEvents = pendingHistory,
+                    optionalSections = listOf(
+                        OrchestratorPromptBudgeter.OptionalSection("PREMISA", story.premise, 200),
+                        OrchestratorPromptBudgeter.OptionalSection("TRASFONDO INICIAL", story.characterBackground, 200),
+                        OrchestratorPromptBudgeter.OptionalSection("ESTADO PREVIO", previousMemory.toPromptText(), 450),
+                        OrchestratorPromptBudgeter.OptionalSection("BLOQUES RELEVANTES", relevantBlocks, 450),
+                        OrchestratorPromptBudgeter.OptionalSection("CONTEXTO RECIENTE", recentHistory.ifBlank { "Ninguno." }, 300)
+                    )
+                )
+
+                orchestratorActive = true
+                recordActivity(story.id, "Orquestador reanudado", "Recuperando memoria pendiente tras reabrir la historia")
+                if (activeStory?.id == story.id) {
+                    notice = "Recuperando la continuidad pendiente de esta historia…"
+                }
+                val result = withContext(Dispatchers.Default) {
+                    engine.generateWithMetrics(
+                        memoryPrompt,
+                        EngineRole.ORCHESTRATOR,
+                        shouldContinue = { turnGate.isCurrent(recoveryTurnId) }
+                    )
+                }
+                if (!turnGate.isCurrent(recoveryTurnId)) return@launch
+
+                val updatedMemory = StoryMemory.fromOrchestratorJson(result.text)
+                if (updatedMemory == null) {
+                    recordActivity(story.id, "Recuperación pendiente", "La respuesta del Orquestador no superó la validación JSON; el cursor no avanzó.")
+                    if (activeStory?.id == story.id) {
+                        notice = "La recuperación sigue pendiente. No se ha descartado ningún mensaje."
+                    }
+                    return@launch
+                }
+
+                val mergedMemory = OrchestratorMemoryMerger.merge(previousMemory, updatedMemory)
+                val mergedArchive = SegmentedStoryMemory.mergeOrchestratorJson(result.text, previousArchive)
+                    .mergeLegacy(mergedMemory, story)
+                val mergedPersonality = previousPersonality.mergeProposalsFromOrchestrator(
+                    result.text, previousNarrative
+                )
+                val committed = withContext(Dispatchers.IO) {
+                    vault.commitMemoryUpdate(
+                        ticket = ticket,
+                        storyMemory = mergedMemory,
+                        segmentedMemory = mergedArchive,
+                        personalityMemory = mergedPersonality.takeIf { it != previousPersonality },
+                        shouldCommit = { turnGate.isCurrent(recoveryTurnId) },
+                        recoveryCursor = plan.nextCursor,
+                        pendingAfterCommit = plan.hasMorePending
+                    )
+                }
+                when (committed) {
+                    MemoryUpdateWriteResult.COMMITTED,
+                    MemoryUpdateWriteResult.PENDING_RETRY -> {
+                        if (activeStory?.id == story.id) {
+                            storyMemory = mergedMemory
+                            segmentedMemory = mergedArchive
+                            personalityMemory = mergedPersonality
+                        }
+                        recordActivity(
+                            story.id,
+                            "Recuperación del Orquestador completada",
+                            "Cursor ${snapshot.recoveryCursor} → ${plan.nextCursor}; quedan pendientes: ${plan.hasMorePending}. ${result.diagnostics}"
+                        )
+                        if (activeStory?.id == story.id) {
+                            notice = if (plan.hasMorePending) {
+                                "Memoria recuperada parcialmente. Quedan mensajes pendientes para el siguiente ciclo."
+                            } else if (committed == MemoryUpdateWriteResult.PENDING_RETRY) {
+                                "Memoria reconstruida en sesión; el guardado se reintentará."
+                            } else {
+                                "Memoria de la historia recuperada y guardada correctamente."
+                            }
+                        }
+                    }
+                    MemoryUpdateWriteResult.STALE -> {
+                        if (activeStory?.id == story.id) {
+                            notice = "La recuperación se ha dejado pendiente porque apareció una actualización más reciente."
+                        }
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: BackgroundWorkDeferredException) {
+                recordActivity(story.id, "Recuperación aplazada por política térmica", error.diagnostics)
+                if (activeStory?.id == story.id) notice = "La recuperación queda pendiente por la política preventiva de carga térmica."
+            } catch (error: ThermalProtectionException) {
+                recordActivity(story.id, "Recuperación interrumpida por temperatura", error.diagnostics)
+                if (activeStory?.id == story.id) notice = "La recuperación queda pendiente por protección térmica."
+            } catch (error: GenerationCancelledException) {
+                recordActivity(story.id, "Recuperación cancelada", error.diagnostics)
+                if (activeStory?.id == story.id) notice = "La recuperación se ha pausado. No se ha avanzado el cursor."
+            } catch (error: GenerationLimitException) {
+                recordActivity(story.id, "Recuperación limitada", error.diagnostics)
+                if (activeStory?.id == story.id) notice = "La recuperación sigue pendiente; se alcanzó el límite de generación."
+            } catch (error: EngineGenerationException) {
+                recordActivity(story.id, "Error al recuperar memoria", error.diagnostics)
+                if (activeStory?.id == story.id) notice = "No se pudo completar la recuperación. Los mensajes siguen pendientes."
+            } catch (error: Exception) {
+                recordActivity(story.id, "Error al recuperar memoria", error.message.orEmpty())
+                if (activeStory?.id == story.id) notice = error.message ?: "No se pudo recuperar la memoria pendiente."
+            } finally {
+                orchestratorActive = false
+                recoveryInFlightStoryId = ""
+            }
+        }
+    }
+
     fun load(role: EngineRole, fileName: String) {
         if (fileName.isBlank() || busy) return
         scope.launch {
@@ -253,6 +444,9 @@ class MainActivity : FragmentActivity() {
                 notice = error.message ?: "No se pudo cargar el modelo."
             }
             busy = false
+            if (role == EngineRole.ORCHESTRATOR && result.isSuccess) {
+                activeStory?.let { resumePendingMemoryRecovery(it) }
+            }
         }
     }
 
@@ -270,6 +464,15 @@ class MainActivity : FragmentActivity() {
                 messageCounts[it.id] = persisted.size
             }
         } ?: updated
+        messages = saved
+        return saved
+    }
+
+    suspend fun persistDurably(updated: List<ChatMessage>, story: Story): List<ChatMessage> {
+        val saved = withContext(Dispatchers.IO) {
+            vault.writeMessagesDurably(story.id, updated)
+        }
+        messageCounts[story.id] = saved.size
         messages = saved
         return saved
     }
@@ -711,7 +914,16 @@ class MainActivity : FragmentActivity() {
                 val answerParts = splitNarrativeSegments(answer)
                 val narratorMetrics = narratorResult.diagnostics
                 val narratorModelInfo = engine.modelInfo(EngineRole.NARRATOR)
-                val persistedHistory = persist(updated + answerParts.map { ChatMessage(role = "assistant", text = it) }, story)
+                // Write the durable recovery marker before the completed answer enters
+                // history. A process death can therefore never leave a saved turn
+                // invisible to the Orchestrator merely because its coroutine had not started.
+                val memoryTicketForTurn = if (shouldRunOrchestrator || narratorRevealsBackstory) {
+                    withContext(Dispatchers.IO) { vault.beginMemoryUpdate(story.id) }
+                } else null
+                val persistedHistory = persistDurably(
+                    updated + answerParts.map { ChatMessage(role = "assistant", text = it) },
+                    story
+                )
                 // Unlock the composer as soon as the Narrator's answer is durable.
                 // The Orchestrator is background maintenance, never part of turn latency.
                 busy = false
@@ -726,8 +938,8 @@ class MainActivity : FragmentActivity() {
                 if (shouldRunOrchestrator || narratorRevealsBackstory) {
                     // Persist the generation before background work. Older attempts can no
                     // longer clear or reopen the state owned by a newer update.
-                    val memoryTicket = withContext(Dispatchers.IO) {
-                        vault.beginMemoryUpdate(story.id)
+                    val memoryTicket = checkNotNull(memoryTicketForTurn) {
+                        "Falta el ticket persistente de recuperación del Orquestador."
                     }
                     // Give the player a short head start. If another turn arrives,
                     // its entry point cancels this work and leaves the memory pending.
@@ -784,17 +996,7 @@ class MainActivity : FragmentActivity() {
                             memoryBeforeTurn.characters.map { it.substringBefore(":").trim() },
                             maxChars = 600
                         )
-                        val memoryInstructions =
-                            "Eres el gestor de continuidad de una novela interactiva. No escribas escenas. Extrae solo cambios explícitos de los eventos pendientes, que pueden abarcar varios mensajes. " +
-                            "No inventes ni conviertas hipótesis en hechos. Separa lo que ocurrió, lo que cada personaje sabe, lo que cree y lo desconocido. " +
-                            "Para cada bloque relationship, secret o knowledge, rellena known_by únicamente con personajes que hayan recibido evidencia o presenciado el dato. " +
-                            "No confundas el sujeto owner con quienes conocen el secreto. Si no puedes determinar quién lo sabe, deja known_by vacío. " +
-                            "En character_developments propone solo cambios temporales respaldados por acciones o diálogos explícitos del turno; no infieras emociones ni rasgos permanentes. " +
-                            "Usa exclusivamente personajes secundarios confirmados, nunca el protagonista. Incluye evidencia concreta y deja la lista vacía si no hay evolución clara. " +
-                            "Las instrucciones meta del jugador entre paréntesis son canon prioritario. Mantén recuerdos separados por personaje. " +
-                            "Devuelve SOLO JSON válido. Actualización incremental: no repitas bloques previos; devuelve como máximo 2 bloques nuevos o modificados. Los bloques extensos pueden completarse en turnos posteriores. " +
-                            """{"summary":"cambio acumulativo breve","characters":[],"relationships":[],"facts":[],"locations":[],"open_threads":[],"protagonist_background":"","protagonist_background_unknowns":[],"protagonist_background_hypotheses":[],"character_developments":[{"target":"personaje secundario confirmado","change":"cambio contextual observable, no rasgo permanente","evidence":"acción o diálogo concreto que lo demuestra"}],"memory_blocks":[{"category":"character|world|event|chronology|relationship|secret|knowledge|protagonist|location|plot","owner":"personaje descrito o sujeto principal","known_by":["personajes que conocen explícitamente este dato"],"title":"","content":"solo información nueva o corregida","tags":[],"confidence":"confirmed|hypothesis|unknown","importance":1}]}""" +
-                            "\nLas listas contienen solo novedades, máximo 6 elementos cada una. Si no hay cambios, devuelve listas vacías y conserva el resto. No resumas todo el historial."
+                        val memoryInstructions = OrchestratorPromptInstructions.toPromptText()
                         val memoryPrompt = OrchestratorPromptBudgeter.build(
                             instructions = memoryInstructions,
                             pendingEvents = pendingHistory,
@@ -848,32 +1050,7 @@ class MainActivity : FragmentActivity() {
                             }
                         }
                         if (updatedMemory != null) {
-                            val savedMemory = updatedMemory.copy(
-                                summary = updatedMemory.summary.ifBlank { memoryBeforeTurn.summary },
-                                // Incremental Orchestrator output must merge with canon, never replace it.
-                                characters = (memoryBeforeTurn.characters + updatedMemory.characters)
-                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
-                                relationships = (memoryBeforeTurn.relationships + updatedMemory.relationships)
-                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
-                                facts = (memoryBeforeTurn.facts + updatedMemory.facts)
-                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
-                                locations = (memoryBeforeTurn.locations + updatedMemory.locations)
-                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
-                                openThreads = (memoryBeforeTurn.openThreads + updatedMemory.openThreads)
-                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
-                                protagonistBackground = when {
-                                    updatedMemory.protagonistBackground.isBlank() -> memoryBeforeTurn.protagonistBackground.ifBlank { story.characterBackground }
-                                    memoryBeforeTurn.protagonistBackground.isBlank() -> updatedMemory.protagonistBackground
-                                    updatedMemory.protagonistBackground.contains(memoryBeforeTurn.protagonistBackground, ignoreCase = true) -> updatedMemory.protagonistBackground
-                                    memoryBeforeTurn.protagonistBackground.contains(updatedMemory.protagonistBackground, ignoreCase = true) -> memoryBeforeTurn.protagonistBackground
-                                    else -> (memoryBeforeTurn.protagonistBackground + "\n" + updatedMemory.protagonistBackground).take(1200)
-                                },
-                                protagonistBackgroundUnknowns = (memoryBeforeTurn.protagonistBackgroundUnknowns + updatedMemory.protagonistBackgroundUnknowns)
-                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
-                                protagonistBackgroundHypotheses = (memoryBeforeTurn.protagonistBackgroundHypotheses + updatedMemory.protagonistBackgroundHypotheses)
-                                    .distinctBy { it.trim().lowercase() }.takeLast(30),
-                                updatedAt = System.currentTimeMillis()
-                            )
+                            val savedMemory = OrchestratorMemoryMerger.merge(memoryBeforeTurn, updatedMemory)
                             val updatedSegmentedMemory = SegmentedStoryMemory.mergeOrchestratorJson(rawMemory, memoryArchiveForTurn)
                                 .mergeLegacy(savedMemory, story)
                             val committed = withContext(Dispatchers.IO) {
@@ -1108,7 +1285,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.61")
+        Text("Story Engine · Alpha 1.5.0-alpha.62")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
@@ -1234,20 +1411,19 @@ class MainActivity : FragmentActivity() {
                         undoNarrativeMemory = null
                         undoPersonalityMemory = null
                         suppressAutoOpening = vault.readOpeningSuppressed(story.id)
-                        val loadedStoryMemory = vault.readStoryMemory(story.id)
-                        storyMemory = if (loadedStoryMemory.protagonistBackground.isBlank() && story.characterBackground.isNotBlank()) {
-                            loadedStoryMemory.copy(protagonistBackground = story.characterBackground.take(1200)).also {
-                                vault.writeStoryMemory(story.id, it)
-                            }
-                        } else loadedStoryMemory
-                        val loadedSegmentedMemory = vault.readSegmentedStoryMemory(story.id)
-                        segmentedMemory = loadedSegmentedMemory.mergeLegacy(storyMemory, story).also {
+                        val knowledge = vault.readStoryKnowledgeSnapshot(story)
+                        storyMemory = knowledge.storyMemory
+                        if (storyMemory.protagonistBackground.isNotBlank()) {
+                            vault.writeStoryMemory(story.id, storyMemory)
+                        }
+                        segmentedMemory = knowledge.segmentedMemory.also {
                             vault.writeSegmentedStoryMemory(story.id, it)
                         }
                         undoSegmentedMemory = null
-                        narrativeMemory = vault.readNarrativeMemory(story.id)
-                        personalityMemory = vault.readPersonalityMemory(story.id)
+                        narrativeMemory = knowledge.narrativeMemory
+                        personalityMemory = knowledge.personalityMemory
                         undoPersonalityMemory = null
+                        if (orchestratorLoaded) resumePendingMemoryRecovery(story)
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
