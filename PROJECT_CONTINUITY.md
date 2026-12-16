@@ -397,3 +397,19 @@ The user wants the Orchestrator to keep story memories current in the background
 - Prompt instructions are short, deterministic and added to the stable Narrator system prompt only when non-default. No extra model call, Orchestrator work, polling, timers, sampling/KV/native/backend/thread/thermal changes.
 - Four JVM tests cover legacy fallback, unique compact keys, discrete slider mapping and independent tone/intensity composition.
 - Narrator presence and fourth-wall controls remain separate future work. CI/APK validation pending; no device validation claimed.
+
+## Alpha76 · Narrator presence and fourth wall (in progress)
+
+- Branch: experiment/alpha89-narrator-presence-fourth-wall
+- Base: Alpha75 branch experiment/alpha88-narrator-tone-intensity, commit defa02021fc16d79adad42bcf28fd30dd651cad4.
+- Version: 1.5.0-alpha.76, versionCode 92.
+- Per-story narrator presence modes: invisible (legacy/default), occasional, frequent, and character-in-world.
+- Persona options: neutral, witty, kind, sarcastic, mysterious.
+- Fourth-wall options: never, address player, address reader, or both.
+- Optional narrator character name/description, bounded in prompt assembly.
+- Creation and active-story settings are persisted in the existing encrypted story record; older records use invisible/neutral/never defaults.
+- Invisible mode emits no presence instruction. Presence instructions are added only to the Narrator's stable system prompt. No extra inference, Orchestrator work, timer, polling, sampling/KV/native/backend/thread or thermal policy changes.
+- Orchestrator prompt explicitly excludes narrator meta-commentary from world facts, character actions/dialogue, memory and knowledge. This is a semantic guardrail, not a hard parser boundary; typed narrator-aside segments remain a future improvement if evaluation shows leakage.
+- New JVM tests cover backward-compatible defaults, zero prompt in invisible mode, fourth-wall boundaries, identity constraints and compactness.
+- ADR-016 added. CI/APK/device validation pending.
+- Draft PR and main remain untouched.
