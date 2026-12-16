@@ -7,7 +7,7 @@ import com.hybridai.storyengine.data.StoryMemory
 
 private val NARRATIVE_MARKER_PATTERN = Regex("""\[\[(D|A|N):([^\r\n]{1,60}?)\]\]|\[\[/(D|A|N)\]\]""")
 private val NARRATIVE_MARKER_SANITIZER = Regex("""\[\[/?(?:D|A|N)(?::[^\r\n]{0,80}?)?\]\]""")
-private val NARRATIVE_PARTIAL_MARKER_SANITIZER = Regex("""\[\[/?(?:D|A|N)(?::[^\r\n]*)?$""")
+private val NARRATIVE_PARTIAL_MARKER_SANITIZER = Regex("""\[\[/?(?:D|A|N)(?::[^\r\n]*)?\]?$""")
 private const val NARRATIVE_SEGMENT_SEPARATOR = "\u001eHYBRID_SEGMENT\u001e"
 
 /**
@@ -104,6 +104,11 @@ internal data class NarrativeSegment(
     val kind: String = ChatSegmentKind.NARRATION.key,
     val speakerName: String = ""
 )
+
+/** Canonical event text excludes external narrator asides entirely. */
+internal fun canonicalNarrativeText(segments: List<NarrativeSegment>): String =
+    segments.filterNot { it.kind == ChatSegmentKind.NARRATOR_ASIDE.key }
+        .joinToString("\n") { it.text }
 
 /** Adds speaker attribution to Narrator context without reintroducing protocol tags. */
 internal fun ChatMessage.toNarratorContextText(textOverride: String = text): String =
