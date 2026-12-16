@@ -437,7 +437,7 @@ class VaultStore(context: Context) {
                 .put("isIncomplete", message.isIncomplete)
                 .put("segmentKind", message.segmentKind)
                 .put("speakerName", message.speakerName)
-                        .put("speakerId", message.speakerId)
+                .put("speakerId", message.speakerId)
                 .put("sequence", message.sequence))
         }
         val editor = preferences.edit()
@@ -585,7 +585,7 @@ class VaultStore(context: Context) {
                 .put("isIncomplete", message.isIncomplete)
                 .put("segmentKind", message.segmentKind)
                 .put("speakerName", message.speakerName)
-                        .put("speakerId", message.speakerId)
+                .put("speakerId", message.speakerId)
                 .put("sequence", message.sequence))
         }
         val generation = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId)).first.generation
