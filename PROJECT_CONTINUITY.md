@@ -430,3 +430,17 @@ The user wants the Orchestrator to keep story memories current in the background
 - APK `/mnt/data/HYBRID-AI-Story-Engine-alpha77.apk`: 30,894,119 bytes, SHA-256 `e1bc267077408c5beacc8f75e2c9c760b11ce8ad2ad3ae4df4c14db5bec0c079`. ZIP integrity, AndroidManifest presence, six DEX files, seven ARM64 native libraries and APK v2 signer certificate identity verified. No `apksigner`/`aapt` binary available for a full external signing or manifest decode audit.
 - Device validation pending. Draft PR only; main untouched.
 - ADR-017 added. Draft PR only; main untouched.
+
+
+## Alpha78 · Stable story-scoped speaker identities (in progress)
+
+- Branch: experiment/alpha91-stable-speaker-identities
+- Base: Alpha77 typed narrative segments, branch experiment/alpha90-typed-narrative-segments.
+- Version: 1.5.0-alpha.78, versionCode 94.
+- ChatMessage persists an optional speakerId in the existing encrypted message records. Old records default to an empty ID and are not rewritten solely for migration.
+- NarrativeSpeakerIdentity derives deterministic UUIDs from story ID, segment role and normalized speaker key. Same character name is stable across messages and app launches; IDs cannot collide across stories by construction. Narrator-as-character identity is independent of its display name; player/reader asides have distinct identities; ordinary narration has no speaker identity.
+- Complete and interrupted dialogue segments carry their identity through persistence. The current initial-avatar UI remains unchanged; speakerId is the stable lookup contract for future Character Studio portraits.
+- IDs are local metadata only: never sent to Narrator or Orchestrator. No additional inference, prompt tokens, timers, background jobs, or changes to native inference, KV, sampling, thread counts, backend selection or thermal policy.
+- Added six JVM tests for normalization, repeatability, story scoping, distinct speakers, narrator rename stability, aside target separation and parser integration.
+- Known limitation: a character rename or two characters sharing the same normalized name requires a future explicit Character Studio alias/identity registry. This phase deliberately avoids introducing a half-built character database.
+- CI/APK validation pending. Draft PR only; main untouched. ADR-018 added.
