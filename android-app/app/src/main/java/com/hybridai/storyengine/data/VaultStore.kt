@@ -38,6 +38,12 @@ data class HistoryMutationResult(
     val persisted: Boolean
 )
 
+data class OrchestratorRecoverySnapshot(
+    val messages: List<ChatMessage>,
+    val recoveryCursor: Long,
+    val pendingFlag: Boolean
+)
+
 /** Stable identifiers retained across in-place app upgrades. */
 internal object VaultStorageContract {
     const val PREFERENCES_NAME = "hybrid_vault"
@@ -396,14 +402,25 @@ class VaultStore(context: Context) {
     fun readOrchestratorRecoveryCursor(storyId: String): Long =
         preferences.getLong("orchestrator_recovery_cursor_$storyId", 0L)
 
+    /** Read one consistent, per-story recovery snapshot for process-resume handling. */
+    fun readOrchestratorRecoverySnapshot(storyId: String): OrchestratorRecoverySnapshot =
+        synchronized(memoryUpdateLock) {
+            OrchestratorRecoverySnapshot(
+                messages = readMessages(storyId),
+                recoveryCursor = preferences.getLong("orchestrator_recovery_cursor_$storyId", 0L),
+                pendingFlag = readMemoryUpdateState(storyId).pending
+            )
+        }
+
     /** Detect durable backlog even if the process died before setting the pending flag. */
-    fun hasPendingOrchestratorRecovery(storyId: String): Boolean = synchronized(memoryUpdateLock) {
-        val cursor = preferences.getLong("orchestrator_recovery_cursor_$storyId", 0L)
-        val pending = readMemoryUpdateState(storyId).pending
-        val history = readMessages(storyId).map { message ->
+    fun hasPendingOrchestratorRecovery(storyId: String): Boolean {
+        val snapshot = readOrchestratorRecoverySnapshot(storyId)
+        val history = snapshot.messages.map { message ->
             RecoveryMessage(message.sequence, message.role, message.text, message.isIncomplete)
         }
-        OrchestratorRecoveryPlanner.hasPendingRecovery(history, cursor, pending)
+        return OrchestratorRecoveryPlanner.hasPendingRecovery(
+            history, snapshot.recoveryCursor, snapshot.pendingFlag
+        )
     }
 
     /**
