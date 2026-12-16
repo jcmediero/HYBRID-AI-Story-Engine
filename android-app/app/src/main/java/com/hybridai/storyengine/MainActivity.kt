@@ -1845,6 +1845,8 @@ private fun StoryChatScreen(
     onChangeNarratorPresencePersona: (String) -> Unit,
     onChangeNarratorFourthWall: (String) -> Unit,
     onChangeNarratorCharacterIdentity: (String, String) -> Unit,
+    onSaveCharacter: (StoryCharacter) -> String?,
+    onDeleteCharacter: (String) -> Unit,
     storyMemory: StoryMemory,
     personalityMemory: CharacterPersonalityMemory,
     onApproveEvolution: (String) -> Unit,
@@ -1862,6 +1864,7 @@ private fun StoryChatScreen(
     var deleteTarget by remember(story.id) { mutableStateOf<Pair<Int, ChatMessage>?>(null) }
     var draft by remember(story.id) { mutableStateOf("") }
     var diagnosticsDialogOpen by remember(story.id) { mutableStateOf(false) }
+    var characterStudioOpen by remember(story.id) { mutableStateOf(false) }
     var backgroundDialogOpen by remember(story.id) { mutableStateOf(false) }
     var styleMenuExpanded by remember(story.id) { mutableStateOf(false) }
     var toneMenuExpanded by remember(story.id) { mutableStateOf(false) }
@@ -1895,6 +1898,7 @@ private fun StoryChatScreen(
                 Text(story.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                 Text("Conversación local cifrada", style = MaterialTheme.typography.labelSmall)
             }
+            TextButton(onClick = { characterStudioOpen = true }, enabled = !busy) { Text("Personajes") }
             TextButton(
                 onClick = {
                     val transcript = messages.joinToString("\n\n") { message ->
@@ -2213,6 +2217,14 @@ private fun StoryChatScreen(
             onClick = { diagnosticsDialogOpen = true },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)
         ) { Text("Ver diagnóstico completo") }
+    }
+    if (characterStudioOpen) {
+        CharacterStudioDialog(
+            story = story,
+            onDismiss = { characterStudioOpen = false },
+            onSave = onSaveCharacter,
+            onDelete = onDeleteCharacter
+        )
     }
     if (backgroundDialogOpen) {
         AlertDialog(
