@@ -14,14 +14,19 @@ class NarrativeDiscoveryPhaseTest {
     }
 
     @Test
-    fun memoryReviewsAreBatchedEveryTwoPlayerTurns() {
+    fun memoryReviewsBecomeLessFrequentAfterDiscovery() {
         assertFalse(NarrativeDiscoveryPhase.shouldReviewMemory(1))
         assertTrue(NarrativeDiscoveryPhase.shouldReviewMemory(2))
         assertFalse(NarrativeDiscoveryPhase.shouldReviewMemory(3))
         assertTrue(NarrativeDiscoveryPhase.shouldReviewMemory(4))
         assertFalse(NarrativeDiscoveryPhase.shouldReviewMemory(5))
         assertTrue(NarrativeDiscoveryPhase.shouldReviewMemory(6))
-        assertFalse(NarrativeDiscoveryPhase.shouldReviewMemory(8))
+        assertTrue(NarrativeDiscoveryPhase.shouldReviewMemory(8))
+        assertFalse(NarrativeDiscoveryPhase.shouldReviewMemory(10))
+        assertFalse(NarrativeDiscoveryPhase.shouldReviewMemory(11))
+        assertTrue(NarrativeDiscoveryPhase.shouldReviewMemory(12))
+        assertFalse(NarrativeDiscoveryPhase.shouldReviewMemory(14))
+        assertTrue(NarrativeDiscoveryPhase.shouldReviewMemory(16))
     }
 
     @Test
