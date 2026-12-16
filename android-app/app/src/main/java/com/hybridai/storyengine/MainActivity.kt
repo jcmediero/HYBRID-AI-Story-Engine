@@ -151,6 +151,7 @@ class MainActivity : FragmentActivity() {
     var loadingRole by remember { mutableStateOf<EngineRole?>(null) }
     var orchestratorActive by remember { mutableStateOf(false) }
     var recoveryInFlightStoryId by remember { mutableStateOf("") }
+    var recoveryRunToken by remember { mutableStateOf(0L) }
     var historyMutationInProgress by remember { mutableStateOf(false) }
     val turnGate = remember { TurnSequenceGate() }
     var downloadingModel by remember { mutableStateOf("") }
@@ -261,7 +262,9 @@ class MainActivity : FragmentActivity() {
 
         recoveryInFlightStoryId = story.id
         val recoveryTurnId = turnGate.beginTurn()
+        recoveryRunToken = recoveryTurnId
         generationScope.launch {
+            var ownsOrchestratorSlot = false
             try {
                 val snapshot = withContext(Dispatchers.IO) {
                     vault.readOrchestratorRecoverySnapshot(story.id)
@@ -355,6 +358,7 @@ class MainActivity : FragmentActivity() {
                 ) return@launch
 
                 orchestratorActive = true
+                ownsOrchestratorSlot = true
                 recordActivity(story.id, "Orquestador reanudado", "Recuperando memoria pendiente tras reabrir la historia")
                 if (activeStory?.id == story.id) {
                     notice = "Recuperando la continuidad pendiente de esta historia…"
@@ -444,9 +448,7 @@ class MainActivity : FragmentActivity() {
                 recordActivity(story.id, "Error al recuperar memoria", error.message.orEmpty())
                 if (activeStory?.id == story.id) notice = error.message ?: "No se pudo recuperar la memoria pendiente."
             } finally {
-                orchestratorActive = false
-                recoveryInFlightStoryId = ""
-            }
+                // A recovery that never acquired the engine slot must not clear a newer run.\n                if (ownsOrchestratorSlot) orchestratorActive = false\n                // Only the recovery invocation that still owns this token may release its marker.\n                if (mayReleaseRecoveryRun(recoveryRunToken, recoveryTurnId)) {\n                    recoveryInFlightStoryId = ""\n                    recoveryRunToken = 0L\n                }\n            }
         }
     }
 
