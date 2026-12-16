@@ -7,9 +7,8 @@ set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 # Runtime-dispatched ARM kernels for mobile CPUs.
 set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
-# Experimental: enable GGML's ARM repack backend. On DOTPROD/I8MM devices this
-# can select optimized Q4_K/Q6_K matrix kernels without changing model quantization.
-# Runtime shape/feature checks keep unsupported tensors on their normal CPU path.
+# Experimental: enable GGML's CPU repack backend without changing model quantization.
+# The exact optimized kernel depends on the CPU backend compiled for this build.
 set(GGML_CPU_REPACK ON CACHE BOOL "" FORCE)
 
 set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
