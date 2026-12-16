@@ -96,8 +96,8 @@ internal fun removePersonalityOnlyParentheticalInstructions(text: String): Strin
     }
 
 /**
- * A presentation-only segment. Its text is always free of protocol markers and is
- * the sole content sent to memory, diagnostics and future model context.
+ * A presentation-only segment. Text is marker-free canonical content; speaker
+ * metadata can be projected into compact plain-text labels for model context.
  */
 internal data class NarrativeSegment(
     val text: String,
