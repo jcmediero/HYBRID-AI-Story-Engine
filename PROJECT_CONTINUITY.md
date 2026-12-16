@@ -371,3 +371,16 @@ The user wants the Orchestrator to keep story memories current in the background
 - Production merge algorithms are unchanged. This is deterministic regression coverage for idempotent merge semantics, not an injected SharedPreferences disk-failure test.
 - No new inference, retries, timers, background services, polling, prompt changes, inference parameter changes, native backend changes, thread/batch changes or thermal policy changes.
 - CI run #819 was in progress at handoff; check its conclusion before claiming validation or delivering APK. No device validation claimed.
+
+
+### Alpha74 · Per-story Narrator style presets
+
+- Branch: `experiment/alpha87-narrator-style-profiles`; draft PR #92, based on Alpha73 branch `experiment/alpha86-idempotent-memory-replay`. Main remains untouched.
+- Version `1.5.0-alpha.74`, versionCode 90.
+- Adds compact per-story style presets: balanced, epic fantasy, dark fantasy, horror, friendly/warm, cinematic.
+- Story serialization stores `narratorStyleProfile`; old stories and unknown keys fall back to balanced. The selected style is persisted inside the existing encrypted story record.
+- The new-story UI offers the preset selector and short descriptions. The active story chat also offers a style selector; it is disabled during generation and persists the new profile to the encrypted story list. The change applies to the next Narrator response. Selected style is included in the Narrator system prompt only when non-balanced; it is stable per story and not repeated in each turn message.
+- Preset guidance cannot override NarratorCoreRules v5, player agency, canon or continuity. No Orchestrator work, extra model calls, timers, background jobs, sampling/KV/native/backend/thread/thermal changes.
+- Three JVM tests cover legacy/unknown fallback, compact unique preset keys and distinct horror/dark-fantasy guidance.
+- Free-form sliders, editing the profile mid-story and narrator fourth-wall/persona controls remain future work; not claimed implemented.
+- CI and APK inspection pending; no device validation claimed.

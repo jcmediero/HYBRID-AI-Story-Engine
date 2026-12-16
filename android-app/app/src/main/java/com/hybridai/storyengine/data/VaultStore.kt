@@ -22,7 +22,9 @@ data class Story(
     val characterDescription: String = "",
     val characterBackground: String = "",
     /** Optional player-authored plot outline; interpreted as flexible guidance. */
-    val storyline: String = ""
+    val storyline: String = "",
+    /** Compact per-story Narrator voice preset; unknown values fall back to balanced. */
+    val narratorStyleProfile: String = "balanced"
 )
 
 data class ChatMessage(
@@ -78,7 +80,8 @@ class VaultStore(context: Context) {
                     characterName = item.optString("characterName", ""),
                     characterDescription = item.optString("characterDescription", ""),
                     characterBackground = item.optString("characterBackground", ""),
-                    storyline = item.optString("storyline", "")
+                    storyline = item.optString("storyline", ""),
+                    narratorStyleProfile = item.optString("narratorStyleProfile", "balanced")
                 )
             }
             if ((0 until array.length()).any { array.getJSONObject(it).optString("id").isBlank() }) {
@@ -98,7 +101,8 @@ class VaultStore(context: Context) {
                 .put("characterName", story.characterName)
                 .put("characterDescription", story.characterDescription)
                 .put("characterBackground", story.characterBackground)
-                .put("storyline", story.storyline))
+                .put("storyline", story.storyline)
+                .put("narratorStyleProfile", story.narratorStyleProfile))
         }
         preferences.edit().putString("stories", encrypt(array.toString())).apply()
     }

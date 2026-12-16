@@ -104,7 +104,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.73", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.74", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -124,6 +124,8 @@ class MainActivity : FragmentActivity() {
     var title by remember { mutableStateOf("") }
     var premise by remember { mutableStateOf("") }
     var storyline by remember { mutableStateOf("") }
+    var narratorStyleProfile by remember { mutableStateOf(NarratorStyleProfile.BALANCED.key) }
+    var narratorStyleMenuExpanded by remember { mutableStateOf(false) }
     var protagonistName by remember { mutableStateOf("") }
     var protagonistDescription by remember { mutableStateOf("") }
     var protagonistBackground by remember { mutableStateOf("") }
@@ -828,6 +830,9 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = "Iniciando generación del Narrador…"
                 val narratorSystemPrompt = buildString {
                     append(NarratorCoreRules.toPromptText()).append("\n\n")
+                    NarratorStyleProfile.promptFor(story.narratorStyleProfile).takeIf { it.isNotBlank() }?.let {
+                        append(it).append("\n\n")
+                    }
                     append(
                         "Escribe la escena actual en español natural. Longitud habitual: 30-100 palabras, sin mínimo obligatorio; amplía solo si la escena lo necesita. " +
                         "El historial es memoria, no texto para repetir. Desarrolla gradualmente el trasfondo mediante pistas coherentes y conserva la incertidumbre cuando falten pruebas. " +
@@ -1321,6 +1326,17 @@ class MainActivity : FragmentActivity() {
             onDisconnectOrchestrator = { disconnectEngine(EngineRole.ORCHESTRATOR) },
             streamingText = streamingText,
             streamingStatus = streamingStatus,
+            onChangeNarratorStyle = { selectedKey ->
+                if (!busy && activeStory?.id == currentStory.id) {
+                    val normalizedKey = NarratorStyleProfile.fromKey(selectedKey).key
+                    val updatedStory = currentStory.copy(narratorStyleProfile = normalizedKey)
+                    val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
+                    vault.writeStories(updatedStories)
+                    stories = updatedStories
+                    activeStory = updatedStory
+                    notice = "Estilo del Narrador cambiado a ${NarratorStyleProfile.fromKey(normalizedKey).label}. Se aplicará en la próxima respuesta."
+                }
+            },
             storyMemory = storyMemory,
             personalityMemory = personalityMemory,
             onApproveEvolution = { id ->
@@ -1389,7 +1405,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.73")
+        Text("Story Engine · Alpha 1.5.0-alpha.74")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
@@ -1470,6 +1486,33 @@ class MainActivity : FragmentActivity() {
             placeholder = { Text("Pega aquí el argumento, los hitos o los giros que ya tengas preparados. El Narrador lo usará como guía flexible.") }
         )
         Spacer(Modifier.height(8.dp))
+        Text("Estilo del Narrador", style = MaterialTheme.typography.titleMedium)
+        Text("Elige la voz creativa de esta historia. Puedes cambiarla al crear otra sin alterar las anteriores.", style = MaterialTheme.typography.bodySmall)
+        Box {
+            OutlinedButton(onClick = { narratorStyleMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(NarratorStyleProfile.fromKey(narratorStyleProfile).label)
+            }
+            DropdownMenu(
+                expanded = narratorStyleMenuExpanded,
+                onDismissRequest = { narratorStyleMenuExpanded = false }
+            ) {
+                NarratorStyleProfile.values().forEach { profile ->
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(profile.label)
+                                Text(profile.description, style = MaterialTheme.typography.bodySmall)
+                            }
+                        },
+                        onClick = {
+                            narratorStyleProfile = profile.key
+                            narratorStyleMenuExpanded = false
+                        }
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
         Text("Tu personaje", style = MaterialTheme.typography.titleMedium)
         Text("Define solo lo que ya tengas claro. Nombre, aspecto y pasado pueden descubrirse durante los primeros intercambios.", style = MaterialTheme.typography.bodySmall)
         OutlinedTextField(
@@ -1498,10 +1541,11 @@ class MainActivity : FragmentActivity() {
                     characterName = protagonistName.trim(),
                     characterDescription = protagonistDescription.trim(),
                     characterBackground = protagonistBackground.trim(),
-                    storyline = storyline.trim()
+                    storyline = storyline.trim(),
+                    narratorStyleProfile = narratorStyleProfile
                 )
                 vault.writeStories(stories)
-                title = ""; premise = ""; storyline = ""; protagonistName = ""; protagonistDescription = ""; protagonistBackground = ""
+                title = ""; premise = ""; storyline = ""; protagonistName = ""; protagonistDescription = ""; protagonistBackground = ""; narratorStyleProfile = NarratorStyleProfile.BALANCED.key
                 notice = "Historia guardada. Ábrela para comenzar a conversar."
             }
         }, modifier = Modifier.fillMaxWidth()) { Text("Crear historia") }
@@ -1596,6 +1640,7 @@ private fun StoryChatScreen(
     onDisconnectOrchestrator: () -> Unit,
     streamingText: String,
     streamingStatus: String,
+    onChangeNarratorStyle: (String) -> Unit,
     storyMemory: StoryMemory,
     personalityMemory: CharacterPersonalityMemory,
     onApproveEvolution: (String) -> Unit,
@@ -1614,6 +1659,7 @@ private fun StoryChatScreen(
     var draft by remember(story.id) { mutableStateOf("") }
     var diagnosticsDialogOpen by remember(story.id) { mutableStateOf(false) }
     var backgroundDialogOpen by remember(story.id) { mutableStateOf(false) }
+    var styleMenuExpanded by remember(story.id) { mutableStateOf(false) }
     val context = LocalContext.current
     fun copyToClipboard(label: String, content: String) {
         if (content.isBlank()) {
@@ -1652,6 +1698,31 @@ private fun StoryChatScreen(
                 },
                 enabled = messages.isNotEmpty()
             ) { Text("Copiar chat") }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Narrador: ${NarratorStyleProfile.fromKey(story.narratorStyleProfile).label}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+            Box {
+                TextButton(onClick = { styleMenuExpanded = true }, enabled = !busy) { Text("Cambiar estilo") }
+                DropdownMenu(expanded = styleMenuExpanded, onDismissRequest = { styleMenuExpanded = false }) {
+                    NarratorStyleProfile.values().forEach { profile ->
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(profile.label)
+                                    Text(profile.description, style = MaterialTheme.typography.bodySmall)
+                                }
+                            },
+                            onClick = {
+                                onChangeNarratorStyle(profile.key)
+                                styleMenuExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
         }
         HorizontalDivider()
         Row(
