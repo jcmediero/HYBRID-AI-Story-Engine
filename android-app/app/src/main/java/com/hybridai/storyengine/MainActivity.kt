@@ -35,6 +35,8 @@ import com.hybridai.storyengine.data.ModelRepository
 import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.ChatSegmentKind
 import com.hybridai.storyengine.data.Story
+import com.hybridai.storyengine.data.StoryCharacter
+import com.hybridai.storyengine.data.StoryCharacterCatalog
 import com.hybridai.storyengine.data.VaultStore
 import com.hybridai.storyengine.data.ActivityLogEntry
 import com.hybridai.storyengine.data.MemoryUpdateWriteResult
@@ -107,7 +109,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.79", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.80", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -1426,6 +1428,41 @@ class MainActivity : FragmentActivity() {
                     notice = "Cuarta pared actualizada. Se aplicará en la próxima respuesta."
                 }
             },
+            onSaveCharacter = { candidate ->
+                if (busy || activeStory?.id != currentStory.id) {
+                    "La historia está ocupada. Inténtalo de nuevo cuando termine la generación."
+                } else {
+                    val result = StoryCharacterCatalog.upsert(currentStory, candidate)
+                    if (result.accepted) {
+                        val updatedStory = checkNotNull(result.story)
+                        val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
+                        vault.writeStories(updatedStories)
+                        stories = updatedStories
+                        activeStory = updatedStory
+                        notice = "Personaje «${candidate.name.trim()}» guardado."
+                        null
+                    } else {
+                        when (result.rejection) {
+                            StoryCharacterCatalog.Rejection.INVALID_ID -> "La identidad del personaje no es válida."
+                            StoryCharacterCatalog.Rejection.BLANK_NAME -> "El personaje necesita un nombre."
+                            StoryCharacterCatalog.Rejection.NAME_OR_ALIAS_ALREADY_CLAIMED -> "Ese nombre o alias ya pertenece a otro personaje."
+                            null -> "No se pudo guardar el personaje."
+                        }
+                    }
+                }
+            },
+            onDeleteCharacter = { characterId ->
+                if (!busy && activeStory?.id == currentStory.id) {
+                    val updatedStory = currentStory.copy(
+                        characters = currentStory.characters.filterNot { it.id == characterId }
+                    )
+                    val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
+                    vault.writeStories(updatedStories)
+                    stories = updatedStories
+                    activeStory = updatedStory
+                    notice = "Personaje eliminado del catálogo."
+                }
+            },
             onChangeNarratorCharacterIdentity = { name, description ->
                 if (!busy && activeStory?.id == currentStory.id) {
                     val updatedStory = currentStory.copy(narratorCharacterName = name.trim().take(80), narratorCharacterDescription = description.trim().take(240))
@@ -1501,7 +1538,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.79")
+        Text("Story Engine · Alpha 1.5.0-alpha.80")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
@@ -1808,6 +1845,8 @@ private fun StoryChatScreen(
     onChangeNarratorPresencePersona: (String) -> Unit,
     onChangeNarratorFourthWall: (String) -> Unit,
     onChangeNarratorCharacterIdentity: (String, String) -> Unit,
+    onSaveCharacter: (StoryCharacter) -> String?,
+    onDeleteCharacter: (String) -> Unit,
     storyMemory: StoryMemory,
     personalityMemory: CharacterPersonalityMemory,
     onApproveEvolution: (String) -> Unit,
@@ -1825,6 +1864,7 @@ private fun StoryChatScreen(
     var deleteTarget by remember(story.id) { mutableStateOf<Pair<Int, ChatMessage>?>(null) }
     var draft by remember(story.id) { mutableStateOf("") }
     var diagnosticsDialogOpen by remember(story.id) { mutableStateOf(false) }
+    var characterStudioOpen by remember(story.id) { mutableStateOf(false) }
     var backgroundDialogOpen by remember(story.id) { mutableStateOf(false) }
     var styleMenuExpanded by remember(story.id) { mutableStateOf(false) }
     var toneMenuExpanded by remember(story.id) { mutableStateOf(false) }
@@ -1858,6 +1898,7 @@ private fun StoryChatScreen(
                 Text(story.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                 Text("Conversación local cifrada", style = MaterialTheme.typography.labelSmall)
             }
+            TextButton(onClick = { characterStudioOpen = true }, enabled = !busy) { Text("Personajes") }
             TextButton(
                 onClick = {
                     val transcript = messages.joinToString("\n\n") { message ->
@@ -2176,6 +2217,14 @@ private fun StoryChatScreen(
             onClick = { diagnosticsDialogOpen = true },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)
         ) { Text("Ver diagnóstico completo") }
+    }
+    if (characterStudioOpen) {
+        CharacterStudioDialog(
+            story = story,
+            onDismiss = { characterStudioOpen = false },
+            onSave = onSaveCharacter,
+            onDelete = onDeleteCharacter
+        )
     }
     if (backgroundDialogOpen) {
         AlertDialog(

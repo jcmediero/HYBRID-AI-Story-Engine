@@ -456,6 +456,22 @@ The user wants the Orchestrator to keep story memories current in the background
 - Deterministic initial character IDs reuse the previous speaker ID algorithm. Registering an existing character therefore preserves historical dialogue identity. Renaming through upsert retains the former canonical name as an alias; canonical names and aliases are checked for normalized collisions.
 - Typed character dialogue resolves canonical names and aliases through the catalog. Unknown speakers continue using the deterministic fallback identity. Narrator-as-character and external narrator asides retain their separate identity rules.
 - Catalog records are not automatically inserted into prompts or memory. No Orchestrator call, background job, prompt tokens, image/file access, native inference changes, KV/sampling/thread/backend/thermal changes.
-- Added eleven JVM tests for legacy compatibility, JSON round-trip, malformed and duplicate entry handling, identity compatibility, alias-based rename, collision rejection, invalid/blank identities and removal.
-- This is the data foundation only; no Character Studio UI or portrait generation in this phase.
-- CI/APK validation pending. Draft PR only; main untouched. ADR-019 added.
+- Added twelve JVM tests for legacy compatibility, JSON round-trip, malformed and duplicate entry handling, identity compatibility, alias-based rename, collision rejection, invalid/blank identities, removal and idempotent upsert.
+- GitHub Actions run 49925180545 completed successfully: all twelve JVM tests, Android debug APK build and artifact upload passed.
+- APK inspected: 30,916,843 bytes; ZIP integrity valid; manifest present; six DEX files; seven ARM64 native libraries; APK v2 signing block structure and certificate fingerprint match the established update-signing identity. SHA-256: f5c96445549273112874dfc1eddaae273381232005b4beb09eb0400d9cf99765. Full apksigner verification was unavailable.
+- Alpha79 is the data foundation only; Character Studio UI is implemented in Alpha80. Draft PR #97 remains unmerged; main untouched. ADR-019 added.
+
+
+## Alpha80 · Character Studio (in progress)
+
+- Branch: experiment/alpha93-character-studio-ui
+- Base: Alpha79 character catalog foundation, branch experiment/alpha92-character-catalog-foundation.
+- Version: 1.5.0-alpha.80, versionCode 96.
+- Adds a Character Studio entry point in the active story chat. Users can create, edit and delete per-story supporting-character records.
+- Editor fields: canonical name, comma-separated aliases, description/personality and background. Catalog upsert preserves stable IDs and previous names as aliases; normalized name/alias collisions are rejected with feedback.
+- Changes persist through the existing encrypted story record. Protagonist data remains in its existing separate fields and is not silently merged into the supporting-character catalog.
+- Deleting a catalog entry does not rewrite historic messages; their saved text and speaker labels remain intact.
+- Portrait and reference-image fields remain reserved metadata. No image generation, file access or download is included.
+- Character descriptions/backgrounds are not added to Narrator or Orchestrator prompts. No inference, memory maintenance, timers, background jobs, native inference, KV, sampling, CPU dispatch, thread-count or thermal-policy changes.
+- Added CharacterStudio.kt as a separate Compose UI component. Alpha80 GitHub Actions run 49925769121 completed successfully: JVM regression-test step, Android debug APK build and artifact upload all passed. APK inspected: 30,985,435 bytes; ZIP integrity valid; manifest present; six DEX; seven ARM64 libraries; APK v2 signing block and certificate identity match established update-signing identity. SHA-256: 5e522901275e5158cd0a6f5fe573934842ed53476775c32974936aad227fbb8d. Full external apksigner verification unavailable. No device validation yet.
+- Draft PR #98 only; main untouched. ADR-020 added.
