@@ -265,6 +265,7 @@ class MainActivity : FragmentActivity() {
         recoveryRunToken = recoveryTurnId
         generationScope.launch {
             var ownsOrchestratorSlot = false
+            var continueRecoveryAfterRun = false
             try {
                 val snapshot = withContext(Dispatchers.IO) {
                     vault.readOrchestratorRecoverySnapshot(story.id)
@@ -401,6 +402,7 @@ class MainActivity : FragmentActivity() {
                 when (committed) {
                     MemoryUpdateWriteResult.COMMITTED,
                     MemoryUpdateWriteResult.PENDING_RETRY -> {
+                        continueRecoveryAfterRun = plan.hasMorePending
                         if (activeStory?.id == story.id) {
                             storyMemory = mergedMemory
                             segmentedMemory = mergedArchive
@@ -454,6 +456,15 @@ class MainActivity : FragmentActivity() {
                 if (mayReleaseRecoveryRun(recoveryRunToken, recoveryTurnId)) {
                     recoveryInFlightStoryId = ""
                     recoveryRunToken = 0L
+                }
+            }
+            // Drain durable backlog in small, spaced batches only while this story remains open.
+            if (continueRecoveryAfterRun) {
+                generationScope.launch {
+                    delay(5_000)
+                    if (activeStory?.id == story.id && !busy && !historyMutationInProgress && !orchestratorActive) {
+                        resumePendingMemoryRecovery(story)
+                    }
                 }
             }
         }
