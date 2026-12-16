@@ -484,3 +484,10 @@ The user wants the Orchestrator to keep story memories current in the background
 - `MainActivity` declares orientation/screen-size configuration changes so Compose state and Activity-scoped generation are not destroyed by a normal portrait/landscape rotation. This is a targeted lifecycle fix, not a forced portrait lock.
 - Pagination remains a dedicated storage migration, not a cosmetic `LazyColumn` slice. Current `VaultStore` keeps one encrypted JSON history value and read/write operations materialize or rewrite the full list. A proper solution needs page/chunk storage, backward-compatible migration, sequence/recovery integration, and bounded UI state. Do not claim pagination or memory reduction until those layers are implemented and tested.
 - NarratorCoreRules v5 already contains anti-repetition and scene-progression rules. Further work should improve compact dynamic scene-state continuity and tests, not simply add more permanent prompt text.
+
+### Confirmed pagination architecture (ADR-022, implementation pending)
+- The intended UX is newest 30 messages on opening; at the top edge, a contextual control loads the preceding 30. An explicit "Mostrar todo" option may load the remainder. No permanent toolbar or pagination control should occupy chat space.
+- Keep archive storage independent from Compose state: encrypted sequence-addressable chunks, append to the active chunk, and a small manifest. Avoid UI-only slicing of the current all-messages list.
+- Legacy migration must be restart-safe: validate/repair sequence IDs, write chunks, verify count and decryptability, publish manifest only after verification, retain legacy data until commit is confirmed.
+- Narrator receives bounded recent chat plus selected memory retrieval; Orchestrator recovery and history edits iterate all archive pages off the UI thread. Every original message remains available and unchanged.
+- Required acceptance tests include interrupted migration retry, page boundary ordering, append safety, full-history equivalence, delete/undo across chunks, story deletion cleanup and scroll-anchor preservation.
