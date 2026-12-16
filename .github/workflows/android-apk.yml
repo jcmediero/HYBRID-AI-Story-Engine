@@ -7,7 +7,7 @@ on:
       - 'android-app/**'
       - 'tools/bootstrap_llama_cpp.sh'
       - 'tools/bootstrap_llama_cpp.ps1'
-      - 'tools/patches/**'
+      - 'tools/patch_llama_android_i8mm.py'
       - '.github/workflows/android-apk.yml'
 
 concurrency:
