@@ -15,14 +15,6 @@ class OrchestratorRecoveryEligibilityTest {
 
     @Test
     fun neverStartsRecoveryWithoutPendingWorkOrWhileAnotherTaskOwnsTheEngine() {
-        val safe = mapOf(
-            "pending" to false,
-            "orchestratorLoaded" to true,
-            "narratorBusy" to false,
-            "orchestratorBusy" to false,
-            "historyMutationInProgress" to false,
-            "alreadyRecovering" to false
-        )
         assertFalse(OrchestratorRecoveryEligibility.shouldResume(
             pending = false, orchestratorLoaded = true, narratorBusy = false,
             orchestratorBusy = false, historyMutationInProgress = false, alreadyRecovering = false
