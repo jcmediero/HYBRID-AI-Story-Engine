@@ -17,4 +17,4 @@ Version: 1.5.0-alpha.81 (versionCode 97)
 - Scene repetition already has explicit NarratorCoreRules v5 guidance. The next narrative pass will focus on supplying compact scene-state/evolution context and regression cases rather than duplicating more static prompt instructions.
 
 ## Validation
-- Pending CI and source review.
+- Source review corrected the panel's nested Compose scope before CI. Automated JVM tests and Android build are triggered from the final source revision.
