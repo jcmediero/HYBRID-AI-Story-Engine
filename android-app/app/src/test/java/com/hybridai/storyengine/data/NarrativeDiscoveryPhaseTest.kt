@@ -27,15 +27,15 @@ class NarrativeDiscoveryPhaseTest {
     @Test
     fun emptyIdeaProducesAnOpenNonPrescriptiveOpening() {
         val directive = NarrativeDiscoveryPhase.openingDirective(false)
-        assertTrue(directive.contains("no impongas género"))
-        assertTrue(directive.contains("permita al jugador definir el rumbo"))
+        assertTrue(directive.contains("situación abierta sin fijar género"))
+        assertTrue(directive.contains("Deja al jugador elegir el rumbo"))
     }
 
     @Test
     fun suppliedIdeaRemainsAFlexibleStartingPoint() {
         val directive = NarrativeDiscoveryPhase.openingDirective(true)
-        assertTrue(directive.contains("punto de partida flexible"))
-        assertTrue(directive.contains("no cierres el conflicto"))
+        assertTrue(directive.contains("usa la idea como semilla"))
+        assertTrue(directive.contains("no como trama cerrada"))
     }
 
     @Test
