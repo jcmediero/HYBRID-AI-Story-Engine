@@ -540,9 +540,13 @@ class VaultStore(context: Context) {
                     .put("event", item.event)
                     .put("details", item.details))
             }
-            preferences.edit()
-                .putString("activity_log_$storyId", encrypt(array.toString()))
+            val encoded = encrypt(array.toString())
+            val persisted = preferences.edit()
+                .putString("activity_log_$storyId", encoded)
                 .commit()
+            if (!persisted) {
+                preferences.edit().putString("activity_log_$storyId", encoded).apply()
+            }
             updated
         }
 
