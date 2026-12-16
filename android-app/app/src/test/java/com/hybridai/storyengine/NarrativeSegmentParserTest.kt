@@ -117,4 +117,16 @@ class NarrativeSegmentParserTest {
         assertEquals("Hola", parts.single().text)
         assertEquals(ChatSegmentKind.CHARACTER_DIALOGUE.key, parts.single().kind)
     }
+
+    @Test
+    fun narratorContextKeepsSpeakerAttributionWithoutProtocolMarkers() {
+        val dialogue = com.hybridai.storyengine.data.ChatMessage(
+            role = "assistant",
+            text = "No pienso marcharme.",
+            segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key,
+            speakerName = "Aria"
+        )
+        assertEquals("Aria dijo: No pienso marcharme.", dialogue.toNarratorContextText())
+        assertFalse(dialogue.toNarratorContextText().contains("[["))
+    }
 }
