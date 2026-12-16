@@ -293,18 +293,13 @@ class MainActivity : FragmentActivity() {
                     return@launch
                 }
 
-                val previousMemory = withContext(Dispatchers.IO) {
-                    vault.readStoryMemory(story.id)
+                val knowledge = withContext(Dispatchers.IO) {
+                    vault.readStoryKnowledgeSnapshot(story)
                 }
-                val previousArchive = withContext(Dispatchers.IO) {
-                    vault.readSegmentedStoryMemory(story.id).mergeLegacy(previousMemory, story)
-                }
-                val previousNarrative = withContext(Dispatchers.IO) {
-                    vault.readNarrativeMemory(story.id)
-                }
-                val previousPersonality = withContext(Dispatchers.IO) {
-                    vault.readPersonalityMemory(story.id)
-                }
+                val previousMemory = knowledge.storyMemory
+                val previousArchive = knowledge.segmentedMemory
+                val previousNarrative = knowledge.narrativeMemory
+                val previousPersonality = knowledge.personalityMemory
 
                 val pendingSequences = plan.pendingMessages.map { it.sequence }.toSet()
                 val pendingHistory = plan.pendingMessages.joinToString("\n") { message ->
@@ -1416,19 +1411,17 @@ class MainActivity : FragmentActivity() {
                         undoNarrativeMemory = null
                         undoPersonalityMemory = null
                         suppressAutoOpening = vault.readOpeningSuppressed(story.id)
-                        val loadedStoryMemory = vault.readStoryMemory(story.id)
-                        storyMemory = if (loadedStoryMemory.protagonistBackground.isBlank() && story.characterBackground.isNotBlank()) {
-                            loadedStoryMemory.copy(protagonistBackground = story.characterBackground.take(1200)).also {
-                                vault.writeStoryMemory(story.id, it)
-                            }
-                        } else loadedStoryMemory
-                        val loadedSegmentedMemory = vault.readSegmentedStoryMemory(story.id)
-                        segmentedMemory = loadedSegmentedMemory.mergeLegacy(storyMemory, story).also {
+                        val knowledge = vault.readStoryKnowledgeSnapshot(story)
+                        storyMemory = knowledge.storyMemory
+                        if (storyMemory.protagonistBackground.isNotBlank()) {
+                            vault.writeStoryMemory(story.id, storyMemory)
+                        }
+                        segmentedMemory = knowledge.segmentedMemory.also {
                             vault.writeSegmentedStoryMemory(story.id, it)
                         }
                         undoSegmentedMemory = null
-                        narrativeMemory = vault.readNarrativeMemory(story.id)
-                        personalityMemory = vault.readPersonalityMemory(story.id)
+                        narrativeMemory = knowledge.narrativeMemory
+                        personalityMemory = knowledge.personalityMemory
                         undoPersonalityMemory = null
                         if (orchestratorLoaded) resumePendingMemoryRecovery(story)
                     },
