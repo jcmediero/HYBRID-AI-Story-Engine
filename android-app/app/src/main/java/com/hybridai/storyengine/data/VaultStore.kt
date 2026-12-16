@@ -636,7 +636,7 @@ class VaultStore(context: Context) {
             )
         }
 
-    fun writeStoryMemory(storyId: String, memory: StoryMemory) {
+    fun writeStoryMemory(storyId: String, memory: StoryMemory) = synchronized(memoryUpdateLock) {
         preferences.edit().putString("story_memory_$storyId", encrypt(memory.toJson())).apply()
     }
 
@@ -648,11 +648,12 @@ class VaultStore(context: Context) {
         }.getOrElse { SegmentedStoryMemory() }
     }
 
-    fun writeSegmentedStoryMemory(storyId: String, memory: SegmentedStoryMemory) {
-        preferences.edit()
-            .putString("segmented_memory_$storyId", encrypt(memory.toJson()))
-            .apply()
-    }
+    fun writeSegmentedStoryMemory(storyId: String, memory: SegmentedStoryMemory) =
+        synchronized(memoryUpdateLock) {
+            preferences.edit()
+                .putString("segmented_memory_$storyId", encrypt(memory.toJson()))
+                .apply()
+        }
 
     fun readNarrativeMemory(storyId: String): NarrativeMemory {
         val encoded = preferences.getString("narrative_memory_$storyId", null) ?: return NarrativeMemory()
@@ -660,7 +661,7 @@ class VaultStore(context: Context) {
             .getOrElse { NarrativeMemory() }
     }
 
-    fun writeNarrativeMemory(storyId: String, memory: NarrativeMemory) {
+    fun writeNarrativeMemory(storyId: String, memory: NarrativeMemory) = synchronized(memoryUpdateLock) {
         preferences.edit().putString("narrative_memory_$storyId", encrypt(memory.toJson())).apply()
     }
 
@@ -670,9 +671,10 @@ class VaultStore(context: Context) {
             .getOrElse { CharacterPersonalityMemory() }
     }
 
-    fun writePersonalityMemory(storyId: String, memory: CharacterPersonalityMemory) {
-        preferences.edit().putString("personality_memory_$storyId", encrypt(memory.toJson())).apply()
-    }
+    fun writePersonalityMemory(storyId: String, memory: CharacterPersonalityMemory) =
+        synchronized(memoryUpdateLock) {
+            preferences.edit().putString("personality_memory_$storyId", encrypt(memory.toJson())).apply()
+        }
 
     companion object {
         /** Shared by all VaultStore instances to serialize generation checks and commits. */
