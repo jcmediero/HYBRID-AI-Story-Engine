@@ -1542,7 +1542,6 @@ class MainActivity : FragmentActivity() {
             }
         }
         Spacer(Modifier.height(8.dp))
-        Spacer(Modifier.height(8.dp))
         Text("Tono emocional", style = MaterialTheme.typography.titleSmall)
         Text("Define la actitud emocional de la voz, independiente del género.", style = MaterialTheme.typography.bodySmall)
         Box {
