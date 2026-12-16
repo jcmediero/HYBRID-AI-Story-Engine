@@ -1937,96 +1937,98 @@ private fun StoryChatScreen(
         }
         if (narratorSettingsExpanded) {
             Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Narrador: ${NarratorStyleProfile.fromKey(story.narratorStyleProfile).label}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-            Box {
-                TextButton(onClick = { styleMenuExpanded = true }, enabled = !busy) { Text("Cambiar estilo") }
-                DropdownMenu(expanded = styleMenuExpanded, onDismissRequest = { styleMenuExpanded = false }) {
-                    NarratorStyleProfile.values().forEach { profile ->
-                        DropdownMenuItem(
-                            text = {
-                                Column {
-                                    Text(profile.label)
-                                    Text(profile.description, style = MaterialTheme.typography.bodySmall)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Narrador: ${NarratorStyleProfile.fromKey(story.narratorStyleProfile).label}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                Box {
+                    TextButton(onClick = { styleMenuExpanded = true }, enabled = !busy) { Text("Cambiar estilo") }
+                    DropdownMenu(expanded = styleMenuExpanded, onDismissRequest = { styleMenuExpanded = false }) {
+                        NarratorStyleProfile.values().forEach { profile ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(profile.label)
+                                        Text(profile.description, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                },
+                                onClick = {
+                                    onChangeNarratorStyle(profile.key)
+                                    styleMenuExpanded = false
                                 }
-                            },
-                            onClick = {
-                                onChangeNarratorStyle(profile.key)
-                                styleMenuExpanded = false
-                            }
-                        )
+                            )
+                        }
                     }
                 }
             }
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("Tono: ${NarratorTone.fromKey(story.narratorTone).label}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-            Box {
-                TextButton(onClick = { toneMenuExpanded = true }, enabled = !busy) { Text("Cambiar tono") }
-                DropdownMenu(expanded = toneMenuExpanded, onDismissRequest = { toneMenuExpanded = false }) {
-                    NarratorTone.values().forEach { tone ->
-                        DropdownMenuItem(
-                            text = { Column { Text(tone.label); Text(tone.description, style = MaterialTheme.typography.bodySmall) } },
-                            onClick = { onChangeNarratorTone(tone.key); toneMenuExpanded = false }
-                        )
-                    }
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Presencia: ${NarratorPresenceMode.fromKey(story.narratorPresenceMode).label}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
-            Box {
-                TextButton(onClick = { presenceMenuExpanded = true }, enabled = !busy) { Text("Cambiar presencia") }
-                DropdownMenu(expanded = presenceMenuExpanded, onDismissRequest = { presenceMenuExpanded = false }) {
-                    NarratorPresenceMode.values().forEach { mode ->
-                        DropdownMenuItem(text = { Text(mode.label) }, onClick = { onChangeNarratorPresence(mode.key); presenceMenuExpanded = false })
-                    }
-                }
-            }
-        }
-        if (NarratorPresenceMode.fromKey(story.narratorPresenceMode) != NarratorPresenceMode.INVISIBLE) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Personalidad: ${NarratorPresencePersona.fromKey(story.narratorPresencePersona).label}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Tono: ${NarratorTone.fromKey(story.narratorTone).label}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
                 Box {
-                    TextButton(onClick = { presencePersonaMenuExpanded = true }, enabled = !busy) { Text("Cambiar") }
-                    DropdownMenu(expanded = presencePersonaMenuExpanded, onDismissRequest = { presencePersonaMenuExpanded = false }) {
-                        NarratorPresencePersona.values().forEach { persona -> DropdownMenuItem(text = { Text(persona.label) }, onClick = { onChangeNarratorPresencePersona(persona.key); presencePersonaMenuExpanded = false }) }
+                    TextButton(onClick = { toneMenuExpanded = true }, enabled = !busy) { Text("Cambiar tono") }
+                    DropdownMenu(expanded = toneMenuExpanded, onDismissRequest = { toneMenuExpanded = false }) {
+                        NarratorTone.values().forEach { tone ->
+                            DropdownMenuItem(
+                                text = { Column { Text(tone.label); Text(tone.description, style = MaterialTheme.typography.bodySmall) } },
+                                onClick = { onChangeNarratorTone(tone.key); toneMenuExpanded = false }
+                            )
+                        }
                     }
                 }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Cuarta pared: ${NarratorFourthWall.fromKey(story.narratorFourthWall).label}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                Text("Presencia: ${NarratorPresenceMode.fromKey(story.narratorPresenceMode).label}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
                 Box {
-                    TextButton(onClick = { fourthWallMenuExpanded = true }, enabled = !busy) { Text("Cambiar") }
-                    DropdownMenu(expanded = fourthWallMenuExpanded, onDismissRequest = { fourthWallMenuExpanded = false }) {
-                        NarratorFourthWall.values().forEach { wall -> DropdownMenuItem(text = { Text(wall.label) }, onClick = { onChangeNarratorFourthWall(wall.key); fourthWallMenuExpanded = false }) }
+                    TextButton(onClick = { presenceMenuExpanded = true }, enabled = !busy) { Text("Cambiar presencia") }
+                    DropdownMenu(expanded = presenceMenuExpanded, onDismissRequest = { presenceMenuExpanded = false }) {
+                        NarratorPresenceMode.values().forEach { mode ->
+                            DropdownMenuItem(text = { Text(mode.label) }, onClick = { onChangeNarratorPresence(mode.key); presenceMenuExpanded = false })
+                        }
                     }
                 }
             }
-            if (NarratorPresenceMode.fromKey(story.narratorPresenceMode) == NarratorPresenceMode.CHARACTER) {
-                OutlinedTextField(narratorIdentityNameDraft, { narratorIdentityNameDraft = it }, label = { Text("Identidad del Narrador") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy)
-                OutlinedTextField(narratorIdentityDescriptionDraft, { narratorIdentityDescriptionDraft = it }, label = { Text("Descripción del Narrador") }, modifier = Modifier.fillMaxWidth(), minLines = 2, enabled = !busy)
-                TextButton(onClick = { onChangeNarratorCharacterIdentity(narratorIdentityNameDraft, narratorIdentityDescriptionDraft) }, enabled = !busy && (narratorIdentityNameDraft != story.narratorCharacterName || narratorIdentityDescriptionDraft != story.narratorCharacterDescription)) { Text("Guardar identidad") }
+            if (NarratorPresenceMode.fromKey(story.narratorPresenceMode) != NarratorPresenceMode.INVISIBLE) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Personalidad: ${NarratorPresencePersona.fromKey(story.narratorPresencePersona).label}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                    Box {
+                        TextButton(onClick = { presencePersonaMenuExpanded = true }, enabled = !busy) { Text("Cambiar") }
+                        DropdownMenu(expanded = presencePersonaMenuExpanded, onDismissRequest = { presencePersonaMenuExpanded = false }) {
+                            NarratorPresencePersona.values().forEach { persona -> DropdownMenuItem(text = { Text(persona.label) }, onClick = { onChangeNarratorPresencePersona(persona.key); presencePersonaMenuExpanded = false }) }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Cuarta pared: ${NarratorFourthWall.fromKey(story.narratorFourthWall).label}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                    Box {
+                        TextButton(onClick = { fourthWallMenuExpanded = true }, enabled = !busy) { Text("Cambiar") }
+                        DropdownMenu(expanded = fourthWallMenuExpanded, onDismissRequest = { fourthWallMenuExpanded = false }) {
+                            NarratorFourthWall.values().forEach { wall -> DropdownMenuItem(text = { Text(wall.label) }, onClick = { onChangeNarratorFourthWall(wall.key); fourthWallMenuExpanded = false }) }
+                        }
+                    }
+                }
+                if (NarratorPresenceMode.fromKey(story.narratorPresenceMode) == NarratorPresenceMode.CHARACTER) {
+                    OutlinedTextField(narratorIdentityNameDraft, { narratorIdentityNameDraft = it }, label = { Text("Identidad del Narrador") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy)
+                    OutlinedTextField(narratorIdentityDescriptionDraft, { narratorIdentityDescriptionDraft = it }, label = { Text("Descripción del Narrador") }, modifier = Modifier.fillMaxWidth(), minLines = 2, enabled = !busy)
+                    TextButton(onClick = { onChangeNarratorCharacterIdentity(narratorIdentityNameDraft, narratorIdentityDescriptionDraft) }, enabled = !busy && (narratorIdentityNameDraft != story.narratorCharacterName || narratorIdentityDescriptionDraft != story.narratorCharacterDescription)) { Text("Guardar identidad") }
+                }
             }
-        }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
-            Text("Intensidad: ${NarratorIntensity.fromKey(story.narratorIntensity).label}", style = MaterialTheme.typography.labelMedium)
-            Slider(
-                value = intensitySliderValue,
-                onValueChange = { intensitySliderValue = it },
-                onValueChangeFinished = { onChangeNarratorIntensity(NarratorIntensity.fromLevel(intensitySliderValue.roundToInt()).key) },
-                valueRange = 0f..4f,
-                steps = 3,
-                enabled = !busy
-            )
-            Text(NarratorIntensity.fromKey(story.narratorIntensity).description, style = MaterialTheme.typography.bodySmall)
-        }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
+                Text("Intensidad: ${NarratorIntensity.fromKey(story.narratorIntensity).label}", style = MaterialTheme.typography.labelMedium)
+                Slider(
+                    value = intensitySliderValue,
+                    onValueChange = { intensitySliderValue = it },
+                    onValueChangeFinished = { onChangeNarratorIntensity(NarratorIntensity.fromLevel(intensitySliderValue.roundToInt()).key) },
+                    valueRange = 0f..4f,
+                    steps = 3,
+                    enabled = !busy
+                )
+                Text(NarratorIntensity.fromKey(story.narratorIntensity).description, style = MaterialTheme.typography.bodySmall)
+            }
+                }
+            }
             }
         }
         HorizontalDivider()
