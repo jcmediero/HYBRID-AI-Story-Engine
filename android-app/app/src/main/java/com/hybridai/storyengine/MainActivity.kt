@@ -43,6 +43,7 @@ import com.hybridai.storyengine.data.OrchestratorRecoveryPlanner
 import com.hybridai.storyengine.data.OrchestratorPromptBudgeter
 import com.hybridai.storyengine.data.RecoveryMessage
 import com.hybridai.storyengine.data.SceneMemoryContextBuilder
+import com.hybridai.storyengine.data.NarrativeDiscoveryPhase
 import com.hybridai.storyengine.engine.EngineGenerationException
 import com.hybridai.storyengine.engine.EngineRole
 import com.hybridai.storyengine.engine.EngineRuntime
@@ -450,8 +451,11 @@ class MainActivity : FragmentActivity() {
                 Regex("""(?iu)\b(recuerdo|recordé|recordaba|pasado|antes|infancia|niñez|familia|madre|padre|hermana|hermano|nací|crecí|vivía|trabajaba|origen|cuando era|de pequeño|de pequeña)\b""")
                     .containsMatchIn(promptText)
             val pendingMemoryUpdate = vault.readMemoryUpdatePending(story.id)
+            val playerTurnCount = updated.count { it.role == "user" }
+            val discoveryReviewDue = !isOpening && !isContinuation && promptText.isNotBlank() &&
+                NarrativeDiscoveryPhase.shouldReviewMemory(playerTurnCount)
             val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation &&
-                (pendingMemoryUpdate || continuityTrigger || backgroundClueTrigger)
+                (pendingMemoryUpdate || continuityTrigger || backgroundClueTrigger || discoveryReviewDue)
             val orchestratorSkipReason = when {
                 !orchestratorLoaded -> "modelo no cargado"
                 isOpening -> "apertura inicial"
@@ -519,7 +523,8 @@ class MainActivity : FragmentActivity() {
                     (
                         listOf(story.characterName).filter { it.isNotBlank() } +
                             memoryBeforeTurn.characters.map { it.substringBefore(":").trim() }
-                    ).distinct()
+                    ).distinct(),
+                    maxChars = 1400
                 )
                 val playerInstructions = extractParentheticalInstructions(promptText)
                 val narratorInstructions = playerInstructions.filterNot(::isPersonalityOnlyDirection)
@@ -579,7 +584,7 @@ class MainActivity : FragmentActivity() {
                 // Bound the actual role-separated history, not just its diagnostic preview.
                 // Prioritize the newest sanitized turns and trim only the oldest retained excerpt.
                 val chatHistory = buildList {
-                    var remainingChars = 1800
+                    var remainingChars = 1400
                     sanitizedHistory.asReversed().forEach { (role, content) ->
                         if (remainingChars > 0) {
                             val excerpt = if (content.length > remainingChars) content.takeLast(remainingChars) else content
@@ -590,8 +595,9 @@ class MainActivity : FragmentActivity() {
                 }.asReversed()
                 val structuredHistoryChars = chatHistory.sumOf { it.second.length }
                 val turnDirective = when {
-                    isOpening -> "APERTURA: escribe 60-100 palabras inmersivas. Presenta el entorno y un acontecimiento concreto, sin decidir acciones del protagonista."
+                    isOpening -> NarrativeDiscoveryPhase.openingDirective(story.premise.isNotBlank())
                     isContinuation -> "CONTINUACIÓN: retoma el punto exacto donde quedó la escena, sin recapitular."
+                    NarrativeDiscoveryPhase.isActive(playerTurnCount) -> NarrativeDiscoveryPhase.discoveryDirective(playerTurnCount)
                     latestPlayerAction.isBlank() -> "CONTINUIDAD: avanza desde el último acontecimiento, sin resumir lo anterior."
                     else -> ""
                 }
@@ -1006,7 +1012,6 @@ class MainActivity : FragmentActivity() {
     LaunchedEffect(currentStory?.id, narratorLoaded, messages.size) {
         if (currentStory != null &&
             messages.isEmpty() &&
-            currentStory.premise.isNotBlank() &&
             narratorLoaded &&
             !busy &&
             !suppressAutoOpening
@@ -1167,10 +1172,10 @@ class MainActivity : FragmentActivity() {
         Spacer(Modifier.height(12.dp))
         Text("Nueva historia", style = MaterialTheme.typography.titleLarge)
         OutlinedTextField(title, { title = it }, label = { Text("Título de la historia") }, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(premise, { premise = it }, label = { Text("Premisa (opcional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
+        OutlinedTextField(premise, { premise = it }, label = { Text("Idea inicial (opcional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2, placeholder = { Text("Una frase basta. Puedes descubrir el resto jugando.") })
         Spacer(Modifier.height(8.dp))
         Text("Tu personaje", style = MaterialTheme.typography.titleMedium)
-        Text("Define a quién controlarás durante la historia. Puedes completar estos datos ahora o dejarlos en blanco.", style = MaterialTheme.typography.bodySmall)
+        Text("Define solo lo que ya tengas claro. Nombre, aspecto y pasado pueden descubrirse durante los primeros intercambios.", style = MaterialTheme.typography.bodySmall)
         OutlinedTextField(
             protagonistName, { protagonistName = it },
             label = { Text("Nombre del protagonista") },
