@@ -91,6 +91,7 @@ class NarrativeSegmentParserTest {
         assertTrue(instruction.contains("[[A:READER]]"))
         assertFalse(instruction.contains("[[A:PLAYER]]"))
         assertFalse(instruction.contains("[[N:Nombre]]"))
+        assertTrue(instruction.contains("la app las retira"))
     }
 
     @Test
@@ -107,5 +108,13 @@ class NarrativeSegmentParserTest {
         val parts = splitNarrativeSegments("La noche cae. [[D:Aria]]Una frase sin cierre")
         assertTrue(parts.none { it.text.contains("[[") || it.text.contains("[[/") })
         assertEquals("Una frase sin cierre", parts.last().text)
+    }
+
+    @Test
+    fun incompleteClosingMarkerIsHiddenFromLivePartialOutput() {
+        val parts = splitNarrativeSegments("[[D:Aria]]Hola[[/D")
+        assertEquals(1, parts.size)
+        assertEquals("Hola", parts.single().text)
+        assertEquals(ChatSegmentKind.CHARACTER_DIALOGUE.key, parts.single().kind)
     }
 }
