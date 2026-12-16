@@ -242,6 +242,7 @@ class SegmentedStoryMemoryTest {
         )
         val result = SegmentedStoryMemory(listOf(secret))
             .selectForScene("La figura entra en la sala y mira alrededor.", maxChars = 2000)
+        assertTrue(result.isEmpty())
         assertTrue(!result.contains("Alianza oculta"))
     }
 

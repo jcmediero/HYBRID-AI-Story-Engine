@@ -20,7 +20,9 @@ data class Story(
     val id: String = UUID.randomUUID().toString(),
     val characterName: String = "",
     val characterDescription: String = "",
-    val characterBackground: String = ""
+    val characterBackground: String = "",
+    /** Optional player-authored plot outline; interpreted as flexible guidance. */
+    val storyline: String = ""
 )
 
 data class ChatMessage(
@@ -75,7 +77,8 @@ class VaultStore(context: Context) {
                     id = item.optString("id").ifBlank { UUID.randomUUID().toString() },
                     characterName = item.optString("characterName", ""),
                     characterDescription = item.optString("characterDescription", ""),
-                    characterBackground = item.optString("characterBackground", "")
+                    characterBackground = item.optString("characterBackground", ""),
+                    storyline = item.optString("storyline", "")
                 )
             }
             if ((0 until array.length()).any { array.getJSONObject(it).optString("id").isBlank() }) {
@@ -94,7 +97,8 @@ class VaultStore(context: Context) {
                 .put("premise", story.premise)
                 .put("characterName", story.characterName)
                 .put("characterDescription", story.characterDescription)
-                .put("characterBackground", story.characterBackground))
+                .put("characterBackground", story.characterBackground)
+                .put("storyline", story.storyline))
         }
         preferences.edit().putString("stories", encrypt(array.toString())).apply()
     }
