@@ -454,6 +454,10 @@ class MainActivity : FragmentActivity() {
             val playerTurnCount = updated.count { it.role == "user" }
             val discoveryReviewDue = !isOpening && !isContinuation && promptText.isNotBlank() &&
                 NarrativeDiscoveryPhase.shouldReviewMemory(playerTurnCount)
+            if (discoveryReviewDue && !orchestratorLoaded) {
+                // Preserve early discovery events for a later Orchestrator connection.
+                activityPersistenceScope.launch { vault.beginMemoryUpdate(story.id) }
+            }
             val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation &&
                 (pendingMemoryUpdate || continuityTrigger || backgroundClueTrigger || discoveryReviewDue)
             val orchestratorSkipReason = when {
