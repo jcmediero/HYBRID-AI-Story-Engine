@@ -459,3 +459,18 @@ The user wants the Orchestrator to keep story memories current in the background
 - Added eleven JVM tests for legacy compatibility, JSON round-trip, malformed and duplicate entry handling, identity compatibility, alias-based rename, collision rejection, invalid/blank identities and removal.
 - This is the data foundation only; no Character Studio UI or portrait generation in this phase.
 - CI/APK validation pending. Draft PR only; main untouched. ADR-019 added.
+
+
+## Alpha80 · Character Studio (in progress)
+
+- Branch: experiment/alpha93-character-studio-ui
+- Base: Alpha79 character catalog foundation, branch experiment/alpha92-character-catalog-foundation.
+- Version: 1.5.0-alpha.80, versionCode 96.
+- Adds a Character Studio entry point in the active story chat. Users can create, edit and delete per-story supporting-character records.
+- Editor fields: canonical name, comma-separated aliases, description/personality and background. Catalog upsert preserves stable IDs and previous names as aliases; normalized name/alias collisions are rejected with feedback.
+- Changes persist through the existing encrypted story record. Protagonist data remains in its existing separate fields and is not silently merged into the supporting-character catalog.
+- Deleting a catalog entry does not rewrite historic messages; their saved text and speaker labels remain intact.
+- Portrait and reference-image fields remain reserved metadata. No image generation, file access or download is included.
+- Character descriptions/backgrounds are not added to Narrator or Orchestrator prompts. No inference, memory maintenance, timers, background jobs, native inference, KV, sampling, CPU dispatch, thread-count or thermal-policy changes.
+- Added CharacterStudio.kt as a separate Compose UI component. Validation pending.
+- Draft PR only; main untouched. ADR-020 added.
