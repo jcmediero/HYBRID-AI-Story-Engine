@@ -28,7 +28,13 @@ data class Story(
     /** Independent emotional tone; unknown values fall back to neutral. */
     val narratorTone: String = "neutral",
     /** Narrative intensity level; unknown values fall back to balanced. */
-    val narratorIntensity: String = "balanced"
+    val narratorIntensity: String = "balanced",
+    /** Narrator presence is opt-in; legacy stories remain invisible by default. */
+    val narratorPresenceMode: String = "invisible",
+    val narratorPresencePersona: String = "neutral",
+    val narratorFourthWall: String = "never",
+    val narratorCharacterName: String = "",
+    val narratorCharacterDescription: String = ""
 )
 
 data class ChatMessage(
@@ -87,7 +93,12 @@ class VaultStore(context: Context) {
                     storyline = item.optString("storyline", ""),
                     narratorStyleProfile = item.optString("narratorStyleProfile", "balanced"),
                     narratorTone = item.optString("narratorTone", "neutral"),
-                    narratorIntensity = item.optString("narratorIntensity", "balanced")
+                    narratorIntensity = item.optString("narratorIntensity", "balanced"),
+                    narratorPresenceMode = item.optString("narratorPresenceMode", "invisible"),
+                    narratorPresencePersona = item.optString("narratorPresencePersona", "neutral"),
+                    narratorFourthWall = item.optString("narratorFourthWall", "never"),
+                    narratorCharacterName = item.optString("narratorCharacterName", ""),
+                    narratorCharacterDescription = item.optString("narratorCharacterDescription", "")
                 )
             }
             if ((0 until array.length()).any { array.getJSONObject(it).optString("id").isBlank() }) {
@@ -110,7 +121,12 @@ class VaultStore(context: Context) {
                 .put("storyline", story.storyline)
                 .put("narratorStyleProfile", story.narratorStyleProfile)
                 .put("narratorTone", story.narratorTone)
-                .put("narratorIntensity", story.narratorIntensity))
+                .put("narratorIntensity", story.narratorIntensity)
+                .put("narratorPresenceMode", story.narratorPresenceMode)
+                .put("narratorPresencePersona", story.narratorPresencePersona)
+                .put("narratorFourthWall", story.narratorFourthWall)
+                .put("narratorCharacterName", story.narratorCharacterName)
+                .put("narratorCharacterDescription", story.narratorCharacterDescription))
         }
         preferences.edit().putString("stories", encrypt(array.toString())).apply()
     }

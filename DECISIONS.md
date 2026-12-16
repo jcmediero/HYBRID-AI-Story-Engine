@@ -185,3 +185,14 @@ Add a new ADR for decisions that materially affect architecture, data integrity,
 - **Consequences / trade-offs:** Two compact independent controls offer more combinations without multiplying style presets. The slider maps to five discrete semantic levels rather than continuously changing model sampling. Neutral/balanced defaults add no prompt text.
 - **Guardrails:** Tone and intensity are per-story, encrypted with the existing story record, editable while a story is active, and applied only to the next generation. The intensity setting is committed only when the slider is released, avoiding repeated persistence writes during dragging. Unknown/missing legacy values fall back safely. No extra inference, Orchestrator work, timers, background jobs or sampling changes.
 - **Revisit when:** User feedback shows the controls need finer granularity, or evaluation demonstrates that prompt wording needs adjustment. Narrator presence and fourth-wall behavior remain separate controls.
+
+## ADR-016 · Per-story narrator presence and fourth-wall boundaries
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Decision:** Narrator presence is configurable per story, independently from narrator style, tone and intensity. Initial modes are invisible, occasional, frequent and in-world character; optional persona and fourth-wall controls determine how the narrator may address the player or reader.
+- **Context:** The user wants both a traditional invisible narrator and more expressive formats where the narrator can become a companion, commentator or character. These modes must not collapse external commentary into story canon.
+- **Alternatives considered:** One global app-wide setting; mixing narrator presence into style presets; treating narrator commentary as ordinary character dialogue.
+- **Consequences / trade-offs:** A few compact per-story settings and additional prompt instructions. Character identity is explicit and bounded; the engine must not invent a name, appearance, powers or actions for an undefined narrator entity.
+- **Guardrails:** Invisible is the backward-compatible default and adds no presence prompt tokens. No additional model call or background work. Meta-commentary addressed to the player/reader is not a world event, character dialogue, memory or knowledge. Orchestrator instructions explicitly exclude it from canonical memory. Presence settings never override player agency, established canon or character-scoped knowledge.
+- **Revisit when:** Dialogue rendering gains typed speaker/aside segments, or user testing shows that stronger structural separation is needed to prevent meta-commentary from entering memory.
