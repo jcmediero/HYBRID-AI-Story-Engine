@@ -168,7 +168,7 @@ The user explicitly selected the combined direction on 2026-12-16. This is accep
   - Adds a shared balanced JSON extractor used by canonical, personality and segmented memory parsing.
   - Accepts one complete object with ordinary prose around it; respects braces inside strings and escaped quotes; rejects truncation, multiple objects and stray braces.
   - Adds 8 extractor tests plus 2 strict parser integration regressions.
-  - CI run 49848236081 completed success, including JVM regression tests and APK build/upload. Artifact still requires independent APK inspection before handoff.
+  - CI run 49848236081 completed success, including JVM regression tests and APK build/upload. Artifact ZIP 30,667,639 bytes, SHA256 924e5c0240939cfe92a451b3634d4adf7f62a0df4cf339cc6d06409a03e5f135; extracted APK 30,667,499 bytes, SHA256 b2c76b72df6854805f5fefd738a028ba731f135a6e02cb635a4ba68bb401547f. ZIP integrity, seven ARM64 libraries and APK v2 certificate were inspected; certificate SHA256 e1866a3b102f7cac2b9bb5651281d5f206ceaee17b529f27531e90b9a5ede829 matches established identity. No apksigner/aapt available, so no full cryptographic/manifest decode claim. Not device-validated.
   - Draft PR, not merged. Main untouched.
 
 - PR #86, Alpha67: https://github.com/jcmediero/HYBRID-AI-Story-Engine/pull/86
@@ -191,7 +191,7 @@ The user explicitly selected the combined direction on 2026-12-16. This is accep
   - Adds a final eligibility gate before Orchestrator inference starts, including stale turn, Narrator busy, history mutation and duplicate Orchestrator checks.
   - Applies to both story-resume recovery and post-Narrator background processing; adds five unit tests.
   - No model, prompt, inference, KV, sampling, thread, batch, quantization, backend or thermal policy changes.
-  - CI run 49848654668 completed success, including JVM regression tests and APK build/upload. Artifact still requires independent APK inspection before handoff.
+  - CI run 49848654668 completed success, including JVM regression tests and APK build/upload. Artifact ZIP 30,666,511 bytes, SHA256 5776de2b070a23dcfe23319ec89f574402ff1110f494616ef7dc5aa305f4b443; extracted APK 30,666,371 bytes, SHA256 80bc7b3361a6e845adbf97ef89b2c2adbeacf77b5d9aed8b6215e3e5d6d91d71. ZIP integrity, seven ARM64 libraries and APK v2 certificate were inspected; certificate SHA256 e1866a3b102f7cac2b9bb5651281d5f206ceaee17b529f27531e90b9a5ede829 matches established identity. No apksigner/aapt available, so no full cryptographic/manifest decode claim. Not device-validated.
   - Draft PR, not merged. Main untouched.
 
 ## 8. Known technical details and risks
@@ -214,6 +214,21 @@ The user explicitly selected the combined direction on 2026-12-16. This is accep
 4. Add fault-injection tests before requesting manual testing.
 5. Bundle a meaningful device validation milestone; do not ask the user to install every intermediate APK.
 6. Only then return to controlled TTFT/prefill comparisons and narrative quality evaluation.
+
+## 10. Newly accepted product direction: external engines + SillyTavern compatibility
+
+Accepted by the user on 2026-12-16. See ADR-009 in DECISIONS.md and the detailed roadmap in Section 5.
+
+- Integrate external inference engines while keeping native llama.cpp as the default local provider.
+- Initial remote targets: OpenAI-compatible API (for configured oobabooga Text Generation WebUI and KoboldCpp servers) and KoboldAI-compatible API for KoboldCpp/Kobold endpoints when provider-specific capabilities are needed.
+- Provider abstraction must support streaming, cancellation, capability discovery, request-scoped diagnostics, error mapping and context limits.
+- HYBRID AI retains ownership of prompts, memory validation, continuity, character knowledge scopes and Narrator-first scheduling.
+- Allow Narrator and Orchestrator to use separate providers in a later milestone.
+- Import SillyTavern Character Card V2/V3 and World Info/Lorebook JSON, map supported semantics into native data structures, preview before import, and report unsupported fields.
+- Never execute imported scripts/extensions. Keep reusable character identity separate from story-specific relationships, memories and evolution.
+- Add explicit network endpoint configuration, secure credential storage, TLS for remote connections and user consent before sending story content externally. No automatic public server exposure.
+- Sequence: Orchestrator durability first; provider interface + fake tests; OpenAI-compatible adapter; KoboldAI adapter; connection/security and selection UI; Character Card import; Lorebook import.
+- Not implemented yet. Do not divert current Orchestrator reliability work.
 
 ## 10. Durable project documentation
 
