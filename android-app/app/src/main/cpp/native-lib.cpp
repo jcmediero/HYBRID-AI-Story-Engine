@@ -798,7 +798,8 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeModelInfo(
         " · Contexto activo: " + std::to_string(session.context_tokens) +
         " tokens · contexto de entrenamiento GGUF: " + std::to_string(trained_context) +
         " tokens · lote: " + std::to_string(llama_n_batch(session.context)) +
-        " · micro-lote: " + std::to_string(llama_n_ubatch(session.context)) +\n        " · " + summarize_kleidiai_compatibility());
+        " · micro-lote: " + std::to_string(llama_n_ubatch(session.context)) +
+        " · " + summarize_kleidiai_compatibility());
 #endif
 }
 
