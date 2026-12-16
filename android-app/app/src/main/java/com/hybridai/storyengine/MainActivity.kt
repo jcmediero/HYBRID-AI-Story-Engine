@@ -866,7 +866,7 @@ class MainActivity : FragmentActivity() {
                         "Escribe la escena actual en español natural. Longitud habitual: 30-100 palabras, sin mínimo obligatorio; amplía solo si la escena lo necesita. " +
                         "El historial es memoria, no texto para repetir. Desarrolla gradualmente el trasfondo mediante pistas coherentes y conserva la incertidumbre cuando falten pruebas. " +
                         "El último mensaje puede incluir CONTEXTO DE REFERENCIA y ACCIÓN DEL JUGADOR: el contexto no es diálogo ni una acción nueva. " +
-                        "No muestres razonamientos internos ni marcas de formato. Los comentarios metanarrativos solo se permiten si la configuración de esta historia los habilita.\n\n"
+                        "No reveles razonamientos internos. Las marcas de segmentos son estructura interna: emítelas exactamente y la app las ocultará al presentar el texto. Los comentarios metanarrativos solo se permiten si la configuración de esta historia los habilita.\n\n"
                     )
                     append("TÍTULO: ${story.title.take(100)}\n")
                     if (story.premise.isNotBlank()) append("PREMISA: ${story.premise.take(450)}\n")
@@ -1046,7 +1046,7 @@ class MainActivity : FragmentActivity() {
                 // The Orchestrator is background maintenance, never part of turn latency.
                 busy = false
                 val responseNotice = if (answerParts.size > 1) {
-                    "Escena dividida automáticamente en ${answerParts.size} mensajes."
+                    "Respuesta organizada en ${answerParts.size} intervenciones."
                 } else {
                     "Respuesta guardada en la historia."
                 }
@@ -2065,7 +2065,12 @@ private fun StoryChatScreen(
                                                     ChatSegmentKind.NARRATION -> "·"
                                                 },
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.surface
+                                                color = when (segmentKind) {
+                                                    ChatSegmentKind.PLAYER, ChatSegmentKind.NARRATOR_CHARACTER -> MaterialTheme.colorScheme.onPrimary
+                                                    ChatSegmentKind.CHARACTER_DIALOGUE -> MaterialTheme.colorScheme.onSecondary
+                                                    ChatSegmentKind.NARRATOR_ASIDE -> MaterialTheme.colorScheme.onTertiary
+                                                    ChatSegmentKind.NARRATION -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                }
                                             )
                                         }
                                     }
