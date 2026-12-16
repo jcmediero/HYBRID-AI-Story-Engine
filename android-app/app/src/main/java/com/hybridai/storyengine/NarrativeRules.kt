@@ -1,5 +1,6 @@
 package com.hybridai.storyengine
 
+import com.hybridai.storyengine.data.ChatSegmentKind
 import com.hybridai.storyengine.data.StoryMemory
 
 /**
@@ -88,11 +89,111 @@ internal fun removePersonalityOnlyParentheticalInstructions(text: String): Strin
     }
 
 /**
- * Splits a single native generation into separate chat bubbles.
- * The separator is a non-printing control marker inserted by the native token loop,
- * never fed back into the model context.
+ * A presentation-only segment. Its text is always free of protocol markers and is
+ * the sole content sent to memory, diagnostics and future model context.
  */
-internal fun splitNarrativeSegments(text: String): List<String> =
-    text.split("\u001eHYBRID_SEGMENT\u001e")
-        .map { it.trim() }
-        .filter { it.isNotBlank() }
+internal data class NarrativeSegment(
+    val text: String,
+    val kind: String = ChatSegmentKind.NARRATION.key,
+    val speakerName: String = ""
+)
+
+/**
+ * Splits a generation into typed chat bubbles. Explicit model markers identify
+ * spoken dialogue and narrator asides; unmarked prose remains narration.
+ *
+ * The native separator is retained as a bubble boundary, but parsing happens
+ * across the complete output so a boundary cannot corrupt an open speaker tag.
+ */
+internal fun splitNarrativeSegments(
+    text: String,
+    allowPlayerAside: Boolean = false,
+    allowReaderAside: Boolean = false,
+    allowNarratorCharacter: Boolean = false
+): List<NarrativeSegment> {
+    val result = mutableListOf<NarrativeSegment>()
+    val markerPattern = Regex("""\[\[(D|A|N):([^\r\n]{1,60}?)\]\]|\[\[/(D|A|N)\]\]""")
+    val separator = "\u001eHYBRID_SEGMENT\u001e"
+
+    fun appendContent(raw: String, kind: String, speaker: String) {
+        raw.split(separator).forEach { piece ->
+            val clean = piece
+                .replace(Regex("""\[\[/?(?:D|A|N)(?::[^\]\r\n]*)?\]\]"""), "")
+                .replace(Regex("""\[\[(?:D|A|N)(?::[^\r\n]*)?$"""), "")
+                .trim()
+            if (clean.isNotBlank()) {
+                result += NarrativeSegment(clean, kind, speaker.take(60))
+            }
+        }
+    }
+
+    var activeKind: String? = null
+    var activeSpeaker = ""
+    var bodyStart = 0
+    var cursor = 0
+
+    markerPattern.findAll(text).forEach { match ->
+        val opening = match.groupValues[1]
+        val value = match.groupValues[2].trim()
+        val closing = match.groupValues[3]
+
+        if (activeKind == null && opening.isNotBlank()) {
+            appendContent(text.substring(cursor, match.range.first), ChatSegmentKind.NARRATION.key, "")
+            activeKind = when (opening) {
+                "D" -> ChatSegmentKind.CHARACTER_DIALOGUE.key
+                "A" -> when (value.uppercase()) {
+                    "PLAYER" -> if (allowPlayerAside) ChatSegmentKind.NARRATOR_ASIDE.key else ChatSegmentKind.NARRATION.key
+                    "READER" -> if (allowReaderAside) ChatSegmentKind.NARRATOR_ASIDE.key else ChatSegmentKind.NARRATION.key
+                    else -> ChatSegmentKind.NARRATION.key
+                }
+                "N" -> if (allowNarratorCharacter) ChatSegmentKind.NARRATOR_CHARACTER.key else ChatSegmentKind.NARRATION.key
+                else -> ChatSegmentKind.NARRATION.key
+            }
+            activeSpeaker = when (opening) {
+                "D" -> value.ifBlank { "Personaje" }.take(60)
+                "A" -> when (value.uppercase()) {
+                    "PLAYER" -> "Al jugador"
+                    "READER" -> "Al lector"
+                    else -> ""
+                }
+                "N" -> value.ifBlank { "Narrador" }.take(60)
+                else -> ""
+            }
+            bodyStart = match.range.last + 1
+            cursor = bodyStart
+        } else if (activeKind != null && closing == when (activeKind) {
+                ChatSegmentKind.CHARACTER_DIALOGUE.key -> "D"
+                ChatSegmentKind.NARRATOR_ASIDE.key -> "A"
+                ChatSegmentKind.NARRATOR_CHARACTER.key -> "N"
+                else -> opening
+            }) {
+            appendContent(text.substring(bodyStart, match.range.first), activeKind!!, activeSpeaker)
+            activeKind = null
+            activeSpeaker = ""
+            cursor = match.range.last + 1
+        }
+    }
+
+    if (activeKind != null) {
+        // A stopped generation may end inside a marked segment. Preserve its text
+        // and type rather than dropping the partial response.
+        appendContent(text.substring(bodyStart), activeKind!!, activeSpeaker)
+    } else {
+        appendContent(text.substring(cursor), ChatSegmentKind.NARRATION.key, "")
+    }
+    return result
+}
+
+/** Compact output contract. Optional meta voices are enabled only by story settings. */
+internal fun narrativeSegmentFormatInstruction(
+    allowPlayerAside: Boolean,
+    allowReaderAside: Boolean,
+    allowNarratorCharacter: Boolean
+): String = buildString {
+    append("FORMATO: prosa normal fuera de marcas. Diálogo literal: [[D:Nombre]]frase[[/D]]. ")
+    append("Atribuye solo a quien habla inequívocamente; no inventes nombres.")
+    if (allowPlayerAside) append(" Aparte externo al jugador: [[A:PLAYER]]texto[[/A]].")
+    if (allowReaderAside) append(" Aparte externo al lector: [[A:READER]]texto[[/A]].")
+    if (allowNarratorCharacter) append(" Si el Narrador habla como personaje del mundo: [[N:Nombre]]frase[[/N]].")
+    append(" No muestres las marcas.")
+}
