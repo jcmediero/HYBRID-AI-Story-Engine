@@ -11,6 +11,7 @@
 - Reduce role-separated conversation history from 1,800 to 1,400 characters, prioritizing the newest turns.
 - Bound selected semantic memory context to 1,400 characters for Narrator prompts without deleting archived memory.
 - Preserve the full current player action and all canonical stored memory.
+- Keep discovery instructions compact and turn-scoped instead of enlarging the permanent system prompt, protecting stable KV-prefix reuse.
 - No changes to native inference, KV cache, sampling, quantization, thread profiles, or thermal thresholds.
 
 ## Version
