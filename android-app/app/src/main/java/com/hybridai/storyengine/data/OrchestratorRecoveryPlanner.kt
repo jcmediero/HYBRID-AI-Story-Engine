@@ -17,7 +17,7 @@ internal fun RecoveryMessage.toOrchestratorTranscript(textOverride: String = tex
     when (ChatSegmentKind.fromKey(segmentKind)) {
         ChatSegmentKind.PLAYER -> "JUGADOR: $textOverride"
         ChatSegmentKind.CHARACTER_DIALOGUE -> "DIÁLOGO DE ${speakerName.ifBlank { "PERSONAJE" }}: $textOverride"
-        ChatSegmentKind.NARRATOR_ASIDE -> "COMENTARIO EXTERNO DEL NARRADOR (${speakerName.ifBlank { "fuera del mundo" }}, NO CANON): $textOverride"
+        ChatSegmentKind.NARRATOR_ASIDE -> ""
         ChatSegmentKind.NARRATOR_CHARACTER -> "NARRADOR-PERSONAJE ${speakerName.ifBlank { "Narrador" }}: $textOverride"
         ChatSegmentKind.NARRATION -> "NARRADOR: $textOverride"
     }
