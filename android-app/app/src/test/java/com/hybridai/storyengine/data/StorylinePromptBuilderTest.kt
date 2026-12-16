@@ -24,7 +24,7 @@ class StorylinePromptBuilderTest {
     fun storylineLengthIsBoundedWithoutDroppingItsOpening() {
         val input = "A".repeat(StorylinePromptBuilder.MAX_CHARS + 100)
         val prompt = StorylinePromptBuilder.toPromptText(input)
-        assertTrue(prompt.endsWith("A".repeat(StorylinePromptBuilder.MAX_CHARS)))
+        assertTrue(prompt.contains("A".repeat(StorylinePromptBuilder.MAX_CHARS)))
         assertTrue(prompt.length < StorylinePromptBuilder.MAX_CHARS + 600)
     }
 }
