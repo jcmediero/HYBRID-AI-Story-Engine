@@ -939,6 +939,7 @@ class MainActivity : FragmentActivity() {
                     notice = diagnosticReport
                 }
             } catch (error: ThermalProtectionException) {
+                recordActivity(story.id, "Narrador interrumpido por temperatura", error.diagnostics)
                 streamingText = ""
                 streamingStatus = ""
                 val partialParts = splitNarrativeSegments(error.partialText)
@@ -949,6 +950,7 @@ class MainActivity : FragmentActivity() {
                     notice = (error.message ?: "Generación detenida para proteger el móvil del calor.") + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 }
             } catch (error: GenerationCancelledException) {
+                recordActivity(story.id, "Generación del Narrador cancelada", error.diagnostics)
                 streamingText = ""
                 streamingStatus = ""
                 val partialParts = splitNarrativeSegments(error.partialText)
@@ -959,6 +961,7 @@ class MainActivity : FragmentActivity() {
                     notice = "Generación detenida." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 }
             } catch (error: GenerationLimitException) {
+                recordActivity(story.id, "Narrador alcanzó el límite", error.diagnostics)
                 streamingText = ""
                 streamingStatus = ""
                 val partialParts = splitNarrativeSegments(error.partialText)
@@ -969,10 +972,12 @@ class MainActivity : FragmentActivity() {
                     notice = "Se alcanzó el límite de generación sin texto visible." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 }
             } catch (error: EngineGenerationException) {
+                recordActivity(story.id, "Error del Narrador", error.message.orEmpty() + " " + error.diagnostics)
                 streamingText = ""
                 streamingStatus = ""
                 notice = (error.message ?: "No se pudo generar la respuesta.") + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
             } catch (error: Exception) {
+                recordActivity(story.id, "Error del Narrador", error.message.orEmpty())
                 streamingText = ""
                 streamingStatus = ""
                 notice = error.message ?: "No se pudo generar la respuesta."
