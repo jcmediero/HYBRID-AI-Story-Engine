@@ -326,3 +326,18 @@ The user accepted the recommendation to make HYBRID AI's intelligence architectu
 - Model/adapters remain replaceable and versioned; rollback is straightforward.
 - Device performance, memory, battery and thermal impact are measured on representative Android tiers.
 - HYBRID AI remains usable with existing compatible external providers if a custom model is unavailable.
+
+
+### Alpha70 direction: continuous, low-impact Orchestrator memory maintenance
+
+The user wants the Orchestrator to keep story memories current in the background without interfering with the Narrator or materially increasing device resource use.
+
+- Treat Orchestrator maintenance as asynchronous work, never part of the Narrator's first-token path.
+- Trigger reviews on meaningful narrative changes and periodic checkpoints: every two player turns during the first six turns, then every four player turns.
+- Process durable history in bounded batches (currently up to three complete messages and 1,600 event characters per batch); never advance the recovery cursor until the corresponding memory write is confirmed.
+- After a successful batch with more pending history, wait five seconds before attempting another batch, and continue only while the same story remains open and the Narrator/history mutation/Orchestrator are idle.
+- Keep Orchestrator inference lower priority (currently capped at two CPU threads and 320 output tokens) and respect Android thermal deferral. A deferred/cancelled batch remains pending.
+- Do not create a permanent foreground service or wake lock merely to keep the model running. If the Activity/process is destroyed, the durable queue remains and resumes when the story is reopened and the model is available. The model's resident RAM cost is distinct from idle CPU usage and must be monitored separately.
+- Future work may add a memory-pressure-aware unload/reload policy, but it must be measured and must not add model reloads to the Narrator's critical path.
+
+**Validation still required:** automated tests/build for Alpha70, then representative device measurements of Narrator TTFT, Orchestrator duration, memory pressure, battery and Android thermal status. A user's subjective temperature report remains important but does not replace system thermal metrics.
