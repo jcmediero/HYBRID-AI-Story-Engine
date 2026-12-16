@@ -44,6 +44,14 @@ data class OrchestratorRecoverySnapshot(
     val pendingFlag: Boolean
 )
 
+/** Consistent in-memory view of one story's canonical knowledge documents. */
+data class StoryKnowledgeSnapshot(
+    val storyMemory: StoryMemory,
+    val segmentedMemory: SegmentedStoryMemory,
+    val narrativeMemory: NarrativeMemory,
+    val personalityMemory: CharacterPersonalityMemory
+)
+
 /** Stable identifiers retained across in-place app upgrades. */
 internal object VaultStorageContract {
     const val PREFERENCES_NAME = "hybrid_vault"
@@ -608,6 +616,25 @@ class VaultStore(context: Context) {
         return runCatching { StoryMemory.fromJson(decrypt(encoded)) ?: StoryMemory() }
             .getOrElse { StoryMemory() }
     }
+
+    /**
+     * Read all Narrator-facing knowledge under the same lock used by Orchestrator
+     * commits, preventing a mixed old/new snapshot between memory documents.
+     */
+    fun readStoryKnowledgeSnapshot(story: Story): StoryKnowledgeSnapshot =
+        synchronized(memoryUpdateLock) {
+            val storyMemory = readStoryMemory(story.id).let { memory ->
+                if (memory.protagonistBackground.isBlank() && story.characterBackground.isNotBlank()) {
+                    memory.copy(protagonistBackground = story.characterBackground.take(1200))
+                } else memory
+            }
+            StoryKnowledgeSnapshot(
+                storyMemory = storyMemory,
+                segmentedMemory = readSegmentedStoryMemory(story.id).mergeLegacy(storyMemory, story),
+                narrativeMemory = readNarrativeMemory(story.id),
+                personalityMemory = readPersonalityMemory(story.id)
+            )
+        }
 
     fun writeStoryMemory(storyId: String, memory: StoryMemory) {
         preferences.edit().putString("story_memory_$storyId", encrypt(memory.toJson())).apply()
