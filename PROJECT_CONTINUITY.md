@@ -133,6 +133,48 @@ The user explicitly selected the combined direction on 2026-12-16. This is accep
 - Character Studio: portrait/full body, expressions, clothes, poses, consistent identity, strict-to-flexible variation.
 - Reference images: user-provided references categorized as character/place/object/creature, with consent and privacy respected.
 - Avatar/name token in dialogue UI, shown when a character speaks.
+
+### Newly accepted roadmap: character voices + visual generation
+
+The user wants optional spoken character dialogue and AI-generated visual content to deepen immersion. This is accepted as a future product direction, not implemented.
+
+**A. Character Voice Studio**
+- Optional playback of character dialogue and narrator lines, with per-character voice identity and per-story assignment.
+- Voice profile may include language, accent, timbre/persona, pitch, pace, emotional delivery and pronunciation hints; preserve the character's voice consistently across scenes.
+- Start with Android system TTS / available device voices as a low-cost, offline-capable baseline. Web Speech API is a possible web/PWA implementation, not the primary native Android contract; its available voices are supplied by the platform/browser and it does not itself create custom AI voices.
+- Add pluggable cloud/local TTS providers for designed or licensed custom voices. Pollinations and Hugging Face Inference Providers are candidates to evaluate, not fixed dependencies. Compare voice quality, latency, streaming, language support, custom voice rights, pricing, availability and data retention before selection.
+- Cache generated audio by text/voice/settings, synthesize asynchronously, allow interruption/skip, and never block Narrator generation or Orchestrator work. Voice playback is optional and must not increase inference thermal load materially.
+- Require explicit consent and rights for voice cloning or voices resembling identifiable people; do not clone a real person's voice without authorization.
+
+**B. Visual Generation Studio**
+- Optional generation/editing of character portraits, full-body references, expressions, outfits, creatures, locations and chronological scene illustrations/gallery.
+- Build on one shared provider abstraction for text-to-image and image editing, connected to Character Studio and Reference Image Studio.
+- Evaluate Pollinations and Hugging Face Inference Providers alongside other providers. Do not hardwire either service until testing current models, content rules, pricing, latency, image-edit/reference support, licensing, privacy and output retention.
+- Preserve character identity using approved reference images, reusable character prompts/metadata and provider-supported image references. Keep image generation off the Narrator's critical path; generate on demand, queue/cancel jobs, cache outputs and download only when requested.
+- Store images/audio outside the APK where practical; keep local storage manageable and user-controlled.
+
+**C. Creative freedom and provider safeguards**
+- Aim for broad creative flexibility for fictional stories, including mature themes where lawful and supported by the selected provider. Do not promise an unrestricted/no-filter mode or bypass a provider's safety systems, terms or applicable law.
+- Make provider content policies, age restrictions and unavailable categories visible before connection/use; allow provider selection so the user can choose a service whose published rules fit the intended fictional use.
+- Distinguish fictional characters from real people. Respect consent, likeness/voice rights, privacy and safeguards against non-consensual sexual imagery or voice impersonation.
+- HYBRID AI should not silently rewrite prompts to evade provider restrictions. If a provider rejects a request, explain the limitation and let the user choose a compliant alternative.
+
+**Suggested delivery order**
+1. Finish Orchestrator durability and external inference provider foundation.
+2. Add a provider-neutral media job contract (capabilities, async progress, cancellation, errors, cost/limits, privacy metadata).
+3. Implement native Android TTS playback and character voice assignment as the simplest voice milestone.
+4. Add cloud TTS adapters and optional custom/licensed voice design after provider review.
+5. Implement image provider adapters, beginning with a small proof-of-concept and reference-image consistency tests.
+6. Integrate both studios with character profiles, scene history, cache and gallery; only then consider richer real-time dialogue/audio.
+
+**Acceptance criteria**
+- Voice and image generation never block first Narrator token or memory commits.
+- User can disable either feature, interrupt/cancel generation and delete cached media.
+- Per-character identity remains consistent; imported/generated media is attached to the correct character or scene.
+- Credentials and private reference media are protected; external transmission is explicit.
+- Provider failures do not corrupt story state. Costs, limits and provider restrictions are visible.
+- Local TTS remains available when offline; external media services are optional.
+
 - Separate copy actions for full diagnostics and narrative chat text.
 - Multiplatform Android: S24 Ultra first, then Snapdragon variants, MediaTek/Exynos, midrange phones/tablets via capability detection and adaptive profiles.
 
