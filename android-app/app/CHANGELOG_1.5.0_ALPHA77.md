@@ -25,4 +25,7 @@ Version: 1.5.0-alpha.77 (versionCode 93)
 
 ## Validation
 - Added JVM tests for legacy/plain narration, speaker attribution, allowed/disallowed fourth-wall segments, narrator-character gating, partial output, native separators, story policy, prompt options and metadata defaults.
-- CI, APK inspection and full review pending.
+- CI run #887 (run ID 49919919322) completed successfully, including JVM tests and Android APK build.
+- Final APK: 30,894,119 bytes; SHA-256 `e1bc267077408c5beacc8f75e2c9c760b11ce8ad2ad3ae4df4c14db5bec0c079`.
+- APK ZIP integrity verified; manifest present; six DEX files and seven ARM64 native libraries; APK v2 signing block present and signer certificate matches the established update identity.
+- Full `apksigner`/`aapt` tooling was unavailable, so no claim of a complete external signature or binary-manifest audit is made. Device validation remains pending.
