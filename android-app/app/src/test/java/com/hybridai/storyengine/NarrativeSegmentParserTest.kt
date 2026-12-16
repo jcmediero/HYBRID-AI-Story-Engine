@@ -92,4 +92,20 @@ class NarrativeSegmentParserTest {
         assertFalse(instruction.contains("[[A:PLAYER]]"))
         assertFalse(instruction.contains("[[N:Nombre]]"))
     }
+
+    @Test
+    fun chatMessageDefaultsKeepLegacyRolesReadable() {
+        val player = com.hybridai.storyengine.data.ChatMessage(role = "user", text = "Entro.")
+        val narrator = com.hybridai.storyengine.data.ChatMessage(role = "assistant", text = "La puerta se abre.")
+        assertEquals(ChatSegmentKind.PLAYER.key, player.segmentKind)
+        assertEquals(ChatSegmentKind.NARRATION.key, narrator.segmentKind)
+        assertEquals(ChatSegmentKind.NARRATION, ChatSegmentKind.fromKey("future_unknown_kind"))
+    }
+
+    @Test
+    fun malformedProtocolFragmentsNeverLeakIntoVisibleText() {
+        val parts = splitNarrativeSegments("La noche cae. [[D:Aria]]Una frase sin cierre")
+        assertTrue(parts.none { it.text.contains("[[") || it.text.contains("[[/") })
+        assertEquals("Una frase sin cierre", parts.last().text)
+    }
 }
