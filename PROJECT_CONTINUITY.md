@@ -350,4 +350,14 @@ The user wants the Orchestrator to keep story memories current in the background
 - Preserve valid sparse monotonic sequence numbers and keep the counter monotonic.
 - The repair is deterministic local bookkeeping only: no model call, no extra polling, no Narrator prompt or inference configuration change.
 - Automated tests cover duplicate, decreasing, missing/non-positive sequences, legacy schema, missing IDs, invalid counters and valid histories.
-- Alpha71 branch: `experiment/alpha84-message-sequence-repair`; based on Alpha70 head `9865279ac24f68e77afb1aa42f0c840eccd650bb`. CI and APK validation pending.
+- Alpha71 branch: `experiment/alpha84-message-sequence-repair`; based on Alpha70 head `9865279ac24f68e77afb1aa42f0c840eccd650bb`. CI run #806 passed (JVM tests, Android build and artifact upload). APK verified: 30,685,899 bytes, SHA-256 `40c5ec00f0fc9ab118fd89344ab19182672da36f3b484169917eeda21a827ce4`; ZIP integrity, manifest/versionCode 87, six DEX files, seven ARM64 libraries and APK v2 signing certificate continuity verified. Certificate SHA-256 `e1866a3b102f7cac2b9bb5651281d5f206ceaee17b529f27531e90b9a5ede829`. No device validation or full apksigner verification claimed.
+
+
+### Alpha72 direction: truthful recovery status and durable-batch continuation
+
+- Recovery UI and activity history distinguish a confirmed `COMMITTED` memory transaction from `PENDING_RETRY`; a failed disk confirmation must not be logged as completed.
+- A `PENDING_RETRY` result keeps the session's in-memory view useful but does not advance the recovery cursor, claim durable success, or schedule another Orchestrator inference batch.
+- Centralize the continuation gate: only `COMMITTED && hasMorePending` may schedule the next bounded batch. `PENDING_RETRY` and `STALE` never trigger follow-up inference.
+- Add JVM regression coverage for all commit-result/cadence combinations.
+- No Narrator prompt, model, inference, sampling, KV cache, quantization, native backend, thread, batch-size, or thermal policy changes.
+- Alpha72 branch: `experiment/alpha85-recovery-persistence-status`, based on Alpha71. CI/APK validation pending.
