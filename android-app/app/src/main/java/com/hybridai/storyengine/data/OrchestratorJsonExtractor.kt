@@ -11,6 +11,9 @@ internal object OrchestratorJsonExtractor {
     fun extractSingleObject(raw: String): String? {
         val start = raw.indexOf('{')
         if (start < 0) return null
+        // Any brace before the candidate means the output contains an earlier
+        // object fragment. Do not silently skip it and accept a later object.
+        if (raw.substring(0, start).any { it == '{' || it == '}' }) return null
 
         var depth = 0
         var inString = false
