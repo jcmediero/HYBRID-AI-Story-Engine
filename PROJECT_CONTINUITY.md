@@ -340,4 +340,14 @@ The user wants the Orchestrator to keep story memories current in the background
 - Do not create a permanent foreground service or wake lock merely to keep the model running. If the Activity/process is destroyed, the durable queue remains and resumes when the story is reopened and the model is available. The model's resident RAM cost is distinct from idle CPU usage and must be monitored separately.
 - Future work may add a memory-pressure-aware unload/reload policy, but it must be measured and must not add model reloads to the Narrator's critical path.
 
-**Validation still required:** automated tests/build for Alpha70, then representative device measurements of Narrator TTFT, Orchestrator duration, memory pressure, battery and Android thermal status. A user's subjective temperature report remains important but does not replace system thermal metrics.
+**Validation:** Alpha70 JVM tests, native build and APK build completed successfully in GitHub Actions; the APK was inspected for ZIP integrity, manifest, DEX/ARM64 libraries and signing-certificate continuity. Representative device measurements of Narrator TTFT, Orchestrator duration, memory pressure, battery and Android thermal status remain pending. A user's subjective temperature report remains important but does not replace system thermal metrics.
+
+
+### Alpha71 direction: repair ambiguous message chronology
+
+- Validate persisted message sequence identities before recovery: positive, unique and strictly increasing in stored history order.
+- If chronology metadata is ambiguous, rebuild sequence numbers from the stored order, invalidate older Orchestrator tickets, set recovery pending and reset the cursor to zero. This avoids silently sorting duplicate/out-of-order events into a potentially incorrect narrative chronology.
+- Preserve valid sparse monotonic sequence numbers and keep the counter monotonic.
+- The repair is deterministic local bookkeeping only: no model call, no extra polling, no Narrator prompt or inference configuration change.
+- Automated tests cover duplicate, decreasing, missing/non-positive sequences, legacy schema, missing IDs, invalid counters and valid histories.
+- Alpha71 branch: `experiment/alpha84-message-sequence-repair`; based on Alpha70 head `9865279ac24f68e77afb1aa42f0c840eccd650bb`. CI run #806 passed (JVM tests, Android build and artifact upload). APK verified: 30,685,899 bytes, SHA-256 `40c5ec00f0fc9ab118fd89344ab19182672da36f3b484169917eeda21a827ce4`; ZIP integrity, manifest, six DEX files, seven ARM64 libraries and APK v2 signing certificate continuity verified. Certificate SHA-256 `e1866a3b102f7cac2b9bb5651281d5f206ceaee17b529f27531e90b9a5ede829`. No device validation or full apksigner verification claimed.
