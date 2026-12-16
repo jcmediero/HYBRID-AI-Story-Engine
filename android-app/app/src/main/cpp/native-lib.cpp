@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <cstdlib>
 #include <chrono>
 #include <memory>
 #include <limits>
@@ -20,6 +21,21 @@ std::mutex g_mutex;
 std::atomic<bool> g_cancel_requested{false};
 #ifdef HYBRID_WITH_LLAMA_CPP
 std::string g_kleidiai_runtime_info = "sin comprobar";
+
+bool has_positive_cpu_repack_buffer(const std::string & log) {
+    constexpr const char * marker = "CPU_REPACK model buffer size";
+    size_t position = 0;
+    while ((position = log.find(marker, position)) != std::string::npos) {
+        const size_t equals = log.find('=', position + std::char_traits<char>::length(marker));
+        if (equals == std::string::npos) return false;
+        const char * value_start = log.c_str() + equals + 1;
+        char * value_end = nullptr;
+        const double size_mib = std::strtod(value_start, &value_end);
+        if (value_end != value_start && size_mib > 0.0) return true;
+        position = equals + 1;
+    }
+    return false;
+}
 std::string summarize_kleidiai_compatibility() {
     const std::string & log = g_kleidiai_runtime_info;
     if (log.empty() || log == "sin comprobar" ||
@@ -35,7 +51,7 @@ std::string summarize_kleidiai_compatibility() {
         const size_t end = log.find('\n', start);
         details.emplace_back(log.substr(start, end == std::string::npos ? std::string::npos : end - start));
     }
-    if (log.find("CPU_REPACK model buffer size") != std::string::npos) {
+    if (has_positive_cpu_repack_buffer(log)) {
         details.emplace_back("CPU_REPACK activo en los pesos del modelo");
     } else if (log.find("CPU_REPACK") != std::string::npos) {
         details.emplace_back("CPU_REPACK anunciado por el backend");
