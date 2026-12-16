@@ -4,6 +4,10 @@ import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.ChatSegmentKind
 import com.hybridai.storyengine.data.Story
 import com.hybridai.storyengine.data.StoryMemory
+import java.nio.charset.StandardCharsets
+import java.text.Normalizer
+import java.util.Locale
+import java.util.UUID
 
 private val NARRATIVE_MARKER_PATTERN = Regex("""\[\[(D|A|N):([^\r\n]{1,60}?)\]\]|\[\[/(D|A|N)\]\]""")
 private val NARRATIVE_MARKER_SANITIZER = Regex("""\[\[/?(?:D|A|N)(?::[^\r\n]{0,80}?)?\]\]""")
@@ -102,8 +106,29 @@ internal fun removePersonalityOnlyParentheticalInstructions(text: String): Strin
 internal data class NarrativeSegment(
     val text: String,
     val kind: String = ChatSegmentKind.NARRATION.key,
-    val speakerName: String = ""
+    val speakerName: String = "",
+    val speakerId: String = ""
 )
+
+/** Stable IDs are local to a story and deterministic across messages and app launches. */
+internal object NarrativeSpeakerIdentity {
+    fun stableId(storyId: String, kind: String, speakerName: String): String {
+        val normalizedName = Normalizer.normalize(speakerName.trim(), Normalizer.Form.NFKC)
+            .lowercase(Locale.ROOT)
+            .replace(Regex("\\s+"), " ")
+        val identityKey = when (ChatSegmentKind.fromKey(kind)) {
+            ChatSegmentKind.PLAYER -> "player"
+            ChatSegmentKind.CHARACTER_DIALOGUE -> "character:$normalizedName"
+            ChatSegmentKind.NARRATOR_ASIDE -> "narrator-aside:$normalizedName"
+            ChatSegmentKind.NARRATOR_CHARACTER -> "narrator-character"
+            ChatSegmentKind.NARRATION -> return ""
+        }
+        if (identityKey.endsWith(":")) return ""
+        return UUID.nameUUIDFromBytes(
+            "$storyId|$identityKey".toByteArray(StandardCharsets.UTF_8)
+        ).toString()
+    }
+}
 
 /** Canonical event text excludes external narrator asides entirely. */
 internal fun canonicalNarrativeText(segments: List<NarrativeSegment>): String =
@@ -208,7 +233,11 @@ internal fun splitNarrativeSegments(text: String, story: Story): List<NarrativeS
         allowPlayerAside = presenceEnabled && wall in setOf(NarratorFourthWall.PLAYER, NarratorFourthWall.BOTH),
         allowReaderAside = presenceEnabled && wall in setOf(NarratorFourthWall.READER, NarratorFourthWall.BOTH),
         allowNarratorCharacter = NarratorPresenceMode.fromKey(story.narratorPresenceMode) == NarratorPresenceMode.CHARACTER
-    )
+    ).map { segment ->
+        segment.copy(
+            speakerId = NarrativeSpeakerIdentity.stableId(story.id, segment.kind, segment.speakerName)
+        )
+    }
 }
 
 /** Compact output contract. Optional meta voices are enabled only by story settings. */
