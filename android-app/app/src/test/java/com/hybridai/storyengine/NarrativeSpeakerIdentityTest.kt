@@ -1,5 +1,6 @@
 package com.hybridai.storyengine
 
+import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.ChatSegmentKind
 import com.hybridai.storyengine.data.Story
 import org.junit.Assert.assertEquals
@@ -55,4 +56,12 @@ class NarrativeSpeakerIdentityTest {
             segments.single().speakerId
         )
     }
+    @Test
+    fun legacyChatMessagesKeepAnEmptySpeakerIdentity() {
+        val legacy = ChatMessage(role = "assistant", text = "La puerta se abre.")
+        assertEquals("", legacy.speakerId)
+        val player = ChatMessage(role = "user", text = "Entro.")
+        assertEquals("", player.speakerId)
+    }
+
 }
