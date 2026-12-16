@@ -103,6 +103,9 @@ class NativeLlamaEngine(
                 config.batchThreadCount
             )
             unloadModelInternal(role)
+            // Diagnostic only: capture volatile free memory after releasing this
+            // role's previous model and immediately before native allocation.
+            val memoryBeforeLoad = DeviceMemorySnapshotProvider.capture(appContext)
             // The Narrator carries a larger literary instruction set and story
             // profile than the Orchestrator. Give it a 4K context window while
             // keeping the compact Orchestrator context to limit total RAM use.
@@ -129,7 +132,9 @@ class NativeLlamaEngine(
             } else {
                 ""
             }
-            val roleModelInfo = listOf(modelInfo, warmupInfo, deviceCapabilities.diagnosticSummary()).filter { it.isNotBlank() }.joinToString(" · ")
+            val roleModelInfo = listOf(
+                modelInfo, warmupInfo, deviceCapabilities.diagnosticSummary(), memoryBeforeLoad.diagnosticSummary()
+            ).filter { it.isNotBlank() }.joinToString(" · ")
             modelInfos[role] = roleModelInfo
             lastModelInfo = roleModelInfo
             handles[role] = handle

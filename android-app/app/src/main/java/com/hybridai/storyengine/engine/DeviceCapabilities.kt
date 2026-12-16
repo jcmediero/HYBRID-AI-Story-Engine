@@ -44,6 +44,34 @@ data class DeviceCapabilities(
     }
 }
 
+
+/** Volatile memory state captured immediately before a model load, never per chat turn. */
+data class DeviceMemorySnapshot(
+    val availableBytes: Long,
+    val totalBytes: Long,
+    val thresholdBytes: Long,
+    val lowMemory: Boolean
+) {
+    fun diagnosticSummary(): String {
+        fun formatMiB(bytes: Long): String =
+            String.format(Locale.ROOT, "%.0f MiB", bytes.coerceAtLeast(0L) / (1024.0 * 1024.0))
+        return "memoria antes de carga: disponible=" + formatMiB(availableBytes) +
+            " · total=" + formatMiB(totalBytes) +
+            " · umbral=" + formatMiB(thresholdBytes) +
+            " · lowMemory=" + lowMemory
+    }
+}
+
+object DeviceMemorySnapshotProvider {
+    fun capture(context: Context): DeviceMemorySnapshot {
+        val appContext = context.applicationContext
+        val activityManager = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val info = ActivityManager.MemoryInfo()
+        if (activityManager != null) activityManager.getMemoryInfo(info)
+        return DeviceMemorySnapshot(info.availMem, info.totalMem, info.threshold, info.lowMemory)
+    }
+}
+
 object DeviceCapabilitiesResolver {
     private const val GIB = 1024L * 1024L * 1024L
 
