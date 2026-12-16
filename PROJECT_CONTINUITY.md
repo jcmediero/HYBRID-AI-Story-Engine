@@ -361,3 +361,13 @@ The user wants the Orchestrator to keep story memories current in the background
 - Add JVM regression coverage for all commit-result/cadence combinations.
 - No Narrator prompt, model, inference, sampling, KV cache, quantization, native backend, thread, batch-size, or thermal policy changes.
 - Alpha72 branch: `experiment/alpha85-recovery-persistence-status`, based on Alpha71. CI/APK validation pending. Draft PR will target Alpha71 branch; main remains untouched.
+
+### Alpha73 · Idempotent memory replay regression coverage
+
+- Branch: `experiment/alpha86-idempotent-memory-replay`; draft PR #91, based on Alpha72 branch `experiment/alpha85-recovery-persistence-status`. Main remains untouched.
+- Version `1.5.0-alpha.73`, versionCode 89.
+- Added canonical memory merge replay tests: applying the same Orchestrator batch twice must not duplicate characters, facts or open threads; repeated protagonist-background evidence must not be appended twice.
+- Added segmented memory replay tests: unchanged block IDs/content retain their existing block (including timestamp), and legacy projection uses stable IDs without creating duplicate blocks.
+- Production merge algorithms are unchanged. This is deterministic regression coverage for idempotent merge semantics, not an injected SharedPreferences disk-failure test.
+- No new inference, retries, timers, background services, polling, prompt changes, inference parameter changes, native backend changes, thread/batch changes or thermal policy changes.
+- CI run #819 was in progress at handoff; check its conclusion before claiming validation or delivering APK. No device validation claimed.
