@@ -1326,6 +1326,17 @@ class MainActivity : FragmentActivity() {
             onDisconnectOrchestrator = { disconnectEngine(EngineRole.ORCHESTRATOR) },
             streamingText = streamingText,
             streamingStatus = streamingStatus,
+            onChangeNarratorStyle = { selectedKey ->
+                if (!busy && activeStory?.id == currentStory.id) {
+                    val normalizedKey = NarratorStyleProfile.fromKey(selectedKey).key
+                    val updatedStory = currentStory.copy(narratorStyleProfile = normalizedKey)
+                    val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
+                    vault.writeStories(updatedStories)
+                    stories = updatedStories
+                    activeStory = updatedStory
+                    notice = "Estilo del Narrador cambiado a ${NarratorStyleProfile.fromKey(normalizedKey).label}. Se aplicará en la próxima respuesta."
+                }
+            },
             storyMemory = storyMemory,
             personalityMemory = personalityMemory,
             onApproveEvolution = { id ->
@@ -1629,6 +1640,7 @@ private fun StoryChatScreen(
     onDisconnectOrchestrator: () -> Unit,
     streamingText: String,
     streamingStatus: String,
+    onChangeNarratorStyle: (String) -> Unit,
     storyMemory: StoryMemory,
     personalityMemory: CharacterPersonalityMemory,
     onApproveEvolution: (String) -> Unit,
@@ -1647,6 +1659,7 @@ private fun StoryChatScreen(
     var draft by remember(story.id) { mutableStateOf("") }
     var diagnosticsDialogOpen by remember(story.id) { mutableStateOf(false) }
     var backgroundDialogOpen by remember(story.id) { mutableStateOf(false) }
+    var styleMenuExpanded by remember(story.id) { mutableStateOf(false) }
     val context = LocalContext.current
     fun copyToClipboard(label: String, content: String) {
         if (content.isBlank()) {
@@ -1685,6 +1698,31 @@ private fun StoryChatScreen(
                 },
                 enabled = messages.isNotEmpty()
             ) { Text("Copiar chat") }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Narrador: ${NarratorStyleProfile.fromKey(story.narratorStyleProfile).label}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+            Box {
+                TextButton(onClick = { styleMenuExpanded = true }, enabled = !busy) { Text("Cambiar estilo") }
+                DropdownMenu(expanded = styleMenuExpanded, onDismissRequest = { styleMenuExpanded = false }) {
+                    NarratorStyleProfile.values().forEach { profile ->
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(profile.label)
+                                    Text(profile.description, style = MaterialTheme.typography.bodySmall)
+                                }
+                            },
+                            onClick = {
+                                onChangeNarratorStyle(profile.key)
+                                styleMenuExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
         }
         HorizontalDivider()
         Row(
