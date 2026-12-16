@@ -62,10 +62,6 @@ internal object StoryCharacterCatalog {
         val normalizedName = normalizeName(cleanName)
         if (normalizedName.isBlank()) return UpdateResult(null, Rejection.BLANK_NAME)
         val existing = story.characters.firstOrNull { it.id == candidate.id }
-        if (existing == null && story.characters.any { it.id == candidate.id }) {
-            return UpdateResult(null, Rejection.DUPLICATE_ID)
-        }
-
         val aliases = buildList {
             candidate.aliases.map { it.trim() }.filter { it.isNotBlank() }.forEach { add(it) }
             if (existing != null && normalizeName(existing.name) != normalizedName) add(existing.name)
