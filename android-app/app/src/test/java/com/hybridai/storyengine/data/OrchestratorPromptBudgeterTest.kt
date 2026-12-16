@@ -1,0 +1,39 @@
+package com.hybridai.storyengine.data
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class OrchestratorPromptBudgeterTest {
+    @Test
+    fun keepsTheWholePendingBatchAndFitsWithinThePromptBudget() {
+        val pending = "USER: action one\nASSISTANT: consequence one\nUSER: action two"
+        val prompt = OrchestratorPromptBudgeter.build(
+            instructions = "CORE INSTRUCTIONS AND JSON SCHEMA",
+            pendingEvents = pending,
+            optionalSections = listOf(
+                OrchestratorPromptBudgeter.OptionalSection("PREMISA", "P".repeat(900), 300),
+                OrchestratorPromptBudgeter.OptionalSection("MEMORIA", "M".repeat(900), 500),
+                OrchestratorPromptBudgeter.OptionalSection("CONTEXTO RECIENTE", "R".repeat(900), 900)
+            ),
+            maxChars = 700
+        )
+        assertTrue(prompt.length <= 700)
+        assertTrue(prompt.contains(pending))
+        assertTrue(prompt.contains("CORE INSTRUCTIONS AND JSON SCHEMA"))
+    }
+
+    @Test
+    fun rejectsMandatoryEventsThatCannotFitInsteadOfSilentlyDroppingThem() {
+        try {
+            OrchestratorPromptBudgeter.build(
+                instructions = "CORE",
+                pendingEvents = "P".repeat(100),
+                optionalSections = emptyList(),
+                maxChars = 50
+            )
+            throw AssertionError("Expected mandatory prompt overflow")
+        } catch (_: IllegalArgumentException) {
+            // Expected: caller must leave the recovery cursor unchanged.
+        }
+    }
+}

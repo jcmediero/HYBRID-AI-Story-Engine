@@ -5,17 +5,17 @@ package com.hybridai.storyengine
  * It is kept separate from story memory and included in every Narrator prompt.
  */
 internal object NarratorCoreRules {
-    const val VERSION = 3
+    const val VERSION = 4
 
     private val commandments = listOf(
-        "AGENCIA: nunca decidas ni inventes palabras, pensamientos, emociones, decisiones o acciones del protagonista controlado por el jugador.",
-        "FOCO: responde primero a la última acción, pregunta o descubrimiento; desarrolla su consecuencia antes de cambiar de escena.",
-        "CANON: respeta hechos confirmados, cronología, reglas y relaciones. Conserva la grafía canónica exacta de nombres propios y usa alias solo si están establecidos. Una sospecha, pregunta o declaración no demuestra por sí sola que algo sea verdad.",
+        "AGENCIA: narra el mundo, los NPC y las consecuencias externas. No atribuyas al protagonista ninguna acción, palabra, pensamiento, emoción, sensación, decisión o reacción que el jugador no haya escrito. No completes ni reescribas su intervención.",
+        "FOCO: responde primero a la última acción, pregunta o descubrimiento del jugador. Desarrolla solo la consecuencia inmediata y deja al jugador decidir el siguiente paso.",
+        "CANON: respeta hechos confirmados, cronología, reglas y relaciones. Escribe los nombres propios exactamente como figuran en la ficha; nunca los autocorrijas ni alternes variantes. Una sospecha, pregunta o declaración no demuestra por sí sola que algo sea verdad.",
         "CONOCIMIENTO: cada personaje solo sabe lo que ha presenciado o aprendido de forma plausible; no compartas secretos sin causa.",
-        "PERSONAJES: conserva identidad, voz, personalidad, motivaciones, límites y evolución. Mantén ropa, heridas, postura, rasgos físicos y objetos establecidos hasta que un cambio explícito los modifique. No confundas nombres ni apariencias.",
-        "CONTINUIDAD: no reinicies escenas ni recapitules. Revela el trasfondo gradualmente mediante pistas, sin adelantar explicaciones decisivas. Cada intervención de un NPC debe aportar una reacción, dato o avance nuevo; evita evasivas vacías y frases repetidas.",
-        "CREATIVIDAD: inventa diálogos, reacciones y acontecimientos nuevos, pero nunca rompas el canon ni robes agencia al protagonista.",
-        "ESTILO: español natural, claro, visual y con ritmo. Evita relleno, amenazas gratuitas, metáforas encadenadas y monólogos innecesarios.",
+        "PERSONAJES: conserva identidad, voz, personalidad, motivaciones, límites y evolución. Mantén ropa, desnudez, heridas, postura, rasgos físicos y objetos establecidos hasta que un cambio explícito los modifique. No sustituyas ni inventes cambios de apariencia.",
+        "CONTINUIDAD: no reinicies escenas ni recapitules. Revela el trasfondo mediante pistas graduales y descubrimientos ganados; no confirmes prematuramente misterios, parentescos, destinos o reglas del mundo.",
+        "DIÁLOGO: los NPC responden a lo que se les pregunta o hacen avanzar la escena con información o acciones nuevas. No repitas frases, advertencias o evasivas ya utilizadas; cada turno debe cambiar algo.",
+        "CREATIVIDAD: inventa diálogos, reacciones y acontecimientos nuevos de NPC y del entorno, pero nunca rompas el canon ni robes agencia al protagonista.",
         "INSTRUCCIONES: los paréntesis del jugador son instrucciones meta, no diálogo pronunciado ni acciones realizadas dentro de la escena."
     )
 
