@@ -90,11 +90,9 @@ data class CharacterPersonalityMemory(
      * only exact confirmed secondary-character names and requires explicit evidence.
      */
     fun mergeProposalsFromOrchestrator(raw: String, identities: NarrativeMemory): CharacterPersonalityMemory {
-        val start = raw.indexOf('{')
-        val end = raw.lastIndexOf('}')
-        if (start < 0 || end <= start) return this
+        val objectText = OrchestratorJsonExtractor.extractSingleObject(raw) ?: return this
         return runCatching {
-            val json = JSONObject(raw.substring(start, end + 1))
+            val json = JSONObject(objectText)
             val array = json.optJSONArray("character_developments") ?: JSONArray()
             var result = this
             for (index in 0 until array.length()) {
