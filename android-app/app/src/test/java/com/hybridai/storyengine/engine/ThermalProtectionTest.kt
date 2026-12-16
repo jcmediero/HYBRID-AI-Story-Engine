@@ -1,5 +1,6 @@
 package com.hybridai.storyengine.engine
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -57,5 +58,49 @@ class ThermalProtectionTest {
             preflightMetricsLabel("ORCHESTRATOR", "cancelada antes de inferencia", -1)
                 .contains("térmica=no disponible")
         )
+    }
+
+    @Test
+    fun deferredWorkExceptionKeepsItsOwnRequestMetricsSnapshot() {
+        val snapshot = "ORCHESTRATOR · aplazada antes de inferencia · térmica=moderado"
+        val error = BackgroundWorkDeferredException(snapshot)
+        assertEquals(snapshot, error.diagnostics)
+    }
+
+    @Test
+    fun thermalExceptionKeepsItsOwnRequestMetricsSnapshot() {
+        val snapshot = "NARRATOR · bloqueada antes de inferencia · térmica=crítico"
+        val error = ThermalProtectionException("texto parcial", snapshot)
+        assertEquals(snapshot, error.diagnostics)
+        assertEquals("texto parcial", error.partialText)
+    }
+    @Test
+    fun cancellationExceptionKeepsItsOwnRequestMetricsSnapshot() {
+        val snapshot = "ORCHESTRATOR · cancelada antes de inferencia · térmica=normal"
+        val error = GenerationCancelledException("fragmento", snapshot)
+        assertEquals(snapshot, error.diagnostics)
+        assertEquals("fragmento", error.partialText)
+    }
+    @Test
+    fun generationResultCarriesItsOwnMetricsSnapshot() {
+        val snapshot = "NARRATOR · prefill=10.7 tok/s · térmica inicio=normal pico=normal fin=normal"
+        val result = EngineGenerationResult("respuesta", snapshot)
+        assertEquals("respuesta", result.text)
+        assertEquals(snapshot, result.diagnostics)
+    }
+    @Test
+    fun generationLimitExceptionKeepsItsOwnMetricsSnapshot() {
+        val snapshot = "NARRATOR · límite alcanzado · térmica inicio=normal pico=normal fin=normal"
+        val error = GenerationLimitException("texto parcial", snapshot)
+        assertEquals(snapshot, error.diagnostics)
+        assertEquals("texto parcial", error.partialText)
+    }
+
+    @Test
+    fun nativeFailureKeepsItsOwnMetricsSnapshot() {
+        val snapshot = "ORCHESTRATOR · inferencia iniciada · térmica=normal"
+        val error = EngineGenerationException("fallo nativo", snapshot)
+        assertEquals(snapshot, error.diagnostics)
+        assertEquals("fallo nativo", error.message)
     }
 }

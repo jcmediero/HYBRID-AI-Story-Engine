@@ -39,6 +39,7 @@ import com.hybridai.storyengine.data.SegmentedStoryMemory
 import com.hybridai.storyengine.data.OrchestratorRecoveryPlanner
 import com.hybridai.storyengine.data.RecoveryMessage
 import com.hybridai.storyengine.data.SceneMemoryContextBuilder
+import com.hybridai.storyengine.engine.EngineGenerationException
 import com.hybridai.storyengine.engine.EngineRole
 import com.hybridai.storyengine.engine.NativeLlamaEngine
 import com.hybridai.storyengine.engine.ThermalProtectionException
@@ -89,7 +90,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.49", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.54", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -577,8 +578,8 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 val structuredNarratorPayload = encodeStructuredChatPrompt(narratorSystemPrompt, chatMessages)
-                val rawAnswer = withContext(Dispatchers.Default) {
-                    engine.generate(
+                val narratorResult = withContext(Dispatchers.Default) {
+                    engine.generateWithMetrics(
                         structuredNarratorPayload,
                         EngineRole.NARRATOR,
                         onProgress = { stage, snapshot ->
@@ -591,6 +592,7 @@ class MainActivity : FragmentActivity() {
                         }
                     )
                 }
+                val rawAnswer = narratorResult.text
                 // Never expose internal reasoning tags, including empty or unfinished blocks.
                 val answer = rawAnswer
                     .replace(Regex("""(?is)<think>.*?(?:</think>|$)"""), "")
@@ -658,7 +660,7 @@ class MainActivity : FragmentActivity() {
                     append("Novedad léxica aproximada frente a narraciones anteriores (8-gramas nuevos): $narrativeNoveltyPercent%.")
                 }
                 val answerParts = splitNarrativeSegments(answer)
-                val narratorMetrics = engine.lastMetrics
+                val narratorMetrics = narratorResult.diagnostics
                 val narratorModelInfo = engine.modelInfo(EngineRole.NARRATOR)
                 val persistedHistory = persist(updated + answerParts.map { ChatMessage(role = "assistant", text = it) }, story)
                 // Unlock the composer as soon as the Narrator's answer is durable.
@@ -746,8 +748,8 @@ class MainActivity : FragmentActivity() {
                             "EVENTOS PENDIENTES PARA PROCESAR (única fuente para extraer cambios y avanzar el cursor): ${pendingHistory.ifBlank { "Ninguno." }}\n" +
                             "CONTEXTO RECIENTE (solo para desambiguar; no extraigas novedades fuera de los eventos pendientes): ${recentHistory.ifBlank { "Ninguno." }}"
                         orchestratorActive = true
-                        val rawMemory = withContext(Dispatchers.Default) {
-                            engine.generate(
+                        val orchestratorResult = withContext(Dispatchers.Default) {
+                            engine.generateWithMetrics(
                                 memoryPrompt,
                                 EngineRole.ORCHESTRATOR,
                                 shouldContinue = { turnGate.isCurrent(thisTurnId) }
@@ -757,7 +759,8 @@ class MainActivity : FragmentActivity() {
                         if (!turnGate.isCurrent(thisTurnId)) {
                             memoryUpdateNotice = " · memoria pendiente: se priorizó una nueva intervención"
                         } else {
-                        val orchestratorMetrics = engine.lastMetrics
+                        val rawMemory = orchestratorResult.text
+                        val orchestratorMetrics = orchestratorResult.diagnostics
                         val orchestratorModelInfo = engine.modelInfo(EngineRole.ORCHESTRATOR)
                         orchestratorDiagnostics = " · Orquestador COMPLETADO [$orchestratorModelInfo] · $orchestratorMetrics"
                         val updatedMemory = StoryMemory.fromOrchestratorJson(rawMemory)
@@ -848,19 +851,27 @@ class MainActivity : FragmentActivity() {
                         throw error
                     } catch (error: GenerationCancelledException) {
                         orchestratorActive = false
-                        orchestratorDiagnostics = " · Orquestador DETENIDO [$orchestratorModelBeforeRun] · ${engine.lastMetrics}"
+                        orchestratorDiagnostics = " · Orquestador DETENIDO [$orchestratorModelBeforeRun] · ${error.diagnostics.ifBlank { "métricas no disponibles" }}"
                         memoryUpdateNotice = " · actualización de continuidad pendiente; se priorizó la conversación"
                     } catch (error: BackgroundWorkDeferredException) {
                         orchestratorActive = false
-                        orchestratorDiagnostics = " · Orquestador APLAZADO POR POLÍTICA TÉRMICA [$orchestratorModelBeforeRun] · ${engine.lastMetrics}"
+                        orchestratorDiagnostics = " · Orquestador APLAZADO POR POLÍTICA TÉRMICA [$orchestratorModelBeforeRun] · ${error.diagnostics.ifBlank { "métricas no disponibles" }}"
                         memoryUpdateNotice = " · actualización de memoria aplazada por la política preventiva de carga térmica"
                     } catch (error: ThermalProtectionException) {
                         orchestratorActive = false
-                        orchestratorDiagnostics = " · Orquestador INTERRUMPIDO POR TEMPERATURA [$orchestratorModelBeforeRun] · ${engine.lastMetrics}"
+                        orchestratorDiagnostics = " · Orquestador INTERRUMPIDO POR TEMPERATURA [$orchestratorModelBeforeRun] · ${error.diagnostics.ifBlank { "métricas no disponibles" }}"
                         memoryUpdateNotice = " · memoria pendiente por protección térmica"
+                    } catch (error: GenerationLimitException) {
+                        orchestratorActive = false
+                        orchestratorDiagnostics = " · Orquestador LIMITADO [$orchestratorModelBeforeRun] · ${error.diagnostics.ifBlank { "métricas no disponibles" }}"
+                        memoryUpdateNotice = " · memoria pendiente: el Orquestador alcanzó su límite de generación"
+                    } catch (error: EngineGenerationException) {
+                        orchestratorActive = false
+                        orchestratorDiagnostics = " · Orquestador ERROR [$orchestratorModelBeforeRun] · ${error.message ?: "error sin detalle"} · ${error.diagnostics}"
+                        memoryUpdateNotice = " · memoria pendiente de actualizar"
                     } catch (error: Exception) {
                         orchestratorActive = false
-                        orchestratorDiagnostics = " · Orquestador ERROR [$orchestratorModelBeforeRun] · ${error.message ?: "error sin detalle"} · ${engine.lastMetrics}"
+                        orchestratorDiagnostics = " · Orquestador ERROR [$orchestratorModelBeforeRun] · ${error.message ?: "error sin detalle"} · métricas no disponibles"
                         memoryUpdateNotice = " · memoria pendiente de actualizar"
                     } finally {
                         orchestratorActive = false
@@ -886,9 +897,9 @@ class MainActivity : FragmentActivity() {
                 val partialParts = splitNarrativeSegments(error.partialText)
                 if (narratorPhase && partialParts.isNotEmpty()) {
                     persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it, isIncomplete = true) }, story)
-                    notice = "Se detuvo la generación por temperatura elevada. Se han guardado ${partialParts.size} mensajes parciales. Espera a que el móvil se enfríe antes de continuar."
+                    notice = "Se detuvo la generación por temperatura elevada. Se han guardado ${partialParts.size} mensajes parciales. Espera a que el móvil se enfríe antes de continuar." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 } else {
-                    notice = error.message ?: "Generación detenida para proteger el móvil del calor."
+                    notice = (error.message ?: "Generación detenida para proteger el móvil del calor.") + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 }
             } catch (error: GenerationCancelledException) {
                 streamingText = ""
@@ -896,9 +907,9 @@ class MainActivity : FragmentActivity() {
                 val partialParts = splitNarrativeSegments(error.partialText)
                 if (narratorPhase && partialParts.isNotEmpty()) {
                     persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it, isIncomplete = true) }, story)
-                    notice = "Generación detenida. Se han guardado ${partialParts.size} mensajes parciales."
+                    notice = "Generación detenida. Se han guardado ${partialParts.size} mensajes parciales." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 } else {
-                    notice = "Generación detenida."
+                    notice = "Generación detenida." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 }
             } catch (error: GenerationLimitException) {
                 streamingText = ""
@@ -906,10 +917,14 @@ class MainActivity : FragmentActivity() {
                 val partialParts = splitNarrativeSegments(error.partialText)
                 if (narratorPhase && partialParts.isNotEmpty()) {
                     persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it, isIncomplete = true) }, story)
-                    notice = "Se han guardado ${partialParts.size} mensajes. Se alcanzó el límite total de esta intervención; puedes continuar la escena."
+                    notice = "Se han guardado ${partialParts.size} mensajes. Se alcanzó el límite total de esta intervención; puedes continuar la escena." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 } else {
-                    notice = "Se alcanzó el límite de generación sin texto visible."
+                    notice = "Se alcanzó el límite de generación sin texto visible." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 }
+            } catch (error: EngineGenerationException) {
+                streamingText = ""
+                streamingStatus = ""
+                notice = (error.message ?: "No se pudo generar la respuesta.") + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
             } catch (error: Exception) {
                 streamingText = ""
                 streamingStatus = ""
@@ -1006,7 +1021,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.49")
+        Text("Story Engine · Alpha 1.5.0-alpha.54")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)

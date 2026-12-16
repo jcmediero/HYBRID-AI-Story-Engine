@@ -11,14 +11,28 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
+data class EngineGenerationResult(val text: String, val diagnostics: String)
+
 interface LocalModelEngine {
     val isReady: Boolean
     suspend fun generate(prompt: String, role: EngineRole, onProgress: ((String, String) -> Unit)? = null, shouldContinue: (() -> Boolean)? = null): String
+
+    suspend fun generateWithMetrics(
+        prompt: String,
+        role: EngineRole,
+        onProgress: ((String, String) -> Unit)? = null,
+        shouldContinue: (() -> Boolean)? = null
+    ): EngineGenerationResult = EngineGenerationResult(
+        generate(prompt, role, onProgress, shouldContinue),
+        ""
+    )
 }
 
-class GenerationCancelledException(val partialText: String) : Exception("Generación detenida.")
+class GenerationCancelledException(val partialText: String, val diagnostics: String = "") : Exception("Generación detenida.")
 
-class GenerationLimitException(val partialText: String) : Exception("La respuesta alcanzó el límite de generación.")
+class GenerationLimitException(val partialText: String, val diagnostics: String = "") : Exception("La respuesta alcanzó el límite de generación.")
+
+class EngineGenerationException(message: String, val diagnostics: String) : Exception(message)
 
 enum class EngineRole { ORCHESTRATOR, NARRATOR }
 
@@ -114,7 +128,19 @@ class NativeLlamaEngine(
         } }
     }
 
-    override suspend fun generate(prompt: String, role: EngineRole, onProgress: ((String, String) -> Unit)?, shouldContinue: (() -> Boolean)?): String = withContext(Dispatchers.IO) {
+    override suspend fun generate(
+        prompt: String,
+        role: EngineRole,
+        onProgress: ((String, String) -> Unit)?,
+        shouldContinue: (() -> Boolean)?
+    ): String = generateWithMetrics(prompt, role, onProgress, shouldContinue).text
+
+    override suspend fun generateWithMetrics(
+        prompt: String,
+        role: EngineRole,
+        onProgress: ((String, String) -> Unit)?,
+        shouldContinue: (() -> Boolean)?
+    ): EngineGenerationResult = withContext(Dispatchers.IO) {
         require(prompt.isNotBlank()) { "El prompt está vacío." }
         mutex.withLock {
             // Reset the shared diagnostic before any early exit. Otherwise an
@@ -125,16 +151,16 @@ class NativeLlamaEngine(
             // has taken priority while it was waiting for the native model slot.
             if (shouldContinue?.invoke() == false) {
                 lastMetrics = preflightMetricsLabel(role.name, "cancelada antes de inferencia", thermalStatus)
-                throw GenerationCancelledException("")
+                throw GenerationCancelledException("", lastMetrics)
             }
             val handle = handles[role] ?: error("No hay un modelo cargado para el rol $role.")
             if (role == EngineRole.ORCHESTRATOR && shouldDeferBackgroundWork(thermalStatus)) {
                 lastMetrics = preflightMetricsLabel(role.name, "aplazada antes de inferencia", thermalStatus)
-                throw BackgroundWorkDeferredException()
+                throw BackgroundWorkDeferredException(lastMetrics)
             }
             if (isCriticalThermalStatus(thermalStatus)) {
                 lastMetrics = preflightMetricsLabel(role.name, "bloqueada antes de inferencia", thermalStatus)
-                throw ThermalProtectionException()
+                throw ThermalProtectionException(diagnostics = lastMetrics)
             }
             val profile = resolveThermalThreadProfile(
                 thermalStatus,
@@ -156,13 +182,13 @@ class NativeLlamaEngine(
             } else config.maxTokens
             if (shouldContinue?.invoke() == false) {
                 lastMetrics = preflightMetricsLabel(role.name, "cancelada antes de inferencia", currentThermalStatus())
-                throw GenerationCancelledException("")
+                throw GenerationCancelledException("", lastMetrics)
             }
             bridge.nativeResetCancellation()
             if (shouldContinue?.invoke() == false) {
                 bridge.nativeCancelGeneration()
                 lastMetrics = preflightMetricsLabel(role.name, "cancelada antes de inferencia", currentThermalStatus())
-                throw GenerationCancelledException("")
+                throw GenerationCancelledException("", lastMetrics)
             }
             val callback = onProgress?.let { listener ->
                 object : NativeGenerationCallback {
@@ -198,7 +224,7 @@ class NativeLlamaEngine(
                 val thermalStatusBeforeNative = currentThermalStatus()
                 if (role == EngineRole.ORCHESTRATOR && shouldDeferBackgroundWork(thermalStatusBeforeNative)) {
                     lastMetrics = preflightMetricsLabel(role.name, "aplazada antes de inferencia", thermalStatusBeforeNative)
-                    throw BackgroundWorkDeferredException()
+                    throw BackgroundWorkDeferredException(lastMetrics)
                 }
                 lastMetrics = preflightMetricsLabel(role.name, "inferencia iniciada", thermalStatusBeforeNative)
                 bridge.nativeGenerate(
@@ -218,20 +244,23 @@ class NativeLlamaEngine(
             val thermalMetrics = " · térmica inicio=${thermalStatusLabel(thermalStatus)} pico=${thermalStatusLabel(peakThermalStatus.get())} fin=${thermalStatusLabel(thermalStatusAtEnd)}"
             lastMetrics = "${profile.label} · ${bridge.nativeLastMetrics()}$thermalMetrics"
             if (thermalAbort.get() && result.startsWith("HYBRID_CANCELLED:")) {
-                if (role == EngineRole.ORCHESTRATOR) throw BackgroundWorkDeferredException()
-                throw ThermalProtectionException(result.removePrefix("HYBRID_CANCELLED:"))
+                if (role == EngineRole.ORCHESTRATOR) throw BackgroundWorkDeferredException(lastMetrics)
+                throw ThermalProtectionException(result.removePrefix("HYBRID_CANCELLED:"), lastMetrics)
             }
             if (result.startsWith("HYBRID_CANCELLED:")) {
-                throw GenerationCancelledException(result.removePrefix("HYBRID_CANCELLED:"))
+                throw GenerationCancelledException(result.removePrefix("HYBRID_CANCELLED:"), lastMetrics)
             }
             if (result.startsWith("HYBRID_LIMIT_REACHED:")) {
-                throw GenerationLimitException(result.removePrefix("HYBRID_LIMIT_REACHED:"))
+                throw GenerationLimitException(result.removePrefix("HYBRID_LIMIT_REACHED:"), lastMetrics)
             }
-            check(!result.startsWith("HYBRID_NATIVE_ERROR:")) {
+            if (result.startsWith("HYBRID_NATIVE_ERROR:")) {
                 val detail = result.removePrefix("HYBRID_NATIVE_ERROR:").trim()
-                "Error del motor (${role.name}). ${modelInfo(role)}. Prompt recibido: ${prompt.length} caracteres. Detalle nativo: $detail"
+                throw EngineGenerationException(
+                    "Error del motor (${role.name}). ${modelInfo(role)}. Prompt recibido: ${prompt.length} caracteres. Detalle nativo: $detail",
+                    lastMetrics
+                )
             }
-            result
+            EngineGenerationResult(result, lastMetrics)
         }
     }
 
