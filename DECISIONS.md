@@ -96,6 +96,18 @@
 - **Consequences / trade-offs:** A small linear scan adds negligible work to the background Orchestrator path and improves integrity. Some ambiguous outputs that might previously have been partially accepted are now rejected and retried.
 - **Revisit when:** The Orchestrator adopts a transport with explicit structured-output boundaries or typed tool output.
 
+## ADR-009 · External inference providers and SillyTavern data compatibility
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Decision:** Add an extensible external inference-provider system while retaining the native Android llama.cpp provider as the default. Initial remote compatibility targets are OpenAI-compatible APIs (including configured oobabooga and KoboldCpp endpoints) and a KoboldAI-compatible API adapter where needed. Also support importing SillyTavern Character Card V2/V3 and World Info/Lorebook data into HYBRID AI's native story/character model.
+- **Context:** The user wants to use external engines for access to larger models or PC hardware, while reusing established character and lorebook assets. HYBRID AI must retain ownership of narrative rules, memory, continuity and orchestration.
+- **Alternatives considered:** Remain local-only; embed the SillyTavern frontend; delegate memory and narrative orchestration to external clients; support only one proprietary server API.
+- **Consequences / trade-offs:** Provider adapters introduce networking, authentication, streaming/cancellation and compatibility work. Imports require explicit mapping of character and lorebook semantics, with unsupported fields surfaced rather than silently discarded. Remote providers may reduce mobile inference load but introduce network latency, availability and privacy considerations.
+- **Guardrails:** Local llama.cpp remains the default. Provider changes must not bypass HYBRID AI memory validation or Narrator-first scheduling. Credentials are stored securely; remote story transmission is explicit; no imported scripts/extensions are executed. Character identity is reusable, while relationships, memories and evolution remain story-specific.
+- **Delivery order:** Complete Orchestrator durability first; then provider contract/fake tests, OpenAI-compatible adapter, KoboldAI adapter, connection security and per-story selection; then Character Card V2/V3 import and Lorebook/World Info import.
+- **Revisit when:** A provider/API becomes unmaintained, a format revision materially changes semantics, or a measured product need justifies broader client/API interoperability.
+
 ## Future entries
 
 Add a new ADR for decisions that materially affect architecture, data integrity, performance, compatibility, security or user-facing product behavior. Do not create an ADR for routine implementation details.
