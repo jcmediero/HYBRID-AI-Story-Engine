@@ -146,11 +146,13 @@ class MainActivity : FragmentActivity() {
     var activityLog by remember { mutableStateOf(emptyList<ActivityLogEntry>()) }
 
     fun recordActivity(storyId: String, event: String, details: String = "") {
-        val updated = vault.appendActivityEvent(
-            storyId,
-            ActivityLogEntry(event = event, details = details.take(1200))
-        )
-        if (activeStory?.id == storyId) activityLog = updated
+        val entry = ActivityLogEntry(event = event, details = details.take(1200))
+        scope.launch {
+            val updated = withContext(Dispatchers.IO) {
+                vault.appendActivityEvent(storyId, entry)
+            }
+            if (activeStory?.id == storyId) activityLog = updated
+        }
     }
 
     fun disconnectEngine(role: EngineRole) {
