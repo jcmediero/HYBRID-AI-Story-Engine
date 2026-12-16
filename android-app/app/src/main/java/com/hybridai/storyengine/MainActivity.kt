@@ -103,7 +103,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.71", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.72", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -404,10 +404,8 @@ class MainActivity : FragmentActivity() {
                     )
                 }
                 when (committed) {
-                    MemoryUpdateWriteResult.COMMITTED,
-                    MemoryUpdateWriteResult.PENDING_RETRY -> {
-                        // Retry only after a confirmed commit; failed persistence remains queued for a later resume.
-                        continueRecoveryAfterRun = committed == MemoryUpdateWriteResult.COMMITTED && plan.hasMorePending
+                    MemoryUpdateWriteResult.COMMITTED -> {
+                        continueRecoveryAfterRun = shouldContinueAfterMemoryCommit(committed, plan.hasMorePending)
                         if (activeStory?.id == story.id) {
                             storyMemory = mergedMemory
                             segmentedMemory = mergedArchive
@@ -421,12 +419,24 @@ class MainActivity : FragmentActivity() {
                         if (activeStory?.id == story.id) {
                             notice = if (plan.hasMorePending) {
                                 "Memoria recuperada parcialmente. Quedan mensajes pendientes para el siguiente ciclo."
-                            } else if (committed == MemoryUpdateWriteResult.PENDING_RETRY) {
-                                "Memoria reconstruida en sesión; el guardado se reintentará."
                             } else {
                                 "Memoria de la historia recuperada y guardada correctamente."
                             }
                         }
+                    }
+                    MemoryUpdateWriteResult.PENDING_RETRY -> {
+                        // Keep the session view useful, but never report this as durable or drain another batch.
+                        if (activeStory?.id == story.id) {
+                            storyMemory = mergedMemory
+                            segmentedMemory = mergedArchive
+                            personalityMemory = mergedPersonality
+                            notice = "La memoria se ha actualizado en esta sesión, pero el guardado en disco no se ha confirmado. No se ha avanzado el cursor y la recuperación sigue pendiente."
+                        }
+                        recordActivity(
+                            story.id,
+                            "Recuperación del Orquestador pendiente de persistencia",
+                            "El commit no se confirmó. El cursor permanece en ${snapshot.recoveryCursor}; no se programa otra inferencia. ${result.diagnostics}"
+                        )
                     }
                     MemoryUpdateWriteResult.STALE -> {
                         if (activeStory?.id == story.id) {
@@ -1139,7 +1149,7 @@ class MainActivity : FragmentActivity() {
                                 )
                             }
                             // Continue only after a durable commit; a failed write stays queued for a later resume.
-                            continueRecoveryAfterTurn = committed == MemoryUpdateWriteResult.COMMITTED && recoveryPlan.hasMorePending
+                            continueRecoveryAfterTurn = shouldContinueAfterMemoryCommit(committed, recoveryPlan.hasMorePending)
                             when (committed) {
                                 MemoryUpdateWriteResult.COMMITTED -> {
                                     if (personalityWithProposals != personalityMemory) {
@@ -1378,7 +1388,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.71")
+        Text("Story Engine · Alpha 1.5.0-alpha.72")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
