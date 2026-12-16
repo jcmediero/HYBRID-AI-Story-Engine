@@ -341,3 +341,13 @@ The user wants the Orchestrator to keep story memories current in the background
 - Future work may add a memory-pressure-aware unload/reload policy, but it must be measured and must not add model reloads to the Narrator's critical path.
 
 **Validation still required:** automated tests/build for Alpha70, then representative device measurements of Narrator TTFT, Orchestrator duration, memory pressure, battery and Android thermal status. A user's subjective temperature report remains important but does not replace system thermal metrics.
+
+
+### Alpha71 direction: repair ambiguous message chronology
+
+- Validate persisted message sequence identities before recovery: positive, unique and strictly increasing in stored history order.
+- If chronology metadata is ambiguous, rebuild sequence numbers from the stored order, invalidate older Orchestrator tickets, set recovery pending and reset the cursor to zero. This avoids silently sorting duplicate/out-of-order events into a potentially incorrect narrative chronology.
+- Preserve valid sparse monotonic sequence numbers and keep the counter monotonic.
+- The repair is deterministic local bookkeeping only: no model call, no extra polling, no Narrator prompt or inference configuration change.
+- Automated tests cover duplicate, decreasing, missing/non-positive sequences, legacy schema, missing IDs, invalid counters and valid histories.
+- Alpha71 branch: `experiment/alpha84-message-sequence-repair`; based on Alpha70 head `9865279ac24f68e77afb1aa42f0c840eccd650bb`. CI and APK validation pending.
