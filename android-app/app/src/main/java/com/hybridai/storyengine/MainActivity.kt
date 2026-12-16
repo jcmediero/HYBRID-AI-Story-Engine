@@ -35,6 +35,8 @@ import com.hybridai.storyengine.data.ModelRepository
 import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.ChatSegmentKind
 import com.hybridai.storyengine.data.Story
+import com.hybridai.storyengine.data.StoryCharacter
+import com.hybridai.storyengine.data.StoryCharacterCatalog
 import com.hybridai.storyengine.data.VaultStore
 import com.hybridai.storyengine.data.ActivityLogEntry
 import com.hybridai.storyengine.data.MemoryUpdateWriteResult
@@ -1424,6 +1426,41 @@ class MainActivity : FragmentActivity() {
                     val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
                     vault.writeStories(updatedStories); stories = updatedStories; activeStory = updatedStory
                     notice = "Cuarta pared actualizada. Se aplicará en la próxima respuesta."
+                }
+            },
+            onSaveCharacter = { candidate ->
+                if (busy || activeStory?.id != currentStory.id) {
+                    "La historia está ocupada. Inténtalo de nuevo cuando termine la generación."
+                } else {
+                    val result = StoryCharacterCatalog.upsert(currentStory, candidate)
+                    if (result.accepted) {
+                        val updatedStory = checkNotNull(result.story)
+                        val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
+                        vault.writeStories(updatedStories)
+                        stories = updatedStories
+                        activeStory = updatedStory
+                        notice = "Personaje «${candidate.name.trim()}» guardado."
+                        null
+                    } else {
+                        when (result.rejection) {
+                            StoryCharacterCatalog.Rejection.INVALID_ID -> "La identidad del personaje no es válida."
+                            StoryCharacterCatalog.Rejection.BLANK_NAME -> "El personaje necesita un nombre."
+                            StoryCharacterCatalog.Rejection.NAME_OR_ALIAS_ALREADY_CLAIMED -> "Ese nombre o alias ya pertenece a otro personaje."
+                            null -> "No se pudo guardar el personaje."
+                        }
+                    }
+                }
+            },
+            onDeleteCharacter = { characterId ->
+                if (!busy && activeStory?.id == currentStory.id) {
+                    val updatedStory = currentStory.copy(
+                        characters = currentStory.characters.filterNot { it.id == characterId }
+                    )
+                    val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
+                    vault.writeStories(updatedStories)
+                    stories = updatedStories
+                    activeStory = updatedStory
+                    notice = "Personaje eliminado del catálogo."
                 }
             },
             onChangeNarratorCharacterIdentity = { name, description ->
