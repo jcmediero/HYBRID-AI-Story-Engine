@@ -39,6 +39,11 @@ class OrchestratorJsonExtractorTest {
     }
 
     @Test
+    fun rejectsEarlierBraceFragmentInsteadOfSkippingToLaterObject() {
+        assertNull(OrchestratorJsonExtractor.extractSingleObject("Fragmento {incompleto}; respuesta: " + """{"summary":"ok"}"""))
+    }
+
+    @Test
     fun rejectsOpeningBraceInsideTrailingComment() {
         assertNull(OrchestratorJsonExtractor.extractSingleObject("""{"summary":"ok"} comentario {pendiente}"""))
     }
