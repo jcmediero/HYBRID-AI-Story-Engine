@@ -14,12 +14,12 @@ class NarratorStyleProfileTest {
 
     @Test
     fun everyPresetHasACompactInstructionAndStableKey() {
-        NarratorStyleProfile.entries.forEach { profile ->
+        NarratorStyleProfile.values().forEach { profile ->
             assertTrue(profile.key.isNotBlank())
             assertTrue(profile.label.isNotBlank())
             assertTrue(profile.promptInstruction.length <= 220)
         }
-        assertEquals(6, NarratorStyleProfile.entries.map { it.key }.toSet().size)
+        assertEquals(6, NarratorStyleProfile.values().map { it.key }.toSet().size)
     }
 
     @Test
