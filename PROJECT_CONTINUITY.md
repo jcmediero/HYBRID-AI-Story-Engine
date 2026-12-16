@@ -443,4 +443,4 @@ The user wants the Orchestrator to keep story memories current in the background
 - IDs are local metadata only: never sent to Narrator or Orchestrator. No additional inference, prompt tokens, timers, background jobs, or changes to native inference, KV, sampling, thread counts, backend selection or thermal policy.
 - Added seven JVM tests for normalization, repeatability, story scoping, distinct speakers, narrator rename stability, aside target separation and parser integration.
 - Known limitation: a character rename or two characters sharing the same normalized name requires a future explicit Character Studio alias/identity registry. This phase deliberately avoids introducing a half-built character database.
-- CI/APK validation pending. Draft PR only; main untouched. ADR-018 added.
+- CI run #897 / ID 49921774592 completed successfully. APK 30,897,299 bytes, SHA-256 `df36aae5e89683508d6ada83cfc01438d794e64c28f75fffa0114121512f6e8d`; ZIP integrity, manifest, six DEX, seven ARM64 libraries and v2 signer identity verified. Full external apksigner unavailable. Device validation pending. Draft PR only; main untouched. ADR-018 added.
