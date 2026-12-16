@@ -96,7 +96,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.55", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.56", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -746,9 +746,9 @@ class MainActivity : FragmentActivity() {
                                 recentContextSize = 6
                             )
                         }
-                        // Never truncate the pending batch: the cursor will advance through
-                        // every pending message included here. Only the supplementary recent
-                        // context may be clipped because it does not determine cursor progress.
+                        // Bound recovery by both message count and text size. Messages are never split;
+                        // the cursor advances only through complete events in the accepted batch.
+                        // Supplementary context is clipped separately and never advances the cursor.
                         val pendingSequences = recoveryPlan.pendingMessages.map { it.sequence }.toSet()
                         val pendingHistory = recoveryPlan.pendingMessages.joinToString("\n") { message ->
                             val excerpt = if (message.role == "user") {
