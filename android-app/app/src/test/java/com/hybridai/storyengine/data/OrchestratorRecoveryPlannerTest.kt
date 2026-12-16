@@ -160,4 +160,25 @@ class OrchestratorRecoveryPlannerTest {
         assertEquals(1L, batch.nextCursor)
         assertFalse(batch.hasMorePending)
     }
+
+    @Test
+    fun orchestratorTranscriptPreservesSpeakerAndMarksMetaCommentaryAsNonCanon() {
+        val dialogue = RecoveryMessage(
+            sequence = 1L,
+            role = "assistant",
+            text = "No pienso marcharme.",
+            segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key,
+            speakerName = "Aria"
+        )
+        val aside = RecoveryMessage(
+            sequence = 2L,
+            role = "assistant",
+            text = "Eso ha sido una mala idea.",
+            segmentKind = ChatSegmentKind.NARRATOR_ASIDE.key,
+            speakerName = "Al jugador"
+        )
+        assertEquals("DIÁLOGO DE Aria: No pienso marcharme.", dialogue.toOrchestratorTranscript())
+        assertTrue(aside.toOrchestratorTranscript().contains("NO CANON"))
+        assertFalse(aside.toOrchestratorTranscript().contains("[["))
+    }
 }
