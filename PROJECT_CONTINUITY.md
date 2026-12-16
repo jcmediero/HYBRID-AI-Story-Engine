@@ -479,7 +479,7 @@ The user wants the Orchestrator to keep story memories current in the background
 
 ## Alpha81 · Chat UI and rotation stability
 
-- Branch: `experiment/alpha94-chat-ui-rotation`; PR draft will track the implementation.
+- Branch: `experiment/alpha94-chat-ui-rotation`; draft PR #99 (open, unmerged; main untouched).
 - Version `1.5.0-alpha.81` / code 97. The Narrator configuration controls are now grouped in a compact panel, collapsed by default. Only controls collapse; story messages and narrator interventions remain visible.
 - `MainActivity` declares orientation/screen-size configuration changes so Compose state and Activity-scoped generation are not destroyed by a normal portrait/landscape rotation. This is a targeted lifecycle fix, not a forced portrait lock.
 - Pagination remains a dedicated storage migration, not a cosmetic `LazyColumn` slice. Current `VaultStore` keeps one encrypted JSON history value and read/write operations materialize or rewrite the full list. A proper solution needs page/chunk storage, backward-compatible migration, sequence/recovery integration, and bounded UI state. Do not claim pagination or memory reduction until those layers are implemented and tested.
