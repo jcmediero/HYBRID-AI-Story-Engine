@@ -25,11 +25,13 @@ internal object OrchestratorRecoveryPlanner {
     fun plan(
         messages: List<RecoveryMessage>,
         lastProcessedSequence: Long,
-        maxBatchSize: Int = 6,
-        recentContextSize: Int = 8
+        maxBatchSize: Int = 3,
+        maxBatchChars: Int = 1600,
+        recentContextSize: Int = 6
     ): OrchestratorRecoveryBatch {
         require(lastProcessedSequence >= 0L) { "El cursor no puede ser negativo." }
         require(maxBatchSize > 0) { "El tamaño del lote debe ser positivo." }
+        require(maxBatchChars > 0) { "El presupuesto de caracteres debe ser positivo." }
         require(recentContextSize > 0) { "El contexto reciente debe ser positivo." }
 
         val ordered = messages.sortedBy { it.sequence }
@@ -42,7 +44,18 @@ internal object OrchestratorRecoveryPlanner {
         // It is skipped without preventing later complete messages from being recovered.
         val complete = ordered.filterNot { it.isIncomplete }
         val pending = complete.filter { it.sequence > lastProcessedSequence }
-        val batch = pending.take(maxBatchSize)
+        val batch = mutableListOf<RecoveryMessage>()
+        var batchChars = 0
+        for (message in pending) {
+            if (batch.size >= maxBatchSize) break
+            val messageChars = message.text.length
+            // Never split or silently skip a message: an oversized first message is
+            // retained intact so the caller can defer it rather than advance the cursor.
+            if (batch.isNotEmpty() && batchChars + messageChars > maxBatchChars) break
+            batch += message
+            batchChars += messageChars
+            if (batchChars >= maxBatchChars) break
+        }
         return OrchestratorRecoveryBatch(
             pendingMessages = batch,
             recentContext = complete.takeLast(recentContextSize),
