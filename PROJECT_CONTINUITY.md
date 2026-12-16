@@ -340,7 +340,7 @@ The user wants the Orchestrator to keep story memories current in the background
 - Do not create a permanent foreground service or wake lock merely to keep the model running. If the Activity/process is destroyed, the durable queue remains and resumes when the story is reopened and the model is available. The model's resident RAM cost is distinct from idle CPU usage and must be monitored separately.
 - Future work may add a memory-pressure-aware unload/reload policy, but it must be measured and must not add model reloads to the Narrator's critical path.
 
-**Validation still required:** automated tests/build for Alpha70, then representative device measurements of Narrator TTFT, Orchestrator duration, memory pressure, battery and Android thermal status. A user's subjective temperature report remains important but does not replace system thermal metrics.
+**Validation:** Alpha70 JVM tests, native build and APK build completed successfully in GitHub Actions; the APK was inspected for ZIP integrity, manifest, DEX/ARM64 libraries and signing-certificate continuity. Representative device measurements of Narrator TTFT, Orchestrator duration, memory pressure, battery and Android thermal status remain pending. A user's subjective temperature report remains important but does not replace system thermal metrics.
 
 
 ### Alpha71 direction: repair ambiguous message chronology
