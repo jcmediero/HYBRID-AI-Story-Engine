@@ -44,6 +44,7 @@ import com.hybridai.storyengine.data.OrchestratorRecoveryPlanner
 import com.hybridai.storyengine.data.OrchestratorPromptBudgeter
 import com.hybridai.storyengine.data.OrchestratorMemoryMerger
 import com.hybridai.storyengine.data.OrchestratorPromptInstructions
+import com.hybridai.storyengine.data.NarratorKnowledgeContextBuilder
 import com.hybridai.storyengine.data.StorylinePromptBuilder
 import com.hybridai.storyengine.data.OrchestratorRecoveryEligibility
 import com.hybridai.storyengine.data.RecoveryMessage
@@ -729,27 +730,20 @@ class MainActivity : FragmentActivity() {
                     .lastOrNull { it.role == "assistant" }
                     ?.text.orEmpty()
                 val sceneLookupText = SceneMemoryContextBuilder.build(promptText, previousNarratorReply)
-                val selectedMemoryBlocks = memoryArchiveForTurn.selectForScene(
+                val narratorKnowledge = NarratorKnowledgeContextBuilder.build(
+                    story,
+                    memoryBeforeTurn,
+                    memoryArchiveForTurn,
                     sceneLookupText,
-                    (
-                        listOf(story.characterName).filter { it.isNotBlank() } +
-                            memoryBeforeTurn.characters.map { it.substringBefore(":").trim() }
-                    ).distinct(),
                     maxChars = 1400
                 )
+                val selectedMemoryBlocks = narratorKnowledge.selectedMemoryBlocks
                 val playerInstructions = extractParentheticalInstructions(promptText)
                 val narratorInstructions = playerInstructions.filterNot(::isPersonalityOnlyDirection)
                 // The Narrator gets first access to the device. Canonical memory
                 // maintenance is deferred until after its answer is visible.
-                val continuity = if (segmentedMemory.blocks.isEmpty()) memoryBeforeTurn.toPromptText() else "La memoria canónica está organizada en bloques semánticos; consulta únicamente los bloques recuperados para esta escena."
-                val hasCanonicalContinuity = memoryBeforeTurn.summary.isNotBlank() ||
-                    memoryBeforeTurn.characters.isNotEmpty() || memoryBeforeTurn.relationships.isNotEmpty() ||
-                    memoryBeforeTurn.facts.isNotEmpty() || memoryBeforeTurn.locations.isNotEmpty() ||
-                    memoryBeforeTurn.openThreads.isNotEmpty() ||
-                    memoryBeforeTurn.protagonistBackground.isNotBlank() ||
-                    memoryBeforeTurn.protagonistBackgroundUnknowns.isNotEmpty() ||
-                    memoryBeforeTurn.protagonistBackgroundHypotheses.isNotEmpty() ||
-                    memoryArchiveForTurn.blocks.isNotEmpty()
+                val continuity = narratorKnowledge.continuity
+                val hasCanonicalContinuity = narratorKnowledge.hasCanonicalContinuity
                 narratorPhase = true
                 notice = "El Narrador está escribiendo la respuesta…"
                 streamingText = ""
