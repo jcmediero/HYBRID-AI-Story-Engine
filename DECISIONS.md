@@ -108,6 +108,19 @@
 - **Delivery order:** Complete Orchestrator durability first; then provider contract/fake tests, OpenAI-compatible adapter, KoboldAI adapter, connection security and per-story selection; then Character Card V2/V3 import and Lorebook/World Info import.
 - **Revisit when:** A provider/API becomes unmaintained, a format revision materially changes semantics, or a measured product need justifies broader client/API interoperability.
 
+
+## ADR-010 · Optional character voice and AI visual generation
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Decision:** Add optional per-character voice playback and AI visual generation as future modular studios. Start voice support with native Android TTS and evaluate cloud/custom TTS providers; create a provider-neutral image-generation pipeline. Pollinations and Hugging Face Inference Providers are candidates for evaluation, not mandatory dependencies.
+- **Context:** The user wants stories to become audiovisual experiences, with recognizable character voices and generated character/scene imagery. These features should deepen immersion without compromising Narrator TTFT, Orchestrator isolation, device thermals, privacy or APK size.
+- **Alternatives considered:** Build a single-provider dependency; use Web Speech API as the only native voice engine; bundle image models in the APK; make media generation synchronous with story turns.
+- **Consequences / trade-offs:** Provider adapters, media caching, consent and cost controls add complexity. Cloud providers may offer stronger voices/images but introduce network latency, cost, data transfer and changing content policies. Native TTS offers a practical offline baseline but limited voice customization.
+- **Guardrails:** Media jobs are asynchronous, cancellable and outside the Narrator critical path. No unrestricted/no-filter guarantee and no bypassing provider safeguards. Support lawful fictional creative freedom within provider rules; require consent/rights for real-person voice cloning or likeness use. Never execute provider/import scripts. Make external media transmission explicit and protect credentials/reference images.
+- **Delivery order:** Complete Orchestrator durability and provider foundation; add native Android TTS and per-character voice assignment; evaluate cloud TTS; add provider-neutral image generation and reference consistency; integrate caching/gallery and character/scene links.
+- **Revisit when:** Provider quality, pricing, licensing, content policy, privacy or Android integration changes materially, or device testing shows an unacceptable impact on responsiveness or thermals.
+
 ## Future entries
 
 Add a new ADR for decisions that materially affect architecture, data integrity, performance, compatibility, security or user-facing product behavior. Do not create an ADR for routine implementation details.
