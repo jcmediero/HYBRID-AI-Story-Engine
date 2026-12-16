@@ -274,22 +274,15 @@ class VaultStore(context: Context) {
             }
             val schema = preferences.getInt("message_sequence_schema_$storyId", 0)
             val counter = preferences.getLong("message_sequence_counter_$storyId", 0L)
-            val migrated = if (schema < 1) {
-                // One-time migration: preserve the exact stored chronology.
-                raw.mapIndexed { index, message -> message.copy(sequence = index.toLong() + 1L) }
-            } else {
-                var next = maxOf(counter, raw.maxOfOrNull { it.sequence } ?: 0L)
-                raw.map { message ->
-                    if (message.sequence > 0L) message
-                    else {
-                        check(next < Long.MAX_VALUE) { "Se agotó la secuencia de mensajes de esta historia." }
-                        next += 1L
-                        message.copy(sequence = next)
-                    }
-                }
-            }
-            val nextCounter = maxOf(counter, migrated.maxOfOrNull { it.sequence } ?: 0L)
-            val historyIdentityChanged = schema < 1 || repairedMissingIds || migrated != raw
+            val sequenceRepair = MessageSequenceRepair.repair(
+                messages = raw,
+                schemaVersion = schema,
+                storedCounter = counter,
+                repairedMissingIds = repairedMissingIds
+            )
+            val migrated = sequenceRepair.messages
+            val nextCounter = sequenceRepair.nextCounter
+            val historyIdentityChanged = sequenceRepair.identityChanged
             if (historyIdentityChanged || nextCounter != counter) {
                 val serialized = JSONArray()
                 migrated.forEach { message ->
