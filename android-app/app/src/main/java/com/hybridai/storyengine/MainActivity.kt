@@ -1060,22 +1060,6 @@ class MainActivity : FragmentActivity() {
                         } else {
                             personalityMemory
                         }
-                        if (updatedMemory == null && personalityWithProposals != personalityMemory) {
-                            val savedProposals = withContext(Dispatchers.IO) {
-                                vault.writePersonalityMemoryForUpdate(
-                                    ticket = memoryTicket,
-                                    memory = personalityWithProposals,
-                                    shouldCommit = { turnGate.isCurrent(thisTurnId) },
-                                    // Personality-only persistence cannot advance canonical recovery.
-                                )
-                            }
-                            if (savedProposals != MemoryUpdateWriteResult.STALE) {
-                                personalityMemory = personalityWithProposals
-                                if (savedProposals == MemoryUpdateWriteResult.PENDING_RETRY) {
-                                    memoryUpdateNotice = " · propuestas guardadas en sesión; persistencia pendiente de reintento"
-                                }
-                            }
-                        }
                         if (updatedMemory != null) {
                             val savedMemory = OrchestratorMemoryMerger.merge(memoryBeforeTurn, updatedMemory)
                             val updatedSegmentedMemory = SegmentedStoryMemory.mergeOrchestratorJson(rawMemory, memoryArchiveForTurn)
