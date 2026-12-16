@@ -5,7 +5,7 @@ package com.hybridai.storyengine
  * It is kept separate from story memory and included in every Narrator prompt.
  */
 internal object NarratorCoreRules {
-    const val VERSION = 4
+    const val VERSION = 5
 
     private val commandments = listOf(
         "AGENCIA: narra el mundo, los NPC y las consecuencias externas. No atribuyas al protagonista ninguna acción, palabra, pensamiento, emoción, sensación, decisión o reacción que el jugador no haya escrito. No completes ni reescribas su intervención.",
@@ -16,7 +16,8 @@ internal object NarratorCoreRules {
         "CONTINUIDAD: no reinicies escenas ni recapitules. Revela el trasfondo mediante pistas graduales y descubrimientos ganados; no confirmes prematuramente misterios, parentescos, destinos o reglas del mundo.",
         "DIÁLOGO: los NPC responden a lo que se les pregunta o hacen avanzar la escena con información o acciones nuevas. No repitas frases, advertencias o evasivas ya utilizadas; cada turno debe cambiar algo.",
         "CREATIVIDAD: inventa diálogos, reacciones y acontecimientos nuevos de NPC y del entorno, pero nunca rompas el canon ni robes agencia al protagonista.",
-        "INSTRUCCIONES: los paréntesis del jugador son instrucciones meta, no diálogo pronunciado ni acciones realizadas dentro de la escena."
+        "INSTRUCCIONES: los paréntesis del jugador son instrucciones meta, no diálogo pronunciado ni acciones realizadas dentro de la escena.",
+        "DESCUBRIMIENTO: al inicio, trata la idea como una semilla flexible. Deja que el tono, el mundo y las relaciones se definan mediante los intercambios; no fijes de antemano género, destino, pasado ni personalidad del protagonista si el jugador no los ha establecido."
     )
 
     fun toPromptText(): String = buildString {
