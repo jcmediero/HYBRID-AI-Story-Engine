@@ -302,7 +302,9 @@ class MainActivity : FragmentActivity() {
                         sequence = message.sequence,
                         role = message.role,
                         text = message.text,
-                        isIncomplete = message.isIncomplete
+                        isIncomplete = message.isIncomplete,
+                        segmentKind = message.segmentKind,
+                        speakerName = message.speakerName
                     )
                 }
                 if (!OrchestratorRecoveryPlanner.hasPendingRecovery(
@@ -341,12 +343,12 @@ class MainActivity : FragmentActivity() {
 
                 val pendingSequences = plan.pendingMessages.map { it.sequence }.toSet()
                 val pendingHistory = plan.pendingMessages.joinToString("\n") { message ->
-                    "${message.role.uppercase()}: ${message.text}"
+                    message.toOrchestratorTranscript()
                 }
                 val recentHistory = plan.recentContext
                     .filterNot { it.sequence in pendingSequences }
                     .joinToString("\n") { message ->
-                        "${message.role.uppercase()}: ${message.text}"
+                        message.toOrchestratorTranscript()
                     }.takeLast(600)
                 val sceneText = (pendingHistory + "\n" + recentHistory).takeLast(5000)
                 val relevantBlocks = previousArchive.selectForScene(
@@ -797,7 +799,7 @@ class MainActivity : FragmentActivity() {
                     } else {
                         message.text
                     }
-                    "${message.role.uppercase()}: ${excerpt}"
+                    if (message.role == "assistant") message.toNarratorContextText(excerpt) else "JUGADOR: $excerpt"
                 }.takeLast(1200)
                 val latestPlayerAction = if (addUserMessage || replayExistingUserTurn) {
                     Regex("""\([^()]*\)""").replace(promptText, " ")
@@ -820,8 +822,8 @@ class MainActivity : FragmentActivity() {
                 }
                 val previousNarratorReply = updated
                     .dropLast(if (addUserMessage) 1 else 0)
-                    .lastOrNull { it.role == "assistant" }
-                    ?.text.orEmpty()
+                    .lastOrNull { it.role == "assistant" && it.segmentKind != ChatSegmentKind.NARRATOR_ASIDE.key }
+                    ?.toNarratorContextText().orEmpty()
                 val sceneLookupText = SceneMemoryContextBuilder.build(promptText, previousNarratorReply)
                 val narratorKnowledge = NarratorKnowledgeContextBuilder.build(
                     story,
@@ -895,7 +897,7 @@ class MainActivity : FragmentActivity() {
                                 false
                             }
                         }.asReversed()
-                        retained.joinToString(" ").trim()
+                        message.toNarratorContextText(retained.joinToString(" ").trim())
                     }
                     if (content.isBlank()) null else (message.role to content)
                 }.asReversed()
@@ -1078,7 +1080,9 @@ class MainActivity : FragmentActivity() {
                                         sequence = message.sequence,
                                         role = message.role,
                                         text = message.text,
-                                        isIncomplete = message.isIncomplete
+                                        isIncomplete = message.isIncomplete,
+                                        segmentKind = message.segmentKind,
+                                        speakerName = message.speakerName
                                     )
                                 },
                                 lastProcessedSequence = cursor,
@@ -1106,7 +1110,7 @@ class MainActivity : FragmentActivity() {
                             } else {
                                 message.text
                             }
-                            "${message.role.uppercase()}: ${excerpt}"
+                            message.toOrchestratorTranscript(excerpt)
                         }
                         val recentHistory = recoveryPlan.recentContext
                             .filterNot { it.sequence in pendingSequences }
@@ -1116,7 +1120,7 @@ class MainActivity : FragmentActivity() {
                                 } else {
                                     message.text
                                 }
-                                "${message.role.uppercase()}: ${excerpt}"
+                                message.toOrchestratorTranscript(excerpt)
                             }.takeLast(600)
                         val orchestratorBlocks = memoryArchiveForTurn.selectForScene(
                             sceneLookupText,
