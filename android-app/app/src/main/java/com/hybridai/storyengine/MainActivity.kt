@@ -266,6 +266,14 @@ class MainActivity : FragmentActivity() {
                 val snapshot = withContext(Dispatchers.IO) {
                     vault.readOrchestratorRecoverySnapshot(story.id)
                 }
+                if (!mayStartOrchestratorWork(
+                        turnIsCurrent = turnGate.isCurrent(recoveryTurnId),
+                        narratorBusy = busy,
+                        historyMutationInProgress = historyMutationInProgress,
+                        orchestratorBusy = orchestratorActive
+                    )
+                ) return@launch
+
                 val recoveryMessages = snapshot.messages.map { message ->
                     RecoveryMessage(
                         sequence = message.sequence,
@@ -297,9 +305,12 @@ class MainActivity : FragmentActivity() {
                     return@launch
                 }
 
+                if (!turnGate.isCurrent(recoveryTurnId)) return@launch
+
                 val knowledge = withContext(Dispatchers.IO) {
                     vault.readStoryKnowledgeSnapshot(story)
                 }
+                if (!turnGate.isCurrent(recoveryTurnId)) return@launch
                 val previousMemory = knowledge.storyMemory
                 val previousArchive = knowledge.segmentedMemory
                 val previousNarrative = knowledge.narrativeMemory
@@ -334,6 +345,14 @@ class MainActivity : FragmentActivity() {
                         OrchestratorPromptBudgeter.OptionalSection("STORYLINE (guía flexible)", story.storyline, 350)
                     )
                 )
+
+                if (!mayStartOrchestratorWork(
+                        turnIsCurrent = turnGate.isCurrent(recoveryTurnId),
+                        narratorBusy = busy,
+                        historyMutationInProgress = historyMutationInProgress,
+                        orchestratorBusy = orchestratorActive
+                    )
+                ) return@launch
 
                 orchestratorActive = true
                 recordActivity(story.id, "Orquestador reanudado", "Recuperando memoria pendiente tras reabrir la historia")
@@ -989,6 +1008,14 @@ class MainActivity : FragmentActivity() {
                                 recentContextSize = 6
                             )
                         }
+                        if (!mayStartOrchestratorWork(
+                                turnIsCurrent = turnGate.isCurrent(thisTurnId),
+                                narratorBusy = busy,
+                                historyMutationInProgress = historyMutationInProgress,
+                                orchestratorBusy = orchestratorActive
+                            )
+                        ) return@launch
+
                         // Bound recovery by both message count and text size. Messages are never split;
                         // the cursor advances only through complete events in the accepted batch.
                         // Supplementary context is clipped separately and never advances the cursor.
@@ -1034,6 +1061,14 @@ class MainActivity : FragmentActivity() {
                                 OrchestratorPromptBudgeter.OptionalSection("STORYLINE (guía flexible)", story.storyline, 350)
                             )
                         )
+                        if (!mayStartOrchestratorWork(
+                                turnIsCurrent = turnGate.isCurrent(thisTurnId),
+                                narratorBusy = busy,
+                                historyMutationInProgress = historyMutationInProgress,
+                                orchestratorBusy = orchestratorActive
+                            )
+                        ) return@launch
+
                         orchestratorActive = true
                         recordActivity(story.id, "Orquestador iniciado", "Procesando continuidad pendiente")
                         val orchestratorResult = withContext(Dispatchers.Default) {
