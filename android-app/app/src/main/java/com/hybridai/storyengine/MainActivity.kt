@@ -464,7 +464,7 @@ class MainActivity : FragmentActivity() {
                 !orchestratorLoaded -> "modelo no cargado"
                 isOpening -> "apertura inicial"
                 isContinuation -> "continuación manual"
-                !continuityTrigger && !backgroundClueTrigger && !discoveryReviewDue -> "el turno no requiere actualizar la continuidad"
+                !pendingMemoryUpdate && !continuityTrigger && !backgroundClueTrigger && !discoveryReviewDue -> "el turno no requiere actualizar la continuidad"
                 else -> ""
             }
             notice = if (shouldRunOrchestrator) "El Orquestador está revisando un cambio importante…" else "El Narrador está preparando la escena…"
@@ -1194,7 +1194,7 @@ class MainActivity : FragmentActivity() {
         )
         OutlinedTextField(
             protagonistBackground, { protagonistBackground = it },
-            label = { Text("Origen o trasfondo (opcional)") },
+            label = { Text("Pasado (opcional)") },
             modifier = Modifier.fillMaxWidth(),
             minLines = 2
         )
