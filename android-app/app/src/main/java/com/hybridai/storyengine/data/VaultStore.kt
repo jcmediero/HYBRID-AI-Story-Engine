@@ -37,12 +37,28 @@ data class Story(
     val narratorCharacterDescription: String = ""
 )
 
+enum class ChatSegmentKind(val key: String) {
+    PLAYER("player"),
+    NARRATION("narration"),
+    CHARACTER_DIALOGUE("character_dialogue"),
+    NARRATOR_ASIDE("narrator_aside"),
+    NARRATOR_CHARACTER("narrator_character");
+
+    companion object {
+        fun fromKey(key: String?): ChatSegmentKind =
+            values().firstOrNull { it.key == key } ?: NARRATION
+    }
+}
+
 data class ChatMessage(
     val id: String = UUID.randomUUID().toString(),
     val role: String,
     val text: String,
     val timestamp: Long = System.currentTimeMillis(),
     val isIncomplete: Boolean = false,
+    /** Typed speaker metadata; text stays marker-free canonical content for storage and memory. */
+    val segmentKind: String = if (role == "user") ChatSegmentKind.PLAYER.key else ChatSegmentKind.NARRATION.key,
+    val speakerName: String = "",
     /** Monotonic per-story identity used by Orchestrator recovery; zero means legacy/unassigned. */
     val sequence: Long = 0L
 )
@@ -297,6 +313,8 @@ class VaultStore(context: Context) {
                     text = item.optString("text", ""),
                     timestamp = item.optLong("timestamp", System.currentTimeMillis()),
                     isIncomplete = item.optBoolean("isIncomplete", false),
+                    segmentKind = item.optString("segmentKind", if (item.optString("role", "assistant") == "user") ChatSegmentKind.PLAYER.key else ChatSegmentKind.NARRATION.key),
+                    speakerName = item.optString("speakerName", ""),
                     sequence = item.optLong("sequence", 0L)
                 )
             }
@@ -320,6 +338,8 @@ class VaultStore(context: Context) {
                         .put("text", message.text)
                         .put("timestamp", message.timestamp)
                         .put("isIncomplete", message.isIncomplete)
+                        .put("segmentKind", message.segmentKind)
+                        .put("speakerName", message.speakerName)
                         .put("sequence", message.sequence))
                 }
                 val editor = preferences.edit()
@@ -411,6 +431,8 @@ class VaultStore(context: Context) {
                 .put("text", message.text)
                 .put("timestamp", message.timestamp)
                 .put("isIncomplete", message.isIncomplete)
+                .put("segmentKind", message.segmentKind)
+                .put("speakerName", message.speakerName)
                 .put("sequence", message.sequence))
         }
         val editor = preferences.edit()
@@ -463,7 +485,14 @@ class VaultStore(context: Context) {
     fun hasPendingOrchestratorRecovery(storyId: String): Boolean {
         val snapshot = readOrchestratorRecoverySnapshot(storyId)
         val history = snapshot.messages.map { message ->
-            RecoveryMessage(message.sequence, message.role, message.text, message.isIncomplete)
+            RecoveryMessage(
+                sequence = message.sequence,
+                role = message.role,
+                text = message.text,
+                isIncomplete = message.isIncomplete,
+                segmentKind = message.segmentKind,
+                speakerName = message.speakerName
+            )
         }
         return OrchestratorRecoveryPlanner.hasPendingRecovery(
             history, snapshot.recoveryCursor, snapshot.pendingFlag
@@ -549,6 +578,8 @@ class VaultStore(context: Context) {
                 .put("text", message.text)
                 .put("timestamp", message.timestamp)
                 .put("isIncomplete", message.isIncomplete)
+                .put("segmentKind", message.segmentKind)
+                .put("speakerName", message.speakerName)
                 .put("sequence", message.sequence))
         }
         val generation = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId)).first.generation

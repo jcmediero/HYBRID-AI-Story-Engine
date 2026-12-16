@@ -413,3 +413,20 @@ The user wants the Orchestrator to keep story memories current in the background
 - New JVM tests cover backward-compatible defaults, zero prompt in invisible mode, fourth-wall boundaries, identity constraints and compactness.
 - ADR-016 added. CI/APK/device validation pending.
 - Draft PR and main remain untouched.
+
+## Alpha77 · Typed narrative and dialogue segments (in progress)
+
+- Branch: experiment/alpha90-typed-narrative-segments
+- Base: Alpha76 branch experiment/alpha89-narrator-presence-fourth-wall, current branch head at implementation start.
+- Version: 1.5.0-alpha.77, versionCode 93.
+- ChatMessage now stores segmentKind and speakerName alongside the original clean text. Segment kinds: player, narration, character_dialogue, narrator_aside, narrator_character.
+- VaultStore reads old records with safe role-based defaults and writes metadata through all three message persistence paths (migration, regular writes, atomic history mutation).
+- NarrativeRules parses compact markers locally: [[D:Name]]...[[/D]], optional [[A:PLAYER/READER]]...[[/A]], and [[N:Name]]...[[/N]]. Existing native separator U+001EHYBRID_SEGMENT remains a bubble boundary.
+- Fourth-wall and narrator-character segments are gated by the story's presence settings. Unknown or disallowed types fall back to narration; malformed/incomplete output is retained without exposing protocol markers.
+- UI shows speaker names and initial-based visual tokens, distinguishes narrator asides, parses streaming output, and preserves labels in copied transcripts.
+- Persisted ChatMessage.text remains clean and marker-free. Narrator context adds compact speaker labels; Orchestrator recovery uses a plain-text speaker-aware projection for character dialogue and narrator-character speech; external narrator asides are omitted entirely from canonical input, backstory triggers and character-budget accounting. Raw metadata and protocol tags are never forwarded. Diagnostics and canonical stored text remain presentation-independent.
+- No extra model call, Orchestrator inference, timers, polling, native inference/KV/sampling/thread/backend/thermal policy changes. Compact output contract is added to the stable Narrator system prompt.
+- JVM parser and Orchestrator projection tests pass. CI run #887 / ID `49919919322` completed success on code head `904801b724effd35a0f1b18c7986473fb3502185`; Android debug APK artifact `17053179871` built successfully.
+- APK `/mnt/data/HYBRID-AI-Story-Engine-alpha77.apk`: 30,894,119 bytes, SHA-256 `e1bc267077408c5beacc8f75e2c9c760b11ce8ad2ad3ae4df4c14db5bec0c079`. ZIP integrity, AndroidManifest presence, six DEX files, seven ARM64 native libraries and APK v2 signer certificate identity verified. No `apksigner`/`aapt` binary available for a full external signing or manifest decode audit.
+- Device validation pending. Draft PR only; main untouched.
+- ADR-017 added. Draft PR only; main untouched.

@@ -33,6 +33,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import com.hybridai.storyengine.data.ModelRepository
 import com.hybridai.storyengine.data.ChatMessage
+import com.hybridai.storyengine.data.ChatSegmentKind
 import com.hybridai.storyengine.data.Story
 import com.hybridai.storyengine.data.VaultStore
 import com.hybridai.storyengine.data.ActivityLogEntry
@@ -50,6 +51,7 @@ import com.hybridai.storyengine.data.NarratorKnowledgeContextBuilder
 import com.hybridai.storyengine.data.StorylinePromptBuilder
 import com.hybridai.storyengine.data.OrchestratorRecoveryEligibility
 import com.hybridai.storyengine.data.RecoveryMessage
+import com.hybridai.storyengine.data.toOrchestratorTranscript
 import com.hybridai.storyengine.data.SceneMemoryContextBuilder
 import com.hybridai.storyengine.data.NarrativeDiscoveryPhase
 import com.hybridai.storyengine.engine.EngineGenerationException
@@ -105,7 +107,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.76", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.77", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -301,7 +303,9 @@ class MainActivity : FragmentActivity() {
                         sequence = message.sequence,
                         role = message.role,
                         text = message.text,
-                        isIncomplete = message.isIncomplete
+                        isIncomplete = message.isIncomplete,
+                        segmentKind = message.segmentKind,
+                        speakerName = message.speakerName
                     )
                 }
                 if (!OrchestratorRecoveryPlanner.hasPendingRecovery(
@@ -340,12 +344,12 @@ class MainActivity : FragmentActivity() {
 
                 val pendingSequences = plan.pendingMessages.map { it.sequence }.toSet()
                 val pendingHistory = plan.pendingMessages.joinToString("\n") { message ->
-                    "${message.role.uppercase()}: ${message.text}"
+                    message.toOrchestratorTranscript()
                 }
                 val recentHistory = plan.recentContext
                     .filterNot { it.sequence in pendingSequences }
                     .joinToString("\n") { message ->
-                        "${message.role.uppercase()}: ${message.text}"
+                        message.toOrchestratorTranscript()
                     }.takeLast(600)
                 val sceneText = (pendingHistory + "\n" + recentHistory).takeLast(5000)
                 val relevantBlocks = previousArchive.selectForScene(
@@ -796,7 +800,7 @@ class MainActivity : FragmentActivity() {
                     } else {
                         message.text
                     }
-                    "${message.role.uppercase()}: ${excerpt}"
+                    if (message.role == "assistant") message.toNarratorContextText(excerpt) else "JUGADOR: $excerpt"
                 }.takeLast(1200)
                 val latestPlayerAction = if (addUserMessage || replayExistingUserTurn) {
                     Regex("""\([^()]*\)""").replace(promptText, " ")
@@ -819,8 +823,8 @@ class MainActivity : FragmentActivity() {
                 }
                 val previousNarratorReply = updated
                     .dropLast(if (addUserMessage) 1 else 0)
-                    .lastOrNull { it.role == "assistant" }
-                    ?.text.orEmpty()
+                    .lastOrNull { it.role == "assistant" && it.segmentKind != ChatSegmentKind.NARRATOR_ASIDE.key }
+                    ?.toNarratorContextText().orEmpty()
                 val sceneLookupText = SceneMemoryContextBuilder.build(promptText, previousNarratorReply)
                 val narratorKnowledge = NarratorKnowledgeContextBuilder.build(
                     story,
@@ -853,10 +857,19 @@ class MainActivity : FragmentActivity() {
                         story.narratorCharacterName, story.narratorCharacterDescription
                     ).takeIf { it.isNotBlank() }?.let { append(it).append("\n\n") }
                     append(
+                        narrativeSegmentFormatInstruction(
+                            allowPlayerAside = story.narratorPresenceMode != NarratorPresenceMode.INVISIBLE.key &&
+                                story.narratorFourthWall in setOf(NarratorFourthWall.PLAYER.key, NarratorFourthWall.BOTH.key),
+                            allowReaderAside = story.narratorPresenceMode != NarratorPresenceMode.INVISIBLE.key &&
+                                story.narratorFourthWall in setOf(NarratorFourthWall.READER.key, NarratorFourthWall.BOTH.key),
+                            allowNarratorCharacter = story.narratorPresenceMode == NarratorPresenceMode.CHARACTER.key
+                        )
+                    ).append("\n\n")
+                    append(
                         "Escribe la escena actual en español natural. Longitud habitual: 30-100 palabras, sin mínimo obligatorio; amplía solo si la escena lo necesita. " +
                         "El historial es memoria, no texto para repetir. Desarrolla gradualmente el trasfondo mediante pistas coherentes y conserva la incertidumbre cuando falten pruebas. " +
                         "El último mensaje puede incluir CONTEXTO DE REFERENCIA y ACCIÓN DEL JUGADOR: el contexto no es diálogo ni una acción nueva. " +
-                        "No muestres razonamientos internos, etiquetas ni metacomentarios.\n\n"
+                        "No reveles razonamientos internos. Las marcas de segmentos son estructura interna: emítelas exactamente y la app las ocultará al presentar el texto. Los comentarios metanarrativos solo se permiten si la configuración de esta historia los habilita.\n\n"
                     )
                     append("TÍTULO: ${story.title.take(100)}\n")
                     if (story.premise.isNotBlank()) append("PREMISA: ${story.premise.take(450)}\n")
@@ -885,7 +898,7 @@ class MainActivity : FragmentActivity() {
                                 false
                             }
                         }.asReversed()
-                        retained.joinToString(" ").trim()
+                        message.toNarratorContextText(retained.joinToString(" ").trim())
                     }
                     if (content.isBlank()) null else (message.role to content)
                 }.asReversed()
@@ -950,12 +963,15 @@ class MainActivity : FragmentActivity() {
                     .replace(Regex("""(?is)<think>.*?(?:</think>|$)"""), "")
                     .replace(Regex("""(?i)</?think>"""), "")
                     .trim()
+                val answerParts = splitNarrativeSegments(answer, story)
+                val plainAnswer = answerParts.joinToString("\n") { it.text }
+                val canonicalAnswer = canonicalNarrativeText(answerParts)
                 val narratorRevealsBackstory = !isOpening && orchestratorLoaded &&
                     Regex("""(?iu)\b(recuerdo|recordó|recordaba|infancia|niñez|de pequeño|de pequeña|años atrás|cuando era niño|cuando era niña|su madre|su padre|su familia|antes de llegar|en el pasado)\b""")
-                        .containsMatchIn(answer)
+                        .containsMatchIn(canonicalAnswer)
                 streamingText = ""
                 streamingStatus = ""
-                check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
+                check(plainAnswer.isNotBlank()) { "El modelo no ha devuelto texto narrativo válido. Comprueba el GGUF y vuelve a intentarlo." }
                 val promptSections = linkedMapOf<String, String>()
                 promptSections["FICHA"] = listOf(
                     "TÍTULO: ${story.title.take(100)}",
@@ -976,7 +992,7 @@ class MainActivity : FragmentActivity() {
                     promptSections["ULTIMA_INTERVENCION"] = latestPlayerAction
                 }
                 val sectionOutputOverlap = promptSections.mapValues { (_, section) ->
-                    countSharedNgrams(section, answer, 8)
+                    countSharedNgrams(section, plainAnswer, 8)
                 }.filterValues { it > 0 }
                 val sectionPairs = listOf(
                     "CONTINUIDAD" to "ESCENA_RECIENTE",
@@ -994,9 +1010,9 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 val previousNarration = updated.filter { it.role == "assistant" }.joinToString("\n") { it.text }
-                val historicalNgramOverlap = countSharedNgrams(previousNarration, answer, 8)
-                val historicalSentenceRepeats = countSharedSentences(previousNarration, answer)
-                val narrativeNoveltyPercent = calculateNgramNoveltyPercent(answer, previousNarration, 8)
+                val historicalNgramOverlap = countSharedNgrams(previousNarration, plainAnswer, 8)
+                val historicalSentenceRepeats = countSharedSentences(previousNarration, plainAnswer)
+                val narrativeNoveltyPercent = calculateNgramNoveltyPercent(plainAnswer, previousNarration, 8)
                 val promptAudit = buildString {
                     append("AUDITORÍA DEL TURNO\n")
                     append("Prompt Narrador: ${narratorPrompt.length} caracteres; saltos reales=${narratorPrompt.count { it == '\n' }}; marcadores \n literales=${countLiteralNewlineMarkers(narratorPrompt)}.\n")
@@ -1005,13 +1021,12 @@ class MainActivity : FragmentActivity() {
                     append("Limpieza de contexto: frases repetidas del historial assistant eliminadas=${removedRepeatedAssistantSentences}; mensajes históricos conservados=${chatHistory.size}.\n")
                     append("Trasfondo dinámico: ${if (story.characterBackground.isBlank()) "sin trasfondo inicial" else "trasfondo inicial aportado"}; hechos acumulados=${storyMemory.protagonistBackground.length} caracteres; incógnitas=${storyMemory.protagonistBackgroundUnknowns.size}; hipótesis=${storyMemory.protagonistBackgroundHypotheses.size}; activación por pista=${backgroundClueTrigger}.\n")
                     append("Memoria segmentada: bloques almacenados=${memoryArchiveForTurn.blocks.size}; caracteres recuperados=${selectedMemoryBlocks.length}; selección semántica local, presupuesto orientativo=${SegmentedStoryMemory.DEFAULT_CONTEXT_CHARS} caracteres.\n")
-                    append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, answer, 8)}; por sección=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
+                    append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, plainAnswer, 8)}; por sección=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre secciones (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
-                    append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(answer)}.\n")
+                    append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(plainAnswer)}.\n")
                     append("Reutilización frente a narraciones anteriores (8-gramas compartidos): $historicalNgramOverlap; frases completas coincidentes: $historicalSentenceRepeats.\n")
                     append("Novedad léxica aproximada frente a narraciones anteriores (8-gramas nuevos): $narrativeNoveltyPercent%.")
                 }
-                val answerParts = splitNarrativeSegments(answer)
                 val narratorMetrics = narratorResult.diagnostics
                 val narratorModelInfo = engine.modelInfo(EngineRole.NARRATOR)
                 // Write the durable recovery marker before the completed answer enters
@@ -1021,14 +1036,21 @@ class MainActivity : FragmentActivity() {
                     withContext(Dispatchers.IO) { vault.beginMemoryUpdate(story.id) }
                 } else null
                 val persistedHistory = persistDurably(
-                    updated + answerParts.map { ChatMessage(role = "assistant", text = it) },
+                    updated + answerParts.map { part ->
+                        ChatMessage(
+                            role = "assistant",
+                            text = part.text,
+                            segmentKind = part.kind,
+                            speakerName = part.speakerName
+                        )
+                    },
                     story
                 )
                 // Unlock the composer as soon as the Narrator's answer is durable.
                 // The Orchestrator is background maintenance, never part of turn latency.
                 busy = false
                 val responseNotice = if (answerParts.size > 1) {
-                    "Escena dividida automáticamente en ${answerParts.size} mensajes."
+                    "Respuesta organizada en ${answerParts.size} intervenciones."
                 } else {
                     "Respuesta guardada en la historia."
                 }
@@ -1060,7 +1082,9 @@ class MainActivity : FragmentActivity() {
                                         sequence = message.sequence,
                                         role = message.role,
                                         text = message.text,
-                                        isIncomplete = message.isIncomplete
+                                        isIncomplete = message.isIncomplete,
+                                        segmentKind = message.segmentKind,
+                                        speakerName = message.speakerName
                                     )
                                 },
                                 lastProcessedSequence = cursor,
@@ -1088,7 +1112,7 @@ class MainActivity : FragmentActivity() {
                             } else {
                                 message.text
                             }
-                            "${message.role.uppercase()}: ${excerpt}"
+                            message.toOrchestratorTranscript(excerpt)
                         }
                         val recentHistory = recoveryPlan.recentContext
                             .filterNot { it.sequence in pendingSequences }
@@ -1098,7 +1122,7 @@ class MainActivity : FragmentActivity() {
                                 } else {
                                     message.text
                                 }
-                                "${message.role.uppercase()}: ${excerpt}"
+                                message.toOrchestratorTranscript(excerpt)
                             }.takeLast(600)
                         val orchestratorBlocks = memoryArchiveForTurn.selectForScene(
                             sceneLookupText,
@@ -1267,9 +1291,9 @@ class MainActivity : FragmentActivity() {
                 recordActivity(story.id, "Narrador interrumpido por temperatura", error.diagnostics)
                 streamingText = ""
                 streamingStatus = ""
-                val partialParts = splitNarrativeSegments(error.partialText)
+                val partialParts = splitNarrativeSegments(error.partialText, story)
                 if (narratorPhase && partialParts.isNotEmpty()) {
-                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it, isIncomplete = true) }, story)
+                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, isIncomplete = true) }, story)
                     notice = "Se detuvo la generación por temperatura elevada. Se han guardado ${partialParts.size} mensajes parciales. Espera a que el móvil se enfríe antes de continuar." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 } else {
                     notice = (error.message ?: "Generación detenida para proteger el móvil del calor.") + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
@@ -1278,9 +1302,9 @@ class MainActivity : FragmentActivity() {
                 recordActivity(story.id, "Generación del Narrador cancelada", error.diagnostics)
                 streamingText = ""
                 streamingStatus = ""
-                val partialParts = splitNarrativeSegments(error.partialText)
+                val partialParts = splitNarrativeSegments(error.partialText, story)
                 if (narratorPhase && partialParts.isNotEmpty()) {
-                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it, isIncomplete = true) }, story)
+                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, isIncomplete = true) }, story)
                     notice = "Generación detenida. Se han guardado ${partialParts.size} mensajes parciales." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 } else {
                     notice = "Generación detenida." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
@@ -1289,9 +1313,9 @@ class MainActivity : FragmentActivity() {
                 recordActivity(story.id, "Narrador alcanzó el límite", error.diagnostics)
                 streamingText = ""
                 streamingStatus = ""
-                val partialParts = splitNarrativeSegments(error.partialText)
+                val partialParts = splitNarrativeSegments(error.partialText, story)
                 if (narratorPhase && partialParts.isNotEmpty()) {
-                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it, isIncomplete = true) }, story)
+                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, isIncomplete = true) }, story)
                     notice = "Se han guardado ${partialParts.size} mensajes. Se alcanzó el límite total de esta intervención; puedes continuar la escena." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 } else {
                     notice = "Se alcanzó el límite de generación sin texto visible." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
@@ -1476,7 +1500,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.76")
+        Text("Story Engine · Alpha 1.5.0-alpha.77")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
@@ -1836,12 +1860,16 @@ private fun StoryChatScreen(
             TextButton(
                 onClick = {
                     val transcript = messages.joinToString("\n\n") { message ->
-                        val speaker = when {
-                            message.role == "user" -> "TÚ"
-                            message.isIncomplete -> "NARRADOR · RESPUESTA INTERRUMPIDA"
-                            else -> "NARRADOR"
+                        val kind = ChatSegmentKind.fromKey(message.segmentKind)
+                        val speaker = when (kind) {
+                            ChatSegmentKind.PLAYER -> "TÚ"
+                            ChatSegmentKind.CHARACTER_DIALOGUE -> message.speakerName.ifBlank { "PERSONAJE" }
+                            ChatSegmentKind.NARRATOR_ASIDE -> "NARRADOR · ${message.speakerName}"
+                            ChatSegmentKind.NARRATOR_CHARACTER -> message.speakerName.ifBlank { "NARRADOR" }
+                            ChatSegmentKind.NARRATION -> if (message.isIncomplete) "NARRADOR · RESPUESTA INTERRUMPIDA" else "NARRADOR"
                         }
-                        "$speaker:\n${message.text}"
+                        val interrupted = if (message.isIncomplete && kind != ChatSegmentKind.NARRATION) " · RESPUESTA INTERRUMPIDA" else ""
+                        "$speaker$interrupted:\n${message.text}"
                     }
                     copyToClipboard("Chat", transcript)
                 },
@@ -2016,17 +2044,52 @@ private fun StoryChatScreen(
                             modifier = Modifier.weight(1f).fillMaxWidth(0.88f)
                         ) {
                             Column(Modifier.padding(12.dp)) {
+                                val segmentKind = if (isUser) ChatSegmentKind.PLAYER else ChatSegmentKind.fromKey(message.segmentKind)
+                                val speakerBase = when (segmentKind) {
+                                    ChatSegmentKind.PLAYER -> "TÚ"
+                                    ChatSegmentKind.CHARACTER_DIALOGUE -> message.speakerName.ifBlank { "PERSONAJE" }
+                                    ChatSegmentKind.NARRATOR_ASIDE -> "NARRADOR · ${message.speakerName}"
+                                    ChatSegmentKind.NARRATOR_CHARACTER -> message.speakerName.ifBlank { "NARRADOR" }
+                                    ChatSegmentKind.NARRATION -> if (message.isIncomplete) "NARRADOR · RESPUESTA INTERRUMPIDA" else "NARRADOR · MUNDO"
+                                }
+                                val speakerLabel = if (message.isIncomplete && segmentKind != ChatSegmentKind.NARRATION) "$speakerBase · INTERRUMPIDO" else speakerBase
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Surface(
+                                        shape = androidx.compose.foundation.shape.CircleShape,
+                                        color = when (segmentKind) {
+                                            ChatSegmentKind.PLAYER -> MaterialTheme.colorScheme.primary
+                                            ChatSegmentKind.CHARACTER_DIALOGUE -> MaterialTheme.colorScheme.secondary
+                                            ChatSegmentKind.NARRATOR_ASIDE -> MaterialTheme.colorScheme.tertiary
+                                            ChatSegmentKind.NARRATOR_CHARACTER -> MaterialTheme.colorScheme.primary
+                                            ChatSegmentKind.NARRATION -> MaterialTheme.colorScheme.surfaceVariant
+                                        }
+                                    ) {
+                                        Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
+                                            Text(
+                                                when (segmentKind) {
+                                                    ChatSegmentKind.PLAYER -> "T"
+                                                    ChatSegmentKind.CHARACTER_DIALOGUE -> speakerLabel.take(1).uppercase()
+                                                    ChatSegmentKind.NARRATOR_ASIDE -> "✧"
+                                                    ChatSegmentKind.NARRATOR_CHARACTER -> "N"
+                                                    ChatSegmentKind.NARRATION -> "·"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = when (segmentKind) {
+                                                    ChatSegmentKind.PLAYER, ChatSegmentKind.NARRATOR_CHARACTER -> MaterialTheme.colorScheme.onPrimary
+                                                    ChatSegmentKind.CHARACTER_DIALOGUE -> MaterialTheme.colorScheme.onSecondary
+                                                    ChatSegmentKind.NARRATOR_ASIDE -> MaterialTheme.colorScheme.onTertiary
+                                                    ChatSegmentKind.NARRATION -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                }
+                                            )
+                                        }
+                                    }
+                                    Text(speakerLabel, style = MaterialTheme.typography.labelSmall, color = if (message.isIncomplete) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Spacer(Modifier.height(6.dp))
                                 Text(
-                                    when {
-                                        isUser -> "TÚ"
-                                        message.isIncomplete -> "NARRADOR · RESPUESTA INTERRUMPIDA"
-                                        else -> "NARRADOR · MUNDO Y PERSONAJES"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (message.isIncomplete) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                    message.text,
+                                    style = if (segmentKind == ChatSegmentKind.NARRATOR_ASIDE) MaterialTheme.typography.bodyMedium.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic) else MaterialTheme.typography.bodyMedium
                                 )
-                                Spacer(Modifier.height(4.dp))
-                                Text(message.text, style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                         TextButton(
@@ -2055,9 +2118,22 @@ private fun StoryChatScreen(
                     modifier = Modifier.fillMaxWidth(0.92f)
                 ) {
                     Column(Modifier.padding(12.dp)) {
-                        Text("NARRADOR · EN DIRECTO", style = MaterialTheme.typography.labelSmall)
-                        Spacer(Modifier.height(4.dp))
-                        Text(streamingText, style = MaterialTheme.typography.bodyMedium)
+                        splitNarrativeSegments(streamingText, story).forEach { segment ->
+                            val kind = ChatSegmentKind.fromKey(segment.kind)
+                            Text(
+                                when (kind) {
+                                    ChatSegmentKind.CHARACTER_DIALOGUE -> segment.speakerName.ifBlank { "PERSONAJE" }
+                                    ChatSegmentKind.NARRATOR_ASIDE -> "NARRADOR · ${segment.speakerName}"
+                                    ChatSegmentKind.NARRATOR_CHARACTER -> segment.speakerName.ifBlank { "NARRADOR" }
+                                    else -> "NARRADOR · EN DIRECTO"
+                                },
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                            Text(
+                                segment.text,
+                                style = if (kind == ChatSegmentKind.NARRATOR_ASIDE) MaterialTheme.typography.bodyMedium.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic) else MaterialTheme.typography.bodyMedium
+                            )
+                        }
                     }
                 }
             }

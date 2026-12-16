@@ -1,6 +1,14 @@
 package com.hybridai.storyengine
 
+import com.hybridai.storyengine.data.ChatMessage
+import com.hybridai.storyengine.data.ChatSegmentKind
+import com.hybridai.storyengine.data.Story
 import com.hybridai.storyengine.data.StoryMemory
+
+private val NARRATIVE_MARKER_PATTERN = Regex("""\[\[(D|A|N):([^\r\n]{1,60}?)\]\]|\[\[/(D|A|N)\]\]""")
+private val NARRATIVE_MARKER_SANITIZER = Regex("""\[\[/?(?:D|A|N)(?::[^\r\n]{0,80}?)?\]\]""")
+private val NARRATIVE_PARTIAL_MARKER_SANITIZER = Regex("""\[\[/?(?:D|A|N)(?::[^\r\n]*)?\]?$""")
+private const val NARRATIVE_SEGMENT_SEPARATOR = "\u001eHYBRID_SEGMENT\u001e"
 
 /**
  * Extracts player meta-instructions without removing them from the original message.
@@ -88,11 +96,131 @@ internal fun removePersonalityOnlyParentheticalInstructions(text: String): Strin
     }
 
 /**
- * Splits a single native generation into separate chat bubbles.
- * The separator is a non-printing control marker inserted by the native token loop,
- * never fed back into the model context.
+ * A presentation-only segment. Text is marker-free canonical content; speaker
+ * metadata can be projected into compact plain-text labels for model context.
  */
-internal fun splitNarrativeSegments(text: String): List<String> =
-    text.split("\u001eHYBRID_SEGMENT\u001e")
-        .map { it.trim() }
-        .filter { it.isNotBlank() }
+internal data class NarrativeSegment(
+    val text: String,
+    val kind: String = ChatSegmentKind.NARRATION.key,
+    val speakerName: String = ""
+)
+
+/** Canonical event text excludes external narrator asides entirely. */
+internal fun canonicalNarrativeText(segments: List<NarrativeSegment>): String =
+    segments.filterNot { it.kind == ChatSegmentKind.NARRATOR_ASIDE.key }
+        .joinToString("\n") { it.text }
+
+/** Adds speaker attribution to Narrator context without reintroducing protocol tags. */
+internal fun ChatMessage.toNarratorContextText(textOverride: String = text): String =
+    when (ChatSegmentKind.fromKey(segmentKind)) {
+        ChatSegmentKind.PLAYER, ChatSegmentKind.NARRATION -> textOverride
+        ChatSegmentKind.CHARACTER_DIALOGUE -> "${speakerName.ifBlank { "PERSONAJE" }} dijo: $textOverride"
+        ChatSegmentKind.NARRATOR_ASIDE -> "COMENTARIO EXTERNO DEL NARRADOR (${speakerName.ifBlank { "fuera del mundo" }}, no oído por personajes): $textOverride"
+        ChatSegmentKind.NARRATOR_CHARACTER -> "${speakerName.ifBlank { "Narrador" }} dijo: $textOverride"
+    }
+
+/**
+ * Splits a generation into typed chat bubbles. Explicit model markers identify
+ * spoken dialogue and narrator asides; unmarked prose remains narration.
+ *
+ * The native separator is retained as a bubble boundary, but parsing happens
+ * across the complete output so a boundary cannot corrupt an open speaker tag.
+ */
+internal fun splitNarrativeSegments(
+    text: String,
+    allowPlayerAside: Boolean = false,
+    allowReaderAside: Boolean = false,
+    allowNarratorCharacter: Boolean = false
+): List<NarrativeSegment> {
+    val result = mutableListOf<NarrativeSegment>()
+    fun appendContent(raw: String, kind: String, speaker: String) {
+        raw.split(NARRATIVE_SEGMENT_SEPARATOR).forEach { piece ->
+            val clean = piece
+                .replace(NARRATIVE_MARKER_SANITIZER, "")
+                .replace(NARRATIVE_PARTIAL_MARKER_SANITIZER, "")
+                .trim()
+            if (clean.isNotBlank()) {
+                result += NarrativeSegment(clean, kind, speaker.take(60))
+            }
+        }
+    }
+
+    var activeKind: String? = null
+    var activeCode = ""
+    var activeSpeaker = ""
+    var bodyStart = 0
+    var cursor = 0
+
+    NARRATIVE_MARKER_PATTERN.findAll(text).forEach { match ->
+        val opening = match.groupValues[1]
+        val value = match.groupValues[2].trim()
+        val closing = match.groupValues[3]
+
+        if (activeKind == null && opening.isNotBlank()) {
+            appendContent(text.substring(cursor, match.range.first), ChatSegmentKind.NARRATION.key, "")
+            activeKind = when (opening) {
+                "D" -> ChatSegmentKind.CHARACTER_DIALOGUE.key
+                "A" -> when (value.uppercase()) {
+                    "PLAYER" -> if (allowPlayerAside) ChatSegmentKind.NARRATOR_ASIDE.key else ChatSegmentKind.NARRATION.key
+                    "READER" -> if (allowReaderAside) ChatSegmentKind.NARRATOR_ASIDE.key else ChatSegmentKind.NARRATION.key
+                    else -> ChatSegmentKind.NARRATION.key
+                }
+                "N" -> if (allowNarratorCharacter) ChatSegmentKind.NARRATOR_CHARACTER.key else ChatSegmentKind.NARRATION.key
+                else -> ChatSegmentKind.NARRATION.key
+            }
+            activeCode = opening
+            activeSpeaker = when (opening) {
+                "D" -> value.ifBlank { "Personaje" }.take(60)
+                "A" -> when (value.uppercase()) {
+                    "PLAYER" -> "Al jugador"
+                    "READER" -> "Al lector"
+                    else -> ""
+                }
+                "N" -> value.ifBlank { "Narrador" }.take(60)
+                else -> ""
+            }
+            bodyStart = match.range.last + 1
+            cursor = bodyStart
+        } else if (activeKind != null && closing == activeCode) {
+            appendContent(text.substring(bodyStart, match.range.first), activeKind!!, activeSpeaker)
+            activeKind = null
+            activeCode = ""
+            activeSpeaker = ""
+            cursor = match.range.last + 1
+        }
+    }
+
+    if (activeKind != null) {
+        // A stopped generation may end inside a marked segment. Preserve its text
+        // and type rather than dropping the partial response.
+        appendContent(text.substring(bodyStart), activeKind!!, activeSpeaker)
+    } else {
+        appendContent(text.substring(cursor), ChatSegmentKind.NARRATION.key, "")
+    }
+    return result
+}
+
+internal fun splitNarrativeSegments(text: String, story: Story): List<NarrativeSegment> {
+    val presenceEnabled = NarratorPresenceMode.fromKey(story.narratorPresenceMode) != NarratorPresenceMode.INVISIBLE
+    val wall = NarratorFourthWall.fromKey(story.narratorFourthWall)
+    return splitNarrativeSegments(
+        text = text,
+        allowPlayerAside = presenceEnabled && wall in setOf(NarratorFourthWall.PLAYER, NarratorFourthWall.BOTH),
+        allowReaderAside = presenceEnabled && wall in setOf(NarratorFourthWall.READER, NarratorFourthWall.BOTH),
+        allowNarratorCharacter = NarratorPresenceMode.fromKey(story.narratorPresenceMode) == NarratorPresenceMode.CHARACTER
+    )
+}
+
+/** Compact output contract. Optional meta voices are enabled only by story settings. */
+internal fun narrativeSegmentFormatInstruction(
+    allowPlayerAside: Boolean,
+    allowReaderAside: Boolean,
+    allowNarratorCharacter: Boolean
+): String = buildString {
+    append("FORMATO: prosa normal fuera de marcas. Diálogo literal: [[D:Nombre]]frase[[/D]]. ")
+    append("Atribuye solo a quien habla inequívocamente; no inventes nombres.")
+    if (allowPlayerAside) append(" Aparte externo al jugador: [[A:PLAYER]]texto[[/A]].")
+    if (allowReaderAside) append(" Aparte externo al lector: [[A:READER]]texto[[/A]].")
+    if (allowNarratorCharacter) append(" Si el Narrador habla como personaje del mundo: [[N:Nombre]]frase[[/N]].")
+    append(" Emite las marcas; la app las retira antes de mostrar el texto.")
+}

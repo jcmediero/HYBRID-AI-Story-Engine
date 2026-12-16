@@ -1,0 +1,148 @@
+package com.hybridai.storyengine
+
+import com.hybridai.storyengine.data.ChatSegmentKind
+import com.hybridai.storyengine.data.Story
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NarrativeSegmentParserTest {
+    @Test
+    fun unmarkedTextRemainsNarrationAndNativeBoundariesRemainSeparate() {
+        val parts = splitNarrativeSegments("El bosque calló.\u001eHYBRID_SEGMENT\u001eLa puerta se abrió.")
+        assertEquals(2, parts.size)
+        assertTrue(parts.all { it.kind == ChatSegmentKind.NARRATION.key })
+        assertEquals("El bosque calló.", parts[0].text)
+        assertEquals("La puerta se abrió.", parts[1].text)
+    }
+
+    @Test
+    fun characterDialogueGetsSpeakerMetadataAndCleanVisibleText() {
+        val parts = splitNarrativeSegments("La taberna quedó en silencio. [[D:Aria]]No pienso marcharme.[[/D]] La lluvia arreció.")
+        assertEquals(3, parts.size)
+        assertEquals(ChatSegmentKind.NARRATION.key, parts[0].kind)
+        assertEquals(ChatSegmentKind.CHARACTER_DIALOGUE.key, parts[1].kind)
+        assertEquals("Aria", parts[1].speakerName)
+        assertEquals("No pienso marcharme.", parts[1].text)
+        assertEquals(ChatSegmentKind.NARRATION.key, parts[2].kind)
+        assertFalse(parts.any { it.text.contains("[[") || it.text.contains("[[/") })
+    }
+
+    @Test
+    fun fourthWallAsideIsTypedOnlyWhenTheStoryAllowsIt() {
+        val raw = "El viento cambió. [[A:PLAYER]]Eso ha sido una pésima idea.[[/A]]"
+        val blocked = splitNarrativeSegments(raw)
+        assertEquals(ChatSegmentKind.NARRATION.key, blocked.last().kind)
+        assertEquals("Eso ha sido una pésima idea.", blocked.last().text)
+
+        val allowed = splitNarrativeSegments(raw, allowPlayerAside = true)
+        assertEquals(ChatSegmentKind.NARRATOR_ASIDE.key, allowed.last().kind)
+        assertEquals("Al jugador", allowed.last().speakerName)
+    }
+
+    @Test
+    fun narratorCharacterMarkerRequiresCharacterPresenceMode() {
+        val raw = "[[N:El Cronista]]No olvides esta noche.[[/N]]"
+        val blocked = splitNarrativeSegments(raw)
+        assertEquals(ChatSegmentKind.NARRATION.key, blocked.single().kind)
+
+        val allowed = splitNarrativeSegments(raw, allowNarratorCharacter = true)
+        assertEquals(ChatSegmentKind.NARRATOR_CHARACTER.key, allowed.single().kind)
+        assertEquals("El Cronista", allowed.single().speakerName)
+    }
+
+    @Test
+    fun incompleteDialogueIsPreservedAsTypedPartialOutput() {
+        val parts = splitNarrativeSegments("Antes. [[D:Guardia]]No pasarás")
+        assertEquals(2, parts.size)
+        assertEquals(ChatSegmentKind.CHARACTER_DIALOGUE.key, parts.last().kind)
+        assertEquals("Guardia", parts.last().speakerName)
+        assertEquals("No pasarás", parts.last().text)
+    }
+
+    @Test
+    fun separatorInsideDialogueKeepsTheSameSpeakerForEachBubble() {
+        val parts = splitNarrativeSegments("[[D:Aria]]Primera frase.\u001eHYBRID_SEGMENT\u001eSegunda frase.[[/D]]")
+        assertEquals(2, parts.size)
+        assertTrue(parts.all { it.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key && it.speakerName == "Aria" })
+    }
+
+    @Test
+    fun storyPolicyDoesNotEnableAsidesForInvisibleNarrators() {
+        val story = Story(title = "Test", premise = "", narratorPresenceMode = "invisible", narratorFourthWall = "both")
+        val parts = splitNarrativeSegments("[[A:PLAYER]]Comentario externo.[[/A]]", story)
+        assertEquals(ChatSegmentKind.NARRATION.key, parts.single().kind)
+    }
+
+    @Test
+    fun storyPolicyEnablesOnlyConfiguredFourthWallTargets() {
+        val story = Story(title = "Test", premise = "", narratorPresenceMode = "occasional", narratorFourthWall = "reader")
+        val player = splitNarrativeSegments("[[A:PLAYER]]Hola.[[/A]]", story)
+        val reader = splitNarrativeSegments("[[A:READER]]Hola.[[/A]]", story)
+        assertEquals(ChatSegmentKind.NARRATION.key, player.single().kind)
+        assertEquals(ChatSegmentKind.NARRATOR_ASIDE.key, reader.single().kind)
+    }
+
+    @Test
+    fun formatInstructionContainsOnlyEnabledMetaChannels() {
+        val instruction = narrativeSegmentFormatInstruction(false, true, false)
+        assertTrue(instruction.contains("[[D:Nombre]]"))
+        assertTrue(instruction.contains("[[A:READER]]"))
+        assertFalse(instruction.contains("[[A:PLAYER]]"))
+        assertFalse(instruction.contains("[[N:Nombre]]"))
+        assertTrue(instruction.contains("la app las retira"))
+    }
+
+    @Test
+    fun chatMessageDefaultsKeepLegacyRolesReadable() {
+        val player = com.hybridai.storyengine.data.ChatMessage(role = "user", text = "Entro.")
+        val narrator = com.hybridai.storyengine.data.ChatMessage(role = "assistant", text = "La puerta se abre.")
+        assertEquals(ChatSegmentKind.PLAYER.key, player.segmentKind)
+        assertEquals(ChatSegmentKind.NARRATION.key, narrator.segmentKind)
+        assertEquals(ChatSegmentKind.NARRATION, ChatSegmentKind.fromKey("future_unknown_kind"))
+    }
+
+    @Test
+    fun malformedProtocolFragmentsNeverLeakIntoVisibleText() {
+        val parts = splitNarrativeSegments("La noche cae. [[D:Aria]]Una frase sin cierre")
+        assertTrue(parts.none { it.text.contains("[[") || it.text.contains("[[/") })
+        assertEquals("Una frase sin cierre", parts.last().text)
+    }
+
+    @Test
+    fun incompleteClosingMarkerIsHiddenFromLivePartialOutput() {
+        val parts = splitNarrativeSegments("[[D:Aria]]Hola[[/D")
+        assertEquals(1, parts.size)
+        assertEquals("Hola", parts.single().text)
+        assertEquals(ChatSegmentKind.CHARACTER_DIALOGUE.key, parts.single().kind)
+    }
+
+    @Test
+    fun narratorContextKeepsSpeakerAttributionWithoutProtocolMarkers() {
+        val dialogue = com.hybridai.storyengine.data.ChatMessage(
+            role = "assistant",
+            text = "No pienso marcharme.",
+            segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key,
+            speakerName = "Aria"
+        )
+        assertEquals("Aria dijo: No pienso marcharme.", dialogue.toNarratorContextText())
+        assertFalse(dialogue.toNarratorContextText().contains("[["))
+    }
+
+    @Test
+    fun canonicalNarrativeTextExcludesExternalAsides() {
+        val parts = splitNarrativeSegments(
+            "El guardia alzó la espada. [[A:PLAYER]]Eso ha sido imprudente.[[/A]]",
+            allowPlayerAside = true
+        )
+        assertEquals("El guardia alzó la espada.", canonicalNarrativeText(parts))
+    }
+
+    @Test
+    fun partialClosingBracketIsHiddenDuringStreaming() {
+        val parts = splitNarrativeSegments("[[D:Aria]]Hola[[/D]")
+        assertEquals("Hola", parts.single().text)
+        assertEquals(ChatSegmentKind.CHARACTER_DIALOGUE.key, parts.single().kind)
+    }
+}
