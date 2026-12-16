@@ -32,5 +32,9 @@ if [[ ! -f "$DEST/CMakeLists.txt" || ! -f "$DEST/include/llama.h" ]]; then
   exit 1
 fi
 
+# Apply the minimal, runtime-dispatched Android I8MM backend variant set.
+python3 "$ROOT/tools/patch_llama_android_i8mm.py" "$DEST"
+git -C "$DEST" diff --check
+
 echo "llama.cpp $TAG ready at $ACTUAL"
 echo "Next: open android-app in Android Studio and build :app:assembleDebug."

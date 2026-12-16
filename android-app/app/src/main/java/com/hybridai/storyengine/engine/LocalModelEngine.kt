@@ -111,7 +111,8 @@ class NativeLlamaEngine(
                 file.absolutePath,
                 roleContextSize.coerceIn(512, 32768),
                 config.threadCount.coerceIn(1, 16),
-                config.gpuLayers.coerceIn(0, 999)
+                config.gpuLayers.coerceIn(0, 999),
+                appContext.applicationInfo.nativeLibraryDir
             )
             check(handle != 0L) { bridge.nativeLastError().ifBlank { "No se pudo cargar el modelo nativo." } }
             bridge.nativeSetThreads(handle, profile.generationThreads, profile.batchThreads)

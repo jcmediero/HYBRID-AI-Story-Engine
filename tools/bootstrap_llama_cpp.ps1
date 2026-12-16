@@ -30,5 +30,14 @@ if (-not (Test-Path (Join-Path $Destination 'CMakeLists.txt')) -or
     -not (Test-Path (Join-Path $Destination 'include/llama.h'))) {
     throw 'llama.cpp checkout is incomplete.'
 }
+$Patcher = Join-Path $Root 'tools/patch_llama_android_i8mm.py'
+python $Patcher $Destination
+if ($LASTEXITCODE -ne 0) {
+    throw 'Unable to apply the minimal Android I8MM backend patch.'
+}
+git -C $Destination diff --check
+if ($LASTEXITCODE -ne 0) {
+    throw 'The Android I8MM backend patch has whitespace errors.'
+}
 Write-Host "llama.cpp $Tag ready at $Actual"
 Write-Host 'Next: open android-app in Android Studio and build :app:assembleDebug.'
