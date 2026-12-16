@@ -11,6 +11,18 @@ class OrchestratorRecoveryPlannerTest {
     }
 
     @Test
+    fun detectsUnprocessedMessagesEvenIfThePendingFlagWasNotWritten() {
+        val history = listOf(
+            RecoveryMessage(1L, "user", "Inicio"),
+            RecoveryMessage(2L, "assistant", "Respuesta"),
+            RecoveryMessage(3L, "assistant", "Parcial", isIncomplete = true)
+        )
+        assertTrue(OrchestratorRecoveryPlanner.hasPendingRecovery(history, 1L, false))
+        assertFalse(OrchestratorRecoveryPlanner.hasPendingRecovery(history, 2L, false))
+        assertTrue(OrchestratorRecoveryPlanner.hasPendingRecovery(history, 2L, true))
+    }
+
+    @Test
     fun selectsOldestUnprocessedMessagesFirst() {
         val batch = OrchestratorRecoveryPlanner.plan(messages(8), lastProcessedSequence = 2, maxBatchSize = 3)
         assertEquals(listOf(3L, 4L, 5L), batch.pendingMessages.map { it.sequence })
