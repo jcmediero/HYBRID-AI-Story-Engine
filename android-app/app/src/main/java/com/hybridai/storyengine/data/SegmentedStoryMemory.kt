@@ -170,6 +170,9 @@ data class SegmentedStoryMemory(
         if (selected.isEmpty()) {
             ranked.firstOrNull()?.first?.let { selected += it }
         }
+        // Do not emit a misleading "recovered blocks" header when no block
+        // passed the scene/knowledge filters. Empty means genuinely no match.
+        if (selected.isEmpty()) return ""
         return buildString {
             appendLine("BLOQUES DE MEMORIA RECUPERADOS (solo los pertinentes a esta escena):")
             selected.forEach { block ->
