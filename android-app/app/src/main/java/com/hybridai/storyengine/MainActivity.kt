@@ -866,7 +866,7 @@ class MainActivity : FragmentActivity() {
                         "Escribe la escena actual en español natural. Longitud habitual: 30-100 palabras, sin mínimo obligatorio; amplía solo si la escena lo necesita. " +
                         "El historial es memoria, no texto para repetir. Desarrolla gradualmente el trasfondo mediante pistas coherentes y conserva la incertidumbre cuando falten pruebas. " +
                         "El último mensaje puede incluir CONTEXTO DE REFERENCIA y ACCIÓN DEL JUGADOR: el contexto no es diálogo ni una acción nueva. " +
-                        "No muestres razonamientos internos, etiquetas ni metacomentarios.\n\n"
+                        "No muestres razonamientos internos ni marcas de formato. Los comentarios metanarrativos solo se permiten si la configuración de esta historia los habilita.\n\n"
                     )
                     append("TÍTULO: ${story.title.take(100)}\n")
                     if (story.premise.isNotBlank()) append("PREMISA: ${story.premise.take(450)}\n")
@@ -967,7 +967,7 @@ class MainActivity : FragmentActivity() {
                         .containsMatchIn(plainAnswer)
                 streamingText = ""
                 streamingStatus = ""
-                check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
+                check(plainAnswer.isNotBlank()) { "El modelo no ha devuelto texto narrativo válido. Comprueba el GGUF y vuelve a intentarlo." }
                 val promptSections = linkedMapOf<String, String>()
                 promptSections["FICHA"] = listOf(
                     "TÍTULO: ${story.title.take(100)}",
