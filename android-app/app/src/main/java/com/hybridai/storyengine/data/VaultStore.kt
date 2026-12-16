@@ -56,7 +56,7 @@ data class ChatMessage(
     val text: String,
     val timestamp: Long = System.currentTimeMillis(),
     val isIncomplete: Boolean = false,
-    /** Typed display metadata; text remains clean canonical content for prompts and memory. */
+    /** Typed speaker metadata; text stays marker-free canonical content for storage and memory. */
     val segmentKind: String = if (role == "user") ChatSegmentKind.PLAYER.key else ChatSegmentKind.NARRATION.key,
     val speakerName: String = "",
     /** Monotonic per-story identity used by Orchestrator recovery; zero means legacy/unassigned. */
