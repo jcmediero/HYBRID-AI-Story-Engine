@@ -12,17 +12,6 @@ set(GGML_CPU_KLEIDIAI ON CACHE BOOL "" FORCE)
 # Runtime shape/feature checks keep unsupported tensors on their normal CPU path.
 set(GGML_CPU_REPACK ON CACHE BOOL "" FORCE)
 
-# Compile only the isolated ARM repack-kernel translation unit with I8MM/DOTPROD
-# enabled. The main CPU backend and feature probes remain baseline ARM64.
-# llama.cpp selects these kernels at runtime only after CPU feature checks.
-# Disable compiler auto-vectorization in this file so baseline helper paths do
-# not accidentally acquire optional instructions from the wider -march target.
-if(ANDROID AND CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
-    set_source_files_properties(
-        "${CMAKE_CURRENT_SOURCE_DIR}/llama.cpp/ggml/src/ggml-cpu/arch/arm/repack.cpp"
-        PROPERTIES COMPILE_OPTIONS "-march=armv8.6-a+dotprod+i8mm;-fno-vectorize;-fno-slp-vectorize"
-    )
-endif()
 set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
 set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
