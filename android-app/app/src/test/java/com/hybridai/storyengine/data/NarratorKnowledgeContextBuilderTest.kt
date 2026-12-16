@@ -40,7 +40,7 @@ class NarratorKnowledgeContextBuilderTest {
             )
         )
         val context = NarratorKnowledgeContextBuilder.build(story, memory, archive, "El tiempo está despejado.")
-        assertTrue(context.continuity.contains("La ciudad está rodeada"))
+        assertTrue("continuity=${context.continuity}; selected=${context.selectedMemoryBlocks}", context.continuity.contains("La ciudad está rodeada"))
         assertEquals("", context.selectedMemoryBlocks)
     }
 
