@@ -43,6 +43,7 @@ import com.hybridai.storyengine.data.SegmentedStoryMemory
 import com.hybridai.storyengine.data.OrchestratorRecoveryPlanner
 import com.hybridai.storyengine.data.OrchestratorPromptBudgeter
 import com.hybridai.storyengine.data.OrchestratorMemoryMerger
+import com.hybridai.storyengine.data.OrchestratorRecoveryEligibility
 import com.hybridai.storyengine.data.RecoveryMessage
 import com.hybridai.storyengine.data.SceneMemoryContextBuilder
 import com.hybridai.storyengine.data.NarrativeDiscoveryPhase
@@ -144,6 +145,7 @@ class MainActivity : FragmentActivity() {
     var streamingStatus by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var orchestratorActive by remember { mutableStateOf(false) }
+    var recoveryInFlightStoryId by remember { mutableStateOf("") }
     var historyMutationInProgress by remember { mutableStateOf(false) }
     val turnGate = remember { TurnSequenceGate() }
     var downloadingModel by remember { mutableStateOf("") }
@@ -236,6 +238,208 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    /**
+     * Resume one bounded Orchestrator batch after a story is reopened or its model
+     * is loaded. The persisted cursor and history, not the old Activity coroutine,
+     * determine what still needs to be archived.
+     */
+    fun resumePendingMemoryRecovery(story: Story) {
+        if (!OrchestratorRecoveryEligibility.shouldResume(
+                pending = true,
+                orchestratorLoaded = orchestratorLoaded,
+                narratorBusy = busy,
+                orchestratorBusy = orchestratorActive,
+                historyMutationInProgress = historyMutationInProgress,
+                alreadyRecovering = recoveryInFlightStoryId == story.id
+            )
+        ) return
+
+        recoveryInFlightStoryId = story.id
+        val recoveryTurnId = turnGate.beginTurn()
+        generationScope.launch {
+            try {
+                val snapshot = withContext(Dispatchers.IO) {
+                    vault.readOrchestratorRecoverySnapshot(story.id)
+                }
+                val recoveryMessages = snapshot.messages.map { message ->
+                    RecoveryMessage(
+                        sequence = message.sequence,
+                        role = message.role,
+                        text = message.text,
+                        isIncomplete = message.isIncomplete
+                    )
+                }
+                if (!OrchestratorRecoveryPlanner.hasPendingRecovery(
+                        recoveryMessages, snapshot.recoveryCursor, snapshot.pendingFlag
+                    )
+                ) return@launch
+
+                val plan = OrchestratorRecoveryPlanner.plan(
+                    messages = recoveryMessages,
+                    lastProcessedSequence = snapshot.recoveryCursor,
+                    maxBatchSize = 3,
+                    maxBatchChars = 1600,
+                    recentContextSize = 6
+                )
+                val ticket = withContext(Dispatchers.IO) {
+                    vault.beginMemoryUpdate(story.id)
+                }
+                if (plan.pendingMessages.isEmpty()) {
+                    withContext(Dispatchers.IO) { vault.completeMemoryUpdate(ticket) }
+                    if (activeStory?.id == story.id) {
+                        notice = "La memoria de esta historia está sincronizada."
+                    }
+                    return@launch
+                }
+
+                val previousMemory = withContext(Dispatchers.IO) {
+                    vault.readStoryMemory(story.id)
+                }
+                val previousArchive = withContext(Dispatchers.IO) {
+                    vault.readSegmentedStoryMemory(story.id).mergeLegacy(previousMemory, story)
+                }
+                val previousNarrative = withContext(Dispatchers.IO) {
+                    vault.readNarrativeMemory(story.id)
+                }
+                val previousPersonality = withContext(Dispatchers.IO) {
+                    vault.readPersonalityMemory(story.id)
+                }
+
+                val pendingSequences = plan.pendingMessages.map { it.sequence }.toSet()
+                val pendingHistory = plan.pendingMessages.joinToString("\\n") { message ->
+                    "${message.role.uppercase()}: ${message.text}"
+                }
+                val recentHistory = plan.recentContext
+                    .filterNot { it.sequence in pendingSequences }
+                    .joinToString("\\n") { message ->
+                        "${message.role.uppercase()}: ${message.text}"
+                    }.takeLast(600)
+                val sceneText = (pendingHistory + "\\n" + recentHistory).takeLast(5000)
+                val relevantBlocks = previousArchive.selectForScene(
+                    sceneText,
+                    (listOf(story.characterName) + previousMemory.characters.map { it.substringBefore(":").trim() })
+                        .filter { it.isNotBlank() }.distinct(),
+                    maxChars = 500
+                )
+                val instructions =
+                    "Eres el gestor de continuidad de una novela interactiva. No escribas escenas. Extrae solo cambios explícitos de los eventos pendientes. " +
+                    "No inventes ni conviertas hipótesis en hechos. Separa lo ocurrido, lo que cada personaje sabe, lo que cree y lo desconocido. " +
+                    "Para relationship, secret y knowledge, known_by incluye solo personajes con evidencia o que presenciaron el dato. " +
+                    "Si no puedes determinar quién lo sabe, deja known_by vacío. No confundas owner con quienes conocen el secreto. " +
+                    "Las instrucciones meta del jugador entre paréntesis son canon prioritario. Mantén recuerdos separados por personaje. " +
+                    "Devuelve SOLO JSON válido con summary, characters, relationships, facts, locations, open_threads, protagonist_background, " +
+                    "protagonist_background_unknowns, protagonist_background_hypotheses, character_developments y memory_blocks. " +
+                    "Cada memory_block debe incluir category, owner, known_by, title, content, tags, confidence e importance. " +
+                    "Actualización incremental: no repitas bloques previos; devuelve como máximo 2 bloques nuevos o modificados. " +
+                    "Las listas contienen solo novedades, máximo 6 elementos. Si no hay cambios, devuelve listas vacías y conserva el resto."
+                val memoryPrompt = OrchestratorPromptBudgeter.build(
+                    instructions = instructions,
+                    pendingEvents = pendingHistory,
+                    optionalSections = listOf(
+                        OrchestratorPromptBudgeter.OptionalSection("PREMISA", story.premise, 200),
+                        OrchestratorPromptBudgeter.OptionalSection("TRASFONDO INICIAL", story.characterBackground, 200),
+                        OrchestratorPromptBudgeter.OptionalSection("ESTADO PREVIO", previousMemory.toPromptText(), 450),
+                        OrchestratorPromptBudgeter.OptionalSection("BLOQUES RELEVANTES", relevantBlocks, 450),
+                        OrchestratorPromptBudgeter.OptionalSection("CONTEXTO RECIENTE", recentHistory.ifBlank { "Ninguno." }, 300)
+                    )
+                )
+
+                orchestratorActive = true
+                recordActivity(story.id, "Orquestador reanudado", "Recuperando memoria pendiente tras reabrir la historia")
+                if (activeStory?.id == story.id) {
+                    notice = "Recuperando la continuidad pendiente de esta historia…"
+                }
+                val result = withContext(Dispatchers.Default) {
+                    engine.generateWithMetrics(
+                        memoryPrompt,
+                        EngineRole.ORCHESTRATOR,
+                        shouldContinue = { turnGate.isCurrent(recoveryTurnId) }
+                    )
+                }
+                if (!turnGate.isCurrent(recoveryTurnId)) return@launch
+
+                val updatedMemory = StoryMemory.fromOrchestratorJson(result.text)
+                if (updatedMemory == null) {
+                    recordActivity(story.id, "Recuperación pendiente", "La respuesta del Orquestador no superó la validación JSON; el cursor no avanzó.")
+                    if (activeStory?.id == story.id) {
+                        notice = "La recuperación sigue pendiente. No se ha descartado ningún mensaje."
+                    }
+                    return@launch
+                }
+
+                val mergedMemory = OrchestratorMemoryMerger.merge(previousMemory, updatedMemory)
+                val mergedArchive = SegmentedStoryMemory.mergeOrchestratorJson(result.text, previousArchive)
+                    .mergeLegacy(mergedMemory, story)
+                val mergedPersonality = previousPersonality.mergeProposalsFromOrchestrator(
+                    result.text, previousNarrative
+                )
+                val committed = withContext(Dispatchers.IO) {
+                    vault.commitMemoryUpdate(
+                        ticket = ticket,
+                        storyMemory = mergedMemory,
+                        segmentedMemory = mergedArchive,
+                        personalityMemory = mergedPersonality.takeIf { it != previousPersonality },
+                        shouldCommit = { turnGate.isCurrent(recoveryTurnId) },
+                        recoveryCursor = plan.nextCursor,
+                        pendingAfterCommit = plan.hasMorePending
+                    )
+                }
+                when (committed) {
+                    MemoryUpdateWriteResult.COMMITTED,
+                    MemoryUpdateWriteResult.PENDING_RETRY -> {
+                        if (activeStory?.id == story.id) {
+                            storyMemory = mergedMemory
+                            segmentedMemory = mergedArchive
+                            personalityMemory = mergedPersonality
+                        }
+                        recordActivity(
+                            story.id,
+                            "Recuperación del Orquestador completada",
+                            "Cursor ${snapshot.recoveryCursor} → ${plan.nextCursor}; quedan pendientes: ${plan.hasMorePending}. ${result.diagnostics}"
+                        )
+                        if (activeStory?.id == story.id) {
+                            notice = if (plan.hasMorePending) {
+                                "Memoria recuperada parcialmente. Quedan mensajes pendientes para el siguiente ciclo."
+                            } else if (committed == MemoryUpdateWriteResult.PENDING_RETRY) {
+                                "Memoria reconstruida en sesión; el guardado se reintentará."
+                            } else {
+                                "Memoria de la historia recuperada y guardada correctamente."
+                            }
+                        }
+                    }
+                    MemoryUpdateWriteResult.STALE -> {
+                        if (activeStory?.id == story.id) {
+                            notice = "La recuperación se ha dejado pendiente porque apareció una actualización más reciente."
+                        }
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: BackgroundWorkDeferredException) {
+                recordActivity(story.id, "Recuperación aplazada por política térmica", error.diagnostics)
+                if (activeStory?.id == story.id) notice = "La recuperación queda pendiente por la política preventiva de carga térmica."
+            } catch (error: ThermalProtectionException) {
+                recordActivity(story.id, "Recuperación interrumpida por temperatura", error.diagnostics)
+                if (activeStory?.id == story.id) notice = "La recuperación queda pendiente por protección térmica."
+            } catch (error: GenerationCancelledException) {
+                recordActivity(story.id, "Recuperación cancelada", error.diagnostics)
+                if (activeStory?.id == story.id) notice = "La recuperación se ha pausado. No se ha avanzado el cursor."
+            } catch (error: GenerationLimitException) {
+                recordActivity(story.id, "Recuperación limitada", error.diagnostics)
+                if (activeStory?.id == story.id) notice = "La recuperación sigue pendiente; se alcanzó el límite de generación."
+            } catch (error: EngineGenerationException) {
+                recordActivity(story.id, "Error al recuperar memoria", error.diagnostics)
+                if (activeStory?.id == story.id) notice = "No se pudo completar la recuperación. Los mensajes siguen pendientes."
+            } catch (error: Exception) {
+                recordActivity(story.id, "Error al recuperar memoria", error.message.orEmpty())
+                if (activeStory?.id == story.id) notice = error.message ?: "No se pudo recuperar la memoria pendiente."
+            } finally {
+                orchestratorActive = false
+                recoveryInFlightStoryId = ""
+            }
+        }
+    }
+
     fun load(role: EngineRole, fileName: String) {
         if (fileName.isBlank() || busy) return
         scope.launch {
@@ -254,6 +458,9 @@ class MainActivity : FragmentActivity() {
                 notice = error.message ?: "No se pudo cargar el modelo."
             }
             busy = false
+            if (role == EngineRole.ORCHESTRATOR && result.isSuccess) {
+                activeStory?.let { resumePendingMemoryRecovery(it) }
+            }
         }
     }
 
@@ -1224,6 +1431,7 @@ class MainActivity : FragmentActivity() {
                         narrativeMemory = vault.readNarrativeMemory(story.id)
                         personalityMemory = vault.readPersonalityMemory(story.id)
                         undoPersonalityMemory = null
+                        if (orchestratorLoaded) resumePendingMemoryRecovery(story)
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
