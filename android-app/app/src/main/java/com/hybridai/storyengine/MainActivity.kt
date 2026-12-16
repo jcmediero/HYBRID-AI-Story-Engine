@@ -448,7 +448,14 @@ class MainActivity : FragmentActivity() {
                 recordActivity(story.id, "Error al recuperar memoria", error.message.orEmpty())
                 if (activeStory?.id == story.id) notice = error.message ?: "No se pudo recuperar la memoria pendiente."
             } finally {
-                // A recovery that never acquired the engine slot must not clear a newer run.\n                if (ownsOrchestratorSlot) orchestratorActive = false\n                // Only the recovery invocation that still owns this token may release its marker.\n                if (mayReleaseRecoveryRun(recoveryRunToken, recoveryTurnId)) {\n                    recoveryInFlightStoryId = ""\n                    recoveryRunToken = 0L\n                }\n            }
+                // A recovery that never acquired the engine slot must not clear a newer run.
+                if (ownsOrchestratorSlot) orchestratorActive = false
+                // Only the recovery invocation that still owns this token may release its marker.
+                if (mayReleaseRecoveryRun(recoveryRunToken, recoveryTurnId)) {
+                    recoveryInFlightStoryId = ""
+                    recoveryRunToken = 0L
+                }
+            }
         }
     }
 
