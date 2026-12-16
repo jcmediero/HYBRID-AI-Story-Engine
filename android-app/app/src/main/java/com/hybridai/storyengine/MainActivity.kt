@@ -1900,7 +1900,7 @@ private fun StoryChatScreen(
     }
     val listState = rememberLazyListState()
     LaunchedEffect(visibleMessages.lastOrNull()?.id, narratorMessagesCollapsed) {
-        if (visibleMessages.isNotEmpty()) listState.animateScrollToItem(visibleMessages.lastIndex + 1)
+        if (visibleMessages.isNotEmpty()) listState.animateScrollToItem(visibleMessages.lastIndex + if (narratorMessageCount > 0) 1 else 0)
     }
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(
