@@ -25,7 +25,7 @@ class OrchestratorJsonExtractorTest {
 
     @Test
     fun rejectsTruncatedObject() {
-        assertNull(OrchestratorJsonExtractor.extractSingleObject("""{"summary":"incompleto""""))
+        assertNull(OrchestratorJsonExtractor.extractSingleObject("{\"summary\":\"incompleto\""))
     }
 
     @Test
