@@ -499,4 +499,50 @@ class SegmentedStoryMemoryTest {
         assertTrue(result.contains("Relación 1"))
     }
 
+
+    @Test
+    fun replayingTheSameSegmentedBatchDoesNotDuplicateOrRewriteExistingBlocks() {
+        val original = SegmentedStoryMemory(listOf(
+            StoryMemoryBlock(
+                id = "leila", category = "character", owner = "Leila",
+                title = "Ficha de Leila", content = "Leila protege el santuario.",
+                tags = listOf("guardiana"), importance = 4, updatedAt = 123L
+            )
+        ))
+        val update = SegmentedStoryMemory(listOf(
+            StoryMemoryBlock(
+                id = "leila", category = "character", owner = "Leila",
+                title = "Ficha de Leila", content = "Leila protege el santuario.",
+                tags = listOf("guardiana"), importance = 4, updatedAt = 456L
+            ),
+            StoryMemoryBlock(
+                id = "seal", category = "world", title = "El sello",
+                content = "El sello antiguo está roto.", importance = 3
+            )
+        ))
+
+        val firstPass = original.merge(update)
+        val replay = firstPass.merge(update)
+
+        assertEquals(2, firstPass.blocks.size)
+        assertEquals(firstPass.blocks, replay.blocks)
+        assertEquals(123L, replay.blocks.first { it.id == "leila" }.updatedAt)
+    }
+
+    @Test
+    fun replayingLegacyProjectionKeepsStableBlockIdentitiesAndCount() {
+        val story = Story(title = "Prueba", premise = "Fantasía", characterName = "Leila")
+        val memory = StoryMemory(
+            characters = listOf("Leila: guardiana"),
+            facts = listOf("El sello está roto."),
+            openThreads = listOf("Quién rompió el sello sigue sin saberse.")
+        )
+
+        val firstPass = SegmentedStoryMemory().mergeLegacy(memory, story)
+        val replay = firstPass.mergeLegacy(memory, story)
+
+        assertEquals(firstPass.blocks, replay.blocks)
+        assertEquals(firstPass.blocks.map { it.id }.toSet(), replay.blocks.map { it.id }.toSet())
+    }
+
 }
