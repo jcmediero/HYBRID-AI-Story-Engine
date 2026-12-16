@@ -30,5 +30,18 @@ if (-not (Test-Path (Join-Path $Destination 'CMakeLists.txt')) -or
     -not (Test-Path (Join-Path $Destination 'include/llama.h'))) {
     throw 'llama.cpp checkout is incomplete.'
 }
+$Patch = Join-Path $Root 'tools/patches/llama-cpp-android-i8mm-only.patch'
+git -C $Destination apply $Patch
+if ($LASTEXITCODE -ne 0) {
+    throw 'Unable to apply the minimal Android I8MM backend patch.'
+}
+git -C $Destination diff --check
+if ($LASTEXITCODE -ne 0) {
+    throw 'The Android I8MM backend patch has whitespace errors.'
+}
+$CpuCmake = Get-Content (Join-Path $Destination 'ggml/src/CMakeLists.txt') -Raw
+if ($CpuCmake -notmatch 'ggml_add_cpu_backend_variant\(android_armv8\.6_1') {
+    throw 'The Android I8MM backend patch was not applied.'
+}
 Write-Host "llama.cpp $Tag ready at $Actual"
 Write-Host 'Next: open android-app in Android Studio and build :app:assembleDebug.'
