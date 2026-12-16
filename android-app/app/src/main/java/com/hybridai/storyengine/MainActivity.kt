@@ -109,7 +109,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.80", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.81", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -1538,7 +1538,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.80")
+        Text("Story Engine · Alpha 1.5.0-alpha.81")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
@@ -1864,6 +1864,7 @@ private fun StoryChatScreen(
     var deleteTarget by remember(story.id) { mutableStateOf<Pair<Int, ChatMessage>?>(null) }
     var draft by remember(story.id) { mutableStateOf("") }
     var diagnosticsDialogOpen by remember(story.id) { mutableStateOf(false) }
+    var narratorSettingsExpanded by remember(story.id) { mutableStateOf(false) }
     var characterStudioOpen by remember(story.id) { mutableStateOf(false) }
     var backgroundDialogOpen by remember(story.id) { mutableStateOf(false) }
     var styleMenuExpanded by remember(story.id) { mutableStateOf(false) }
@@ -1918,6 +1919,24 @@ private fun StoryChatScreen(
                 enabled = messages.isNotEmpty()
             ) { Text("Copiar chat") }
         }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Configuración del Narrador", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    "${NarratorStyleProfile.fromKey(story.narratorStyleProfile).label} · ${NarratorTone.fromKey(story.narratorTone).label} · ${NarratorIntensity.fromKey(story.narratorIntensity).label}",
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1
+                )
+            }
+            TextButton(onClick = { narratorSettingsExpanded = !narratorSettingsExpanded }) {
+                Text(if (narratorSettingsExpanded) "Ocultar ▲" else "Configurar ▼")
+            }
+        }
+        if (narratorSettingsExpanded) {
+            Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -2007,6 +2026,8 @@ private fun StoryChatScreen(
                 enabled = !busy
             )
             Text(NarratorIntensity.fromKey(story.narratorIntensity).description, style = MaterialTheme.typography.bodySmall)
+        }
+            }
         }
         HorizontalDivider()
         Row(
