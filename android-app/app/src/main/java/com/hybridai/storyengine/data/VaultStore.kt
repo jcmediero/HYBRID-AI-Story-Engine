@@ -485,7 +485,14 @@ class VaultStore(context: Context) {
     fun hasPendingOrchestratorRecovery(storyId: String): Boolean {
         val snapshot = readOrchestratorRecoverySnapshot(storyId)
         val history = snapshot.messages.map { message ->
-            RecoveryMessage(message.sequence, message.role, message.text, message.isIncomplete)
+            RecoveryMessage(
+                sequence = message.sequence,
+                role = message.role,
+                text = message.text,
+                isIncomplete = message.isIncomplete,
+                segmentKind = message.segmentKind,
+                speakerName = message.speakerName
+            )
         }
         return OrchestratorRecoveryPlanner.hasPendingRecovery(
             history, snapshot.recoveryCursor, snapshot.pendingFlag
