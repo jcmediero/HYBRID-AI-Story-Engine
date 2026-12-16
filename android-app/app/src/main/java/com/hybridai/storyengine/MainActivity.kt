@@ -780,7 +780,7 @@ class MainActivity : FragmentActivity() {
                             maxChars = 600
                         )
                         val memoryInstructions =
-                            "Eres el gestor de continuidad de una novela interactiva. No escribas escenas. Extrae solo cambios explícitos de este turno. " +
+                            "Eres el gestor de continuidad de una novela interactiva. No escribas escenas. Extrae solo cambios explícitos de los eventos pendientes, que pueden abarcar varios mensajes. " +
                             "No inventes ni conviertas hipótesis en hechos. Separa lo que ocurrió, lo que cada personaje sabe, lo que cree y lo desconocido. " +
                             "Para cada bloque relationship, secret o knowledge, rellena known_by únicamente con personajes que hayan recibido evidencia o presenciado el dato. " +
                             "No confundas el sujeto owner con quienes conocen el secreto. Si no puedes determinar quién lo sabe, deja known_by vacío. " +
