@@ -147,6 +147,18 @@
 - **Trade-offs:** Memory may be briefly behind the latest scene while the device is busy, the app is backgrounded or the model is unloaded. This is preferable to interrupting the Narrator or forcing sustained device load.
 - **Revisit when:** Device telemetry shows the batch limits/cadence are too aggressive or too slow, or a safe memory-pressure-aware model lifecycle is implemented and measured.
 
+
+## ADR-013 · Repair ambiguous persisted message chronology before recovery
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Decision:** Before Orchestrator recovery consumes persisted chat history, validate that message sequence identities are positive, unique and strictly increasing in stored chronological order. If sequence metadata is ambiguous, rebuild the sequence numbers from the stored list order, invalidate older memory-update tickets, mark recovery pending and reset the recovery cursor.
+- **Context:** The recovery planner requires unique sequence identities and orders events by sequence. Duplicate or decreasing values could otherwise cause recovery to reject the history or process events in an order different from the persisted chat chronology.
+- **Alternatives considered:** Reject the story history and leave recovery blocked; sort ambiguous entries by sequence; repair only individual duplicate values.
+- **Consequences / trade-offs:** A malformed history may require a full memory replay, which can add bounded Orchestrator work later. This is preferable to silently reordering or skipping canonical events. Valid sparse monotonic sequences remain unchanged.
+- **Guardrails:** Repair is deterministic and local; it performs no model inference, does not alter Narrator prompts or runtime settings, and never advances the recovery cursor. The existing pending-memory transaction ensures the canonical memory is rebuilt from the repaired history.
+- **Revisit when:** Message storage moves to a schema with database-enforced unique ordered identities or recovery uses a stronger event-log identity model.
+
 ## Future entries
 
 Add a new ADR for decisions that materially affect architecture, data integrity, performance, compatibility, security or user-facing product behavior. Do not create an ADR for routine implementation details.
