@@ -10,8 +10,8 @@ import org.json.JSONObject
 /** Pure, deterministic catalog operations for characters owned by one story. */
 internal object StoryCharacterCatalog {
     enum class Rejection {
+        INVALID_ID,
         BLANK_NAME,
-        DUPLICATE_ID,
         NAME_OR_ALIAS_ALREADY_CLAIMED
     }
 
@@ -57,6 +57,7 @@ internal object StoryCharacterCatalog {
      * so historical speaker references continue resolving to the same character.
      */
     fun upsert(story: Story, candidate: StoryCharacter): UpdateResult {
+        if (candidate.id.isBlank()) return UpdateResult(null, Rejection.INVALID_ID)
         val cleanName = candidate.name.trim()
         val normalizedName = normalizeName(cleanName)
         if (normalizedName.isBlank()) return UpdateResult(null, Rejection.BLANK_NAME)
@@ -66,7 +67,7 @@ internal object StoryCharacterCatalog {
         }
 
         val aliases = buildList {
-            candidate.aliases.map(String::trim).filter(String::isNotBlank).forEach(::add)
+            candidate.aliases.map { it.trim() }.filter { it.isNotBlank() }.forEach { add(it) }
             if (existing != null && normalizeName(existing.name) != normalizedName) add(existing.name)
         }.distinctBy(::normalizeName)
             .filter { normalizeName(it) != normalizedName }
