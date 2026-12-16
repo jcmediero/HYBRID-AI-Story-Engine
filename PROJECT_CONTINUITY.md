@@ -230,13 +230,13 @@ Accepted by the user on 2026-12-16. See ADR-009 in DECISIONS.md and the detailed
 - Sequence: Orchestrator durability first; provider interface + fake tests; OpenAI-compatible adapter; KoboldAI adapter; connection/security and selection UI; Character Card import; Lorebook import.
 - Not implemented yet. Do not divert current Orchestrator reliability work.
 
-## 10. Durable project documentation
+## 11. Durable project documentation
 
 - `PROJECT_CONTINUITY.md` is the living session handoff: current state, validated history, blockers and next steps.
 - `DECISIONS.md` is the append-only architectural decision log: rationale, alternatives, trade-offs and revisit conditions.
 - Update both files when a material milestone or decision changes. Read both at the start of future development sessions, then verify live GitHub state and CI because documents can become stale.
 
-## 11. Session handoff checklist
+## 12. Session handoff checklist
 
 At the start of a new development session:
 - Read this file first.
