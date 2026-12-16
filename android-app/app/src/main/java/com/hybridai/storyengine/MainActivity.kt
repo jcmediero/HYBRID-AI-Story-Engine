@@ -722,19 +722,19 @@ class MainActivity : FragmentActivity() {
                     .containsMatchIn(promptText)
             val pendingMemoryUpdate = vault.readMemoryUpdatePending(story.id)
             val playerTurnCount = updated.count { it.role == "user" }
-            val discoveryReviewDue = !isOpening && !isContinuation && promptText.isNotBlank() &&
+            val scheduledMemoryReviewDue = !isOpening && !isContinuation && promptText.isNotBlank() &&
                 NarrativeDiscoveryPhase.shouldReviewMemory(playerTurnCount)
-            if (discoveryReviewDue && !orchestratorLoaded) {
+            if (scheduledMemoryReviewDue && !orchestratorLoaded) {
                 // Preserve early discovery events for a later Orchestrator connection.
                 activityPersistenceScope.launch { vault.beginMemoryUpdate(story.id) }
             }
             val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation &&
-                (pendingMemoryUpdate || continuityTrigger || backgroundClueTrigger || discoveryReviewDue)
+                (pendingMemoryUpdate || continuityTrigger || backgroundClueTrigger || scheduledMemoryReviewDue)
             val orchestratorSkipReason = when {
                 !orchestratorLoaded -> "modelo no cargado"
                 isOpening -> "apertura inicial"
                 isContinuation -> "continuación manual"
-                !pendingMemoryUpdate && !continuityTrigger && !backgroundClueTrigger && !discoveryReviewDue -> "el turno no requiere actualizar la continuidad"
+                !pendingMemoryUpdate && !continuityTrigger && !backgroundClueTrigger && !scheduledMemoryReviewDue -> "el turno no requiere actualizar la continuidad"
                 else -> ""
             }
             notice = if (shouldRunOrchestrator) "El Orquestador está revisando un cambio importante…" else "El Narrador está preparando la escena…"
