@@ -31,6 +31,7 @@ data class DeviceCapabilities(
     val lowRamDevice: Boolean,
     val supportsArm64: Boolean,
     val socModel: String,
+    val hardware: String,
     val deviceLabel: String,
     val apiLevel: Int
 ) {
@@ -38,7 +39,7 @@ data class DeviceCapabilities(
         val memoryGiB = totalMemoryBytes.coerceAtLeast(0L).toDouble() / (1024.0 * 1024.0 * 1024.0)
         val memoryLabel = String.format(Locale.ROOT, "%.1f GiB", memoryGiB)
         return "dispositivo=" + deviceLabel + " · SoC=" + socModel.ifBlank { "no declarado" } +
-            " · CPU=" + architecture + "/" + processorCount + " núcleos · RAM=" +
+            " · hw=" + hardware.ifBlank { "no declarado" } + " · CPU=" + architecture + "/" + processorCount + " núcleos · RAM=" +
             memoryLabel + " (" + memoryTier + ") · low-RAM=" + lowRamDevice + " · API=" + apiLevel
     }
 }
@@ -83,6 +84,7 @@ object DeviceCapabilitiesResolver {
             lowRamDevice = snapshot.isLowRamDevice,
             supportsArm64 = architecture == CpuArchitecture.ARM64,
             socModel = snapshot.socModel.trim(),
+            hardware = snapshot.hardware.trim(),
             deviceLabel = label,
             apiLevel = snapshot.apiLevel
         )
