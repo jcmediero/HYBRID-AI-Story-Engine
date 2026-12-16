@@ -1,0 +1,44 @@
+package com.hybridai.storyengine.data
+
+/** Compact, synchronous bridge from the Orchestrator's archive to the Narrator. */
+internal data class NarratorKnowledgeContext(
+    val continuity: String,
+    val selectedMemoryBlocks: String,
+    val hasCanonicalContinuity: Boolean
+)
+
+internal object NarratorKnowledgeContextBuilder {
+    fun build(
+        story: Story,
+        memory: StoryMemory,
+        archive: SegmentedStoryMemory,
+        sceneText: String,
+        maxChars: Int = 1400
+    ): NarratorKnowledgeContext {
+        val knownNames = (
+            listOf(story.characterName) + memory.characters.map { it.substringBefore(":").trim() }
+        ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val selected = archive.selectForScene(sceneText, knownNames, maxChars)
+        val hasCanon = memory.summary.isNotBlank() ||
+            memory.characters.isNotEmpty() ||
+            memory.relationships.isNotEmpty() ||
+            memory.facts.isNotEmpty() ||
+            memory.locations.isNotEmpty() ||
+            memory.openThreads.isNotEmpty() ||
+            memory.protagonistBackground.isNotBlank() ||
+            memory.protagonistBackgroundUnknowns.isNotEmpty() ||
+            memory.protagonistBackgroundHypotheses.isNotEmpty() ||
+            archive.blocks.isNotEmpty()
+
+        val continuity = when {
+            archive.blocks.isEmpty() -> memory.toPromptText()
+            selected.isNotBlank() ->
+                "La memoria canónica está organizada en bloques semánticos; consulta únicamente los bloques recuperados para esta escena."
+            memory.summary.isNotBlank() ->
+                "No se ha encontrado un bloque específico para esta intervención. Resumen general de continuidad: ${memory.summary.take(450)}"
+            else ->
+                "La memoria canónica está organizada en bloques semánticos; no hay bloques adicionales relevantes para esta escena."
+        }
+        return NarratorKnowledgeContext(continuity, selected, hasCanon)
+    }
+}
