@@ -22,9 +22,10 @@ original = """        elseif (CMAKE_SYSTEM_NAME MATCHES "Android")
             ggml_add_cpu_backend_variant(android_armv9.2_2    DOTPROD MATMUL_INT8 FP16_VECTOR_ARITHMETIC SVE SVE2 SME)
 """
 replacement = """        elseif (CMAKE_SYSTEM_NAME MATCHES "Android")
-            # HYBRID AI: keep the generic ggml-cpu backend as the universal
+            # HYBRID AI: retain a baseline ARMv8 backend as the universal
             # fallback, and add only one runtime-dispatched I8MM variant.
             # This avoids shipping every upstream Android CPU variant.
+            ggml_add_cpu_backend_variant(android_armv8.0_1)
             ggml_add_cpu_backend_variant(android_armv8.6_1    DOTPROD FP16_VECTOR_ARITHMETIC MATMUL_INT8)
 """
 
