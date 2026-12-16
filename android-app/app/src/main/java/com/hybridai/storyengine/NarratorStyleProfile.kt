@@ -37,7 +37,7 @@ internal enum class NarratorStyleProfile(
 
     companion object {
         fun fromKey(key: String?): NarratorStyleProfile =
-            entries.firstOrNull { it.key == key } ?: BALANCED
+            values().firstOrNull { it.key == key } ?: BALANCED
 
         fun promptFor(key: String?): String =
             fromKey(key).promptInstruction
