@@ -1,0 +1,117 @@
+package com.hybridai.storyengine
+
+import com.hybridai.storyengine.data.Story
+import com.hybridai.storyengine.data.StoryCharacterCatalog
+import com.hybridai.storyengine.data.StoryCharacterJson
+import org.json.JSONArray
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class StoryCharacterCatalogTest {
+    @Test
+    fun firstCatalogIdentityMatchesLegacySpeakerIdentity() {
+        val story = Story(title = "Test", premise = "")
+        val character = StoryCharacterCatalog.create(story.id, "Aria")
+        assertNotNull(character)
+        assertEquals(
+            NarrativeSpeakerIdentity.stableId(story.id, "character_dialogue", "Aria"),
+            character!!.id
+        )
+    }
+
+    @Test
+    fun renamePreservesIdAndAddsPreviousNameAsAlias() {
+        val story = Story(title = "Test", premise = "")
+        val original = StoryCharacterCatalog.create(story.id, "Aria")!!
+        val created = StoryCharacterCatalog.upsert(story, original)
+        assertTrue(created.accepted)
+        val current = created.story!!
+        val renamed = StoryCharacterCatalog.upsert(current, original.copy(name = "Ariadna"))
+        assertTrue(renamed.accepted)
+        val character = renamed.story!!.characters.single()
+        assertEquals(original.id, character.id)
+        assertEquals(listOf("Aria"), character.aliases)
+        assertEquals(original.id, StoryCharacterCatalog.resolveId(renamed.story, "ARIA"))
+        assertEquals(original.id, StoryCharacterCatalog.resolveId(renamed.story, "Ariadna"))
+    }
+
+    @Test
+    fun normalizedDuplicateNamesAndAliasesAreRejected() {
+        val story = Story(title = "Test", premise = "")
+        val aria = StoryCharacterCatalog.create(story.id, "Aria")!!
+        val withAria = StoryCharacterCatalog.upsert(story, aria).story!!
+        val duplicate = StoryCharacterCatalog.create(story.id, "  ARIA  ")!!
+        val result = StoryCharacterCatalog.upsert(withAria, duplicate)
+        assertFalse(result.accepted)
+        assertEquals(
+            StoryCharacterCatalog.Rejection.NAME_OR_ALIAS_ALREADY_CLAIMED,
+            result.rejection
+        )
+    }
+
+    @Test
+    fun aliasesCannotStealAnotherCharactersCanonicalName() {
+        val story = Story(title = "Test", premise = "")
+        val aria = StoryCharacterCatalog.create(story.id, "Aria")!!
+        val bram = StoryCharacterCatalog.create(story.id, "Bram")!!
+        val withBoth = StoryCharacterCatalog.upsert(
+            StoryCharacterCatalog.upsert(story, aria).story!!,
+            bram
+        ).story!!
+        val conflict = StoryCharacterCatalog.upsert(
+            withBoth,
+            aria.copy(aliases = listOf("Bram"))
+        )
+        assertFalse(conflict.accepted)
+        assertEquals(
+            StoryCharacterCatalog.Rejection.NAME_OR_ALIAS_ALREADY_CLAIMED,
+            conflict.rejection
+        )
+    }
+
+    @Test
+    fun blankNamesAreRejectedAndRemovalDoesNotAffectOtherRecords() {
+        val story = Story(title = "Test", premise = "")
+        val aria = StoryCharacterCatalog.create(story.id, "Aria")!!
+        val bram = StoryCharacterCatalog.create(story.id, "Bram")!!
+        val withBoth = StoryCharacterCatalog.upsert(
+            StoryCharacterCatalog.upsert(story, aria).story!!,
+            bram
+        ).story!!
+        assertEquals(
+            StoryCharacterCatalog.Rejection.BLANK_NAME,
+            StoryCharacterCatalog.upsert(withBoth, bram.copy(name = "   ")).rejection
+        )
+        val remaining = StoryCharacterCatalog.remove(withBoth, aria.id)
+        assertEquals(listOf(bram.id), remaining.characters.map { it.id })
+    }
+
+    @Test
+    fun legacyStoriesWithoutCharacterArrayDecodeAsEmpty() {
+        assertTrue(StoryCharacterJson.decode(null).isEmpty())
+    }
+
+    @Test
+    fun characterJsonRoundTripPreservesAliasesAndPortraitReference() {
+        val character = StoryCharacterCatalog.create(
+            "story-1", "Aria", "Guardiana", "Heredera del norte"
+        )!!.copy(aliases = listOf("La guardiana"), portraitRef = "portrait-local-7")
+        val decoded = StoryCharacterJson.decode(StoryCharacterJson.encode(listOf(character)))
+        assertEquals(listOf(character), decoded)
+    }
+
+    @Test
+    fun malformedCharacterEntriesAreSkippedWithoutDroppingValidRecords() {
+        val array = JSONArray()
+            .put(org.json.JSONObject().put("id", "").put("name", "Sin ID"))
+            .put(org.json.JSONObject().put("id", "valid-id").put("name", "Aria"))
+            .put("invalid")
+        val decoded = StoryCharacterJson.decode(array)
+        assertEquals(1, decoded.size)
+        assertEquals("valid-id", decoded.single().id)
+    }
+}
