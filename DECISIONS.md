@@ -254,3 +254,22 @@ Add a new ADR for decisions that materially affect architecture, data integrity,
 **Rationale:** MainActivity currently owns substantial Compose `remember` state and passes Activity `lifecycleScope` into background recovery. Default Activity recreation on rotation can destroy composition state and cancel lifecycle-bound work. A narrowly scoped configuration-change declaration prevents that recreation for the affected configuration changes.
 
 **Trade-off:** The Activity remains alive across rotation, so Compose must respond to updated configuration and layout constraints. This needs real-device validation in both orientations. Process death remains a separate recovery scenario and is not solved by this decision.
+
+
+## ADR-022 · Encrypted paged chat history
+
+**Status:** Accepted for design; implementation pending.
+
+**Decision:** The chat viewport initially renders the newest 30 messages. When the user reaches the top, it reveals a contextual control to load the preceding 30 messages; an optional "Mostrar todo" action may load all remaining messages on explicit request. Loading older messages prepends them without changing chronological order or the reader's visible anchor. The control is absent when no older messages remain.
+
+**Storage direction:** Replace the single per-story encrypted history blob with independently encrypted, sequence-addressable chunks plus a small manifest. New messages should append to the active chunk rather than decrypting and rewriting the entire archive on every turn. Use AES-GCM with a fresh IV for each encrypted chunk. Keep stable message IDs and monotonic sequence values.
+
+**Legacy migration:** Read the existing messages_<storyId> blob, validate and repair its sequence identities using the current repair rules, write bounded chunks, decrypt and verify the newly written chunks and message count, then publish the new manifest as the commit point. Retain the legacy blob until manifest verification succeeds; recovery must be idempotent after interruption and must never expose a partial archive as complete. Remove the legacy blob only after a successful verified migration.
+
+**Read contracts:** Provide separate APIs for the newest page, a page before a sequence, appending messages, and full-history iteration. The chat UI should hold only pages explicitly requested. Narrator prompt assembly should request only its bounded recent window plus selected memory retrieval. Orchestrator recovery and destructive history edits must use page iteration off the UI thread, not force all messages into the chat's Compose state.
+
+**Compatibility and safety:** Delete, undo, regeneration, history repair, memory recovery cursors, and story deletion must operate across chunk boundaries. Sequence repair must preserve stored chronological order. A failed append or migration must leave the previous committed manifest/history readable. No message may be discarded, summarized, or silently rewritten by pagination.
+
+**Performance guardrails:** No model calls, no prompt expansion, no inference work during page loading. Decryption and serialization run off the main thread. Loading one older page must be bounded by that page's size. Keep the 30-message UI default and page size independently configurable in future without changing the underlying archive format.
+
+**Acceptance tests:** Legacy multi-turn migration; interrupted migration retry; empty and partial final pages; exact-boundary appends; duplicate/out-of-order sequence repair; page prepend ordering and scroll-anchor preservation; append crash safety; full-history iterator equivalence; delete/undo across page boundaries; story deletion cleanup; and proof that Narrator prompt context remains bounded regardless of archive length.
