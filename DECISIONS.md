@@ -134,6 +134,19 @@
 - **Delivery order:** Stabilize Orchestrator and provider interfaces; build curated benchmark/evaluation suites; establish baselines; experiment with small LoRA/adapters; deploy optional validated role-specialized models; reconsider foundation-model training only if scale, expertise, compute and evidence justify it.
 - **Revisit when:** Evaluation data and product scale demonstrate a measurable advantage from specialization, or a credible compute/data/training plan makes custom pretraining viable.
 
+
+## ADR-012 · Continuous low-impact story memory maintenance
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Decision:** The Orchestrator maintains story memory asynchronously through event-driven and periodic reviews, bounded batches, idle gaps and durable recovery. It never blocks Narrator generation. It does not run as an always-on service after the app process is gone; pending work is persisted and resumes when the story and model are available again.
+- **Cadence:** Meaningful narrative changes trigger review; scheduled reviews occur every two player turns during the first six turns and every four turns thereafter.
+- **Resource guardrails:** At most three complete messages / 1,600 event characters per batch; five-second gap between successful batches; current Orchestrator inference cap of two CPU threads and 320 output tokens; Android thermal deferral remains authoritative. No extra inference while Narrator or history mutation is active.
+- **Durability:** The recovery cursor advances only with a confirmed memory commit. Cancellation, thermal deferral, malformed output and failed persistence leave work pending for later recovery.
+- **Alternatives rejected:** Continuous polling/inference, a permanent foreground service/wake lock, or launching a heavy local model from a background worker after process death. These options risk battery, RAM, thermal load or user-visible latency.
+- **Trade-offs:** Memory may be briefly behind the latest scene while the device is busy, the app is backgrounded or the model is unloaded. This is preferable to interrupting the Narrator or forcing sustained device load.
+- **Revisit when:** Device telemetry shows the batch limits/cadence are too aggressive or too slow, or a safe memory-pressure-aware model lifecycle is implemented and measured.
+
 ## Future entries
 
 Add a new ADR for decisions that materially affect architecture, data integrity, performance, compatibility, security or user-facing product behavior. Do not create an ADR for routine implementation details.
