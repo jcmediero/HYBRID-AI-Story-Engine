@@ -11,14 +11,23 @@ android {
         applicationId = "com.hybridai.storyengine"
         minSdk = 28
         targetSdk = 35
-        versionCode = 79
-        versionName = "1.5.0-alpha.63"
+        versionCode = 80
+        versionName = "1.5.0-alpha.64"
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild { cmake { cppFlags += "-std=c++17" } }
     }
     externalNativeBuild {
         cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" }
     }
+    // The dynamic GGML backend loader enumerates nativeLibraryDir at runtime.
+    // Legacy packaging extracts the .so variants there instead of leaving them
+    // directly inside the APK, so runtime CPU dispatch can discover them.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
