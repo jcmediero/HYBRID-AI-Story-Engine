@@ -1,7 +1,7 @@
 diff --git a/ggml/src/CMakeLists.txt b/ggml/src/CMakeLists.txt
 --- a/ggml/src/CMakeLists.txt
 +++ b/ggml/src/CMakeLists.txt
-@@ -534,8 +534,5 @@
+@@ -534,9 +534,5 @@
          elseif (CMAKE_SYSTEM_NAME MATCHES "Android")
 -            # Android-specific backends with SoC-compatible feature sets
 -            ggml_add_cpu_backend_variant(android_armv8.0_1)
