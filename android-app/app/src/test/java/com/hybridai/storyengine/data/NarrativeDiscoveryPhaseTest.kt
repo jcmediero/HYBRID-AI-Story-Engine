@@ -42,7 +42,7 @@ class NarrativeDiscoveryPhaseTest {
     fun discoveryDirectiveDoesNotInventProtagonistTraits() {
         val directive = NarrativeDiscoveryPhase.discoveryDirective(3)
         assertTrue(directive.contains("elecciones explícitas"))
-        assertTrue(directive.contains("No atribuyas rasgos"))
+        assertTrue(directive.contains("No atribuyas al protagonista"))
         assertEquals("", NarrativeDiscoveryPhase.discoveryDirective(7))
     }
 }
