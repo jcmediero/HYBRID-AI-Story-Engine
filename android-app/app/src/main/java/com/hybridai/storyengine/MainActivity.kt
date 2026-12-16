@@ -105,7 +105,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.75", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.76", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -130,6 +130,14 @@ class MainActivity : FragmentActivity() {
     var narratorTone by remember { mutableStateOf(NarratorTone.NEUTRAL.key) }
     var narratorToneMenuExpanded by remember { mutableStateOf(false) }
     var narratorIntensityLevel by remember { mutableIntStateOf(NarratorIntensity.BALANCED.level) }
+    var narratorPresenceMode by remember { mutableStateOf(NarratorPresenceMode.INVISIBLE.key) }
+    var narratorPresencePersona by remember { mutableStateOf(NarratorPresencePersona.NEUTRAL.key) }
+    var narratorFourthWall by remember { mutableStateOf(NarratorFourthWall.NEVER.key) }
+    var narratorCharacterName by remember { mutableStateOf("") }
+    var narratorCharacterDescription by remember { mutableStateOf("") }
+    var narratorPresenceMenuExpanded by remember { mutableStateOf(false) }
+    var narratorPresencePersonaMenuExpanded by remember { mutableStateOf(false) }
+    var narratorFourthWallMenuExpanded by remember { mutableStateOf(false) }
     var protagonistName by remember { mutableStateOf("") }
     var protagonistDescription by remember { mutableStateOf("") }
     var protagonistBackground by remember { mutableStateOf("") }
@@ -840,6 +848,10 @@ class MainActivity : FragmentActivity() {
                     NarratorDeliveryProfile.promptFor(story.narratorTone, story.narratorIntensity).takeIf { it.isNotBlank() }?.let {
                         append(it).append("\n\n")
                     }
+                    NarratorPresenceProfile.promptFor(
+                        story.narratorPresenceMode, story.narratorPresencePersona, story.narratorFourthWall,
+                        story.narratorCharacterName, story.narratorCharacterDescription
+                    ).takeIf { it.isNotBlank() }?.let { append(it).append("\n\n") }
                     append(
                         "Escribe la escena actual en español natural. Longitud habitual: 30-100 palabras, sin mínimo obligatorio; amplía solo si la escena lo necesita. " +
                         "El historial es memoria, no texto para repetir. Desarrolla gradualmente el trasfondo mediante pistas coherentes y conserva la incertidumbre cuando falten pruebas. " +
@@ -1361,10 +1373,40 @@ class MainActivity : FragmentActivity() {
                     val normalizedKey = NarratorIntensity.fromKey(selectedKey).key
                     val updatedStory = currentStory.copy(narratorIntensity = normalizedKey)
                     val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
-                    vault.writeStories(updatedStories)
-                    stories = updatedStories
-                    activeStory = updatedStory
+                    vault.writeStories(updatedStories); stories = updatedStories; activeStory = updatedStory
                     notice = "Intensidad cambiada a ${NarratorIntensity.fromKey(normalizedKey).label}. Se aplicará en la próxima respuesta."
+                }
+            },
+            onChangeNarratorPresence = { selectedKey ->
+                if (!busy && activeStory?.id == currentStory.id) {
+                    val updatedStory = currentStory.copy(narratorPresenceMode = NarratorPresenceMode.fromKey(selectedKey).key)
+                    val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
+                    vault.writeStories(updatedStories); stories = updatedStories; activeStory = updatedStory
+                    notice = "Presencia del Narrador actualizada. Se aplicará en la próxima respuesta."
+                }
+            },
+            onChangeNarratorPresencePersona = { selectedKey ->
+                if (!busy && activeStory?.id == currentStory.id) {
+                    val updatedStory = currentStory.copy(narratorPresencePersona = NarratorPresencePersona.fromKey(selectedKey).key)
+                    val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
+                    vault.writeStories(updatedStories); stories = updatedStories; activeStory = updatedStory
+                    notice = "Personalidad del Narrador actualizada. Se aplicará en la próxima respuesta."
+                }
+            },
+            onChangeNarratorFourthWall = { selectedKey ->
+                if (!busy && activeStory?.id == currentStory.id) {
+                    val updatedStory = currentStory.copy(narratorFourthWall = NarratorFourthWall.fromKey(selectedKey).key)
+                    val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
+                    vault.writeStories(updatedStories); stories = updatedStories; activeStory = updatedStory
+                    notice = "Cuarta pared actualizada. Se aplicará en la próxima respuesta."
+                }
+            },
+            onChangeNarratorCharacterIdentity = { name, description ->
+                if (!busy && activeStory?.id == currentStory.id) {
+                    val updatedStory = currentStory.copy(narratorCharacterName = name.trim().take(80), narratorCharacterDescription = description.trim().take(240))
+                    val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
+                    vault.writeStories(updatedStories); stories = updatedStories; activeStory = updatedStory
+                    notice = "Identidad del Narrador guardada. Se aplicará en la próxima respuesta."
                 }
             },
             personalityMemory = personalityMemory,
@@ -1434,7 +1476,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.75")
+        Text("Story Engine · Alpha 1.5.0-alpha.76")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
@@ -1565,6 +1607,41 @@ class MainActivity : FragmentActivity() {
             steps = 3
         )
         Text(NarratorIntensity.fromLevel(narratorIntensityLevel).description, style = MaterialTheme.typography.bodySmall)
+        Spacer(Modifier.height(10.dp))
+        Text("Presencia del Narrador", style = MaterialTheme.typography.titleMedium)
+        Text("Decide si la voz permanece invisible, comenta la experiencia o participa como entidad del mundo.", style = MaterialTheme.typography.bodySmall)
+        Box {
+            OutlinedButton(onClick = { narratorPresenceMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text(NarratorPresenceMode.fromKey(narratorPresenceMode).label) }
+            DropdownMenu(expanded = narratorPresenceMenuExpanded, onDismissRequest = { narratorPresenceMenuExpanded = false }) {
+                NarratorPresenceMode.values().forEach { mode ->
+                    DropdownMenuItem(text = { Column { Text(mode.label); Text(mode.description, style = MaterialTheme.typography.bodySmall) } }, onClick = {
+                        narratorPresenceMode = mode.key; narratorPresenceMenuExpanded = false
+                    })
+                }
+            }
+        }
+        if (NarratorPresenceMode.fromKey(narratorPresenceMode) != NarratorPresenceMode.INVISIBLE) {
+            Box {
+                OutlinedButton(onClick = { narratorPresencePersonaMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text("Personalidad: ${NarratorPresencePersona.fromKey(narratorPresencePersona).label}") }
+                DropdownMenu(expanded = narratorPresencePersonaMenuExpanded, onDismissRequest = { narratorPresencePersonaMenuExpanded = false }) {
+                    NarratorPresencePersona.values().forEach { persona ->
+                        DropdownMenuItem(text = { Text(persona.label) }, onClick = { narratorPresencePersona = persona.key; narratorPresencePersonaMenuExpanded = false })
+                    }
+                }
+            }
+            Box {
+                OutlinedButton(onClick = { narratorFourthWallMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) { Text("Cuarta pared: ${NarratorFourthWall.fromKey(narratorFourthWall).label}") }
+                DropdownMenu(expanded = narratorFourthWallMenuExpanded, onDismissRequest = { narratorFourthWallMenuExpanded = false }) {
+                    NarratorFourthWall.values().forEach { wall ->
+                        DropdownMenuItem(text = { Text(wall.label) }, onClick = { narratorFourthWall = wall.key; narratorFourthWallMenuExpanded = false })
+                    }
+                }
+            }
+            if (NarratorPresenceMode.fromKey(narratorPresenceMode) == NarratorPresenceMode.CHARACTER) {
+                OutlinedTextField(narratorCharacterName, { narratorCharacterName = it }, label = { Text("Identidad del Narrador (opcional)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text("Nombre o título") })
+                OutlinedTextField(narratorCharacterDescription, { narratorCharacterDescription = it }, label = { Text("Aspecto y personalidad del personaje") }, modifier = Modifier.fillMaxWidth(), minLines = 2, placeholder = { Text("Define solo los rasgos que quieras fijar.") })
+            }
+        }
         Text("Tu personaje", style = MaterialTheme.typography.titleMedium)
         Text("Define solo lo que ya tengas claro. Nombre, aspecto y pasado pueden descubrirse durante los primeros intercambios.", style = MaterialTheme.typography.bodySmall)
         OutlinedTextField(
@@ -1596,10 +1673,15 @@ class MainActivity : FragmentActivity() {
                     storyline = storyline.trim(),
                     narratorStyleProfile = narratorStyleProfile,
                     narratorTone = narratorTone,
-                    narratorIntensity = NarratorIntensity.fromLevel(narratorIntensityLevel).key
+                    narratorIntensity = NarratorIntensity.fromLevel(narratorIntensityLevel).key,
+                    narratorPresenceMode = narratorPresenceMode,
+                    narratorPresencePersona = narratorPresencePersona,
+                    narratorFourthWall = narratorFourthWall,
+                    narratorCharacterName = narratorCharacterName.trim(),
+                    narratorCharacterDescription = narratorCharacterDescription.trim()
                 )
                 vault.writeStories(stories)
-                title = ""; premise = ""; storyline = ""; protagonistName = ""; protagonistDescription = ""; protagonistBackground = ""; narratorStyleProfile = NarratorStyleProfile.BALANCED.key; narratorTone = NarratorTone.NEUTRAL.key; narratorIntensityLevel = NarratorIntensity.BALANCED.level
+                title = ""; premise = ""; storyline = ""; protagonistName = ""; protagonistDescription = ""; protagonistBackground = ""; narratorStyleProfile = NarratorStyleProfile.BALANCED.key; narratorTone = NarratorTone.NEUTRAL.key; narratorIntensityLevel = NarratorIntensity.BALANCED.level; narratorPresenceMode = NarratorPresenceMode.INVISIBLE.key; narratorPresencePersona = NarratorPresencePersona.NEUTRAL.key; narratorFourthWall = NarratorFourthWall.NEVER.key; narratorCharacterName = ""; narratorCharacterDescription = ""
                 notice = "Historia guardada. Ábrela para comenzar a conversar."
             }
         }, modifier = Modifier.fillMaxWidth()) { Text("Crear historia") }
@@ -1697,6 +1779,10 @@ private fun StoryChatScreen(
     onChangeNarratorStyle: (String) -> Unit,
     onChangeNarratorTone: (String) -> Unit,
     onChangeNarratorIntensity: (String) -> Unit,
+    onChangeNarratorPresence: (String) -> Unit,
+    onChangeNarratorPresencePersona: (String) -> Unit,
+    onChangeNarratorFourthWall: (String) -> Unit,
+    onChangeNarratorCharacterIdentity: (String, String) -> Unit,
     storyMemory: StoryMemory,
     personalityMemory: CharacterPersonalityMemory,
     onApproveEvolution: (String) -> Unit,
@@ -1718,6 +1804,11 @@ private fun StoryChatScreen(
     var styleMenuExpanded by remember(story.id) { mutableStateOf(false) }
     var toneMenuExpanded by remember(story.id) { mutableStateOf(false) }
     var intensitySliderValue by remember(story.id, story.narratorIntensity) { mutableFloatStateOf(NarratorIntensity.fromKey(story.narratorIntensity).level.toFloat()) }
+    var presenceMenuExpanded by remember(story.id) { mutableStateOf(false) }
+    var presencePersonaMenuExpanded by remember(story.id) { mutableStateOf(false) }
+    var fourthWallMenuExpanded by remember(story.id) { mutableStateOf(false) }
+    var narratorIdentityNameDraft by remember(story.id, story.narratorCharacterName) { mutableStateOf(story.narratorCharacterName) }
+    var narratorIdentityDescriptionDraft by remember(story.id, story.narratorCharacterDescription) { mutableStateOf(story.narratorCharacterDescription) }
     val context = LocalContext.current
     fun copyToClipboard(label: String, content: String) {
         if (content.isBlank()) {
@@ -1797,6 +1888,42 @@ private fun StoryChatScreen(
                         )
                     }
                 }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Presencia: ${NarratorPresenceMode.fromKey(story.narratorPresenceMode).label}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+            Box {
+                TextButton(onClick = { presenceMenuExpanded = true }, enabled = !busy) { Text("Cambiar presencia") }
+                DropdownMenu(expanded = presenceMenuExpanded, onDismissRequest = { presenceMenuExpanded = false }) {
+                    NarratorPresenceMode.values().forEach { mode ->
+                        DropdownMenuItem(text = { Text(mode.label) }, onClick = { onChangeNarratorPresence(mode.key); presenceMenuExpanded = false })
+                    }
+                }
+            }
+        }
+        if (NarratorPresenceMode.fromKey(story.narratorPresenceMode) != NarratorPresenceMode.INVISIBLE) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Personalidad: ${NarratorPresencePersona.fromKey(story.narratorPresencePersona).label}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                Box {
+                    TextButton(onClick = { presencePersonaMenuExpanded = true }, enabled = !busy) { Text("Cambiar") }
+                    DropdownMenu(expanded = presencePersonaMenuExpanded, onDismissRequest = { presencePersonaMenuExpanded = false }) {
+                        NarratorPresencePersona.values().forEach { persona -> DropdownMenuItem(text = { Text(persona.label) }, onClick = { onChangeNarratorPresencePersona(persona.key); presencePersonaMenuExpanded = false }) }
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Cuarta pared: ${NarratorFourthWall.fromKey(story.narratorFourthWall).label}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium)
+                Box {
+                    TextButton(onClick = { fourthWallMenuExpanded = true }, enabled = !busy) { Text("Cambiar") }
+                    DropdownMenu(expanded = fourthWallMenuExpanded, onDismissRequest = { fourthWallMenuExpanded = false }) {
+                        NarratorFourthWall.values().forEach { wall -> DropdownMenuItem(text = { Text(wall.label) }, onClick = { onChangeNarratorFourthWall(wall.key); fourthWallMenuExpanded = false }) }
+                    }
+                }
+            }
+            if (NarratorPresenceMode.fromKey(story.narratorPresenceMode) == NarratorPresenceMode.CHARACTER) {
+                OutlinedTextField(narratorIdentityNameDraft, { narratorIdentityNameDraft = it }, label = { Text("Identidad del Narrador") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy)
+                OutlinedTextField(narratorIdentityDescriptionDraft, { narratorIdentityDescriptionDraft = it }, label = { Text("Descripción del Narrador") }, modifier = Modifier.fillMaxWidth(), minLines = 2, enabled = !busy)
+                TextButton(onClick = { onChangeNarratorCharacterIdentity(narratorIdentityNameDraft, narratorIdentityDescriptionDraft) }, enabled = !busy && (narratorIdentityNameDraft != story.narratorCharacterName || narratorIdentityDescriptionDraft != story.narratorCharacterDescription)) { Text("Guardar identidad") }
             }
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
