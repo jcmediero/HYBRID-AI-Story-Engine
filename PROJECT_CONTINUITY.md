@@ -370,7 +370,7 @@ The user wants the Orchestrator to keep story memories current in the background
 - Added segmented memory replay tests: unchanged block IDs/content retain their existing block (including timestamp), and legacy projection uses stable IDs without creating duplicate blocks.
 - Production merge algorithms are unchanged. This is deterministic regression coverage for idempotent merge semantics, not an injected SharedPreferences disk-failure test.
 - No new inference, retries, timers, background services, polling, prompt changes, inference parameter changes, native backend changes, thread/batch changes or thermal policy changes.
-- CI run #819 was in progress at handoff; check its conclusion before claiming validation or delivering APK. No device validation claimed.
+- Corrected CI run #830 completed successfully: JVM regression tests, Android debug APK build and artifact upload. APK 30,686,159 bytes, SHA-256 `cb6df1c2b74044e5d944d881a12917476b2be76af3bee2cdabc98b372c397358`; ZIP integrity, manifest, six DEX, seven ARM64 libraries and v2 signer certificate SHA-256 `e1866a3b102f7cac2b9bb5651281d5f206ceaee17b529f27531e90b9a5ede829` verified. No device validation claimed.
 
 
 ### Alpha74 · Per-story Narrator style presets
@@ -384,3 +384,16 @@ The user wants the Orchestrator to keep story memories current in the background
 - Three JVM tests cover legacy/unknown fallback, compact unique preset keys and distinct horror/dark-fantasy guidance.
 - Free-form sliders, editing the profile mid-story and narrator fourth-wall/persona controls remain future work; not claimed implemented.
 - CI and APK inspection pending; no device validation claimed.
+
+
+### Alpha75 · Independent Narrator tone and intensity controls
+
+- Branch: `experiment/alpha88-narrator-tone-intensity`, based on Alpha74 branch `experiment/alpha87-narrator-style-profiles`. Draft PR and CI pending; main remains untouched.
+- Version `1.5.0-alpha.75`, versionCode 91.
+- Adds per-story tone presets: neutral, warm, ironic, cruel, unsettling and melancholic.
+- Adds a five-step intensity scale: balanced, relaxed, adventurous, tense and anguished. The slider maps to discrete semantic levels, not sampling parameters.
+- Both settings are stored in the existing encrypted story record. Legacy stories default to neutral/balanced; unknown values safely fall back.
+- Settings can be chosen at story creation and changed from the active story chat. The intensity value is persisted only when the slider is released, not on every drag update. Changes apply to the next Narrator generation.
+- Prompt instructions are short, deterministic and added to the stable Narrator system prompt only when non-default. No extra model call, Orchestrator work, polling, timers, sampling/KV/native/backend/thread/thermal changes.
+- Four JVM tests cover legacy fallback, unique compact keys, discrete slider mapping and independent tone/intensity composition.
+- Narrator presence and fourth-wall controls remain separate future work. CI/APK validation pending; no device validation claimed.
