@@ -39,4 +39,42 @@ class OrchestratorMemoryMergerTest {
         val merged = OrchestratorMemoryMerger.merge(previous, StoryMemory())
         assertEquals("Infancia confirmada", merged.protagonistBackground)
     }
+
+    @Test
+    fun replayingTheSameCanonicalBatchDoesNotDuplicateFactsOrCharacters() {
+        val previous = StoryMemory(
+            summary = "La expedición continúa.",
+            characters = listOf("Leila: guardiana"),
+            facts = listOf("La puerta está cerrada."),
+            openThreads = listOf("Quién envió la carta sigue siendo desconocido.")
+        )
+        val update = StoryMemory(
+            summary = "La expedición continúa.",
+            characters = listOf("Leila: guardiana", "Mara: exploradora"),
+            facts = listOf("La puerta está cerrada.", "El sello está roto."),
+            openThreads = listOf("Quién envió la carta sigue siendo desconocido.")
+        )
+
+        val firstPass = OrchestratorMemoryMerger.merge(previous, update)
+        val replay = OrchestratorMemoryMerger.merge(firstPass, update)
+
+        assertEquals(firstPass.characters, replay.characters)
+        assertEquals(firstPass.facts, replay.facts)
+        assertEquals(firstPass.openThreads, replay.openThreads)
+        assertEquals(2, replay.characters.size)
+        assertEquals(2, replay.facts.size)
+        assertEquals(1, replay.openThreads.size)
+    }
+
+    @Test
+    fun replayingAConflictingBackgroundDoesNotAppendTheSameEvidenceTwice() {
+        val previous = StoryMemory(protagonistBackground = "Creció junto al mar.")
+        val update = StoryMemory(protagonistBackground = "Su infancia junto al mar estuvo marcada por tormentas.")
+
+        val firstPass = OrchestratorMemoryMerger.merge(previous, update)
+        val replay = OrchestratorMemoryMerger.merge(firstPass, update)
+
+        assertEquals(firstPass.protagonistBackground, replay.protagonistBackground)
+    }
+
 }
