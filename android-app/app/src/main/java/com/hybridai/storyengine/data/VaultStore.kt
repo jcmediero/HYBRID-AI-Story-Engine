@@ -396,6 +396,16 @@ class VaultStore(context: Context) {
     fun readOrchestratorRecoveryCursor(storyId: String): Long =
         preferences.getLong("orchestrator_recovery_cursor_$storyId", 0L)
 
+    /** Detect durable backlog even if the process died before setting the pending flag. */
+    fun hasPendingOrchestratorRecovery(storyId: String): Boolean = synchronized(memoryUpdateLock) {
+        val cursor = preferences.getLong("orchestrator_recovery_cursor_$storyId", 0L)
+        val pending = readMemoryUpdateState(storyId).pending
+        val history = readMessages(storyId).map { message ->
+            RecoveryMessage(message.sequence, message.role, message.text, message.isIncomplete)
+        }
+        OrchestratorRecoveryPlanner.hasPendingRecovery(history, cursor, pending)
+    }
+
     /**
      * A history mutation invalidates both the recovery cursor and any in-flight
      * Orchestrator ticket. Keep work pending so the rebuilt history is replayed.
