@@ -38,9 +38,15 @@ data class HistoryMutationResult(
     val persisted: Boolean
 )
 
+/** Stable identifiers retained across in-place app upgrades. */
+internal object VaultStorageContract {
+    const val PREFERENCES_NAME = "hybrid_vault"
+    const val KEY_ALIAS = "hybrid_story_vault_key"
+}
+
 class VaultStore(context: Context) {
-    private val preferences = context.getSharedPreferences("hybrid_vault", Context.MODE_PRIVATE)
-    private val alias = "hybrid_story_vault_key"
+    private val preferences = context.getSharedPreferences(VaultStorageContract.PREFERENCES_NAME, Context.MODE_PRIVATE)
+    private val alias = VaultStorageContract.KEY_ALIAS
 
     fun readStories(): List<Story> {
         val encoded = preferences.getString("stories", null) ?: return emptyList()
