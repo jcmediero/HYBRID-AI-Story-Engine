@@ -44,6 +44,8 @@ import com.hybridai.storyengine.data.OrchestratorRecoveryPlanner
 import com.hybridai.storyengine.data.OrchestratorPromptBudgeter
 import com.hybridai.storyengine.data.OrchestratorMemoryMerger
 import com.hybridai.storyengine.data.OrchestratorPromptInstructions
+import com.hybridai.storyengine.data.NarratorKnowledgeContextBuilder
+import com.hybridai.storyengine.data.StorylinePromptBuilder
 import com.hybridai.storyengine.data.OrchestratorRecoveryEligibility
 import com.hybridai.storyengine.data.RecoveryMessage
 import com.hybridai.storyengine.data.SceneMemoryContextBuilder
@@ -101,7 +103,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.62", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.63", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -120,6 +122,7 @@ class MainActivity : FragmentActivity() {
     var models by remember { mutableStateOf(repository.list()) }
     var title by remember { mutableStateOf("") }
     var premise by remember { mutableStateOf("") }
+    var storyline by remember { mutableStateOf("") }
     var protagonistName by remember { mutableStateOf("") }
     var protagonistDescription by remember { mutableStateOf("") }
     var protagonistBackground by remember { mutableStateOf("") }
@@ -326,7 +329,8 @@ class MainActivity : FragmentActivity() {
                         OrchestratorPromptBudgeter.OptionalSection("TRASFONDO INICIAL", story.characterBackground, 200),
                         OrchestratorPromptBudgeter.OptionalSection("ESTADO PREVIO", previousMemory.toPromptText(), 450),
                         OrchestratorPromptBudgeter.OptionalSection("BLOQUES RELEVANTES", relevantBlocks, 450),
-                        OrchestratorPromptBudgeter.OptionalSection("CONTEXTO RECIENTE", recentHistory.ifBlank { "Ninguno." }, 300)
+                        OrchestratorPromptBudgeter.OptionalSection("CONTEXTO RECIENTE", recentHistory.ifBlank { "Ninguno." }, 300),
+                        OrchestratorPromptBudgeter.OptionalSection("STORYLINE (guía flexible)", story.storyline, 350)
                     )
                 )
 
@@ -726,27 +730,20 @@ class MainActivity : FragmentActivity() {
                     .lastOrNull { it.role == "assistant" }
                     ?.text.orEmpty()
                 val sceneLookupText = SceneMemoryContextBuilder.build(promptText, previousNarratorReply)
-                val selectedMemoryBlocks = memoryArchiveForTurn.selectForScene(
+                val narratorKnowledge = NarratorKnowledgeContextBuilder.build(
+                    story,
+                    memoryBeforeTurn,
+                    memoryArchiveForTurn,
                     sceneLookupText,
-                    (
-                        listOf(story.characterName).filter { it.isNotBlank() } +
-                            memoryBeforeTurn.characters.map { it.substringBefore(":").trim() }
-                    ).distinct(),
                     maxChars = 1400
                 )
+                val selectedMemoryBlocks = narratorKnowledge.selectedMemoryBlocks
                 val playerInstructions = extractParentheticalInstructions(promptText)
                 val narratorInstructions = playerInstructions.filterNot(::isPersonalityOnlyDirection)
                 // The Narrator gets first access to the device. Canonical memory
                 // maintenance is deferred until after its answer is visible.
-                val continuity = if (segmentedMemory.blocks.isEmpty()) memoryBeforeTurn.toPromptText() else "La memoria canónica está organizada en bloques semánticos; consulta únicamente los bloques recuperados para esta escena."
-                val hasCanonicalContinuity = memoryBeforeTurn.summary.isNotBlank() ||
-                    memoryBeforeTurn.characters.isNotEmpty() || memoryBeforeTurn.relationships.isNotEmpty() ||
-                    memoryBeforeTurn.facts.isNotEmpty() || memoryBeforeTurn.locations.isNotEmpty() ||
-                    memoryBeforeTurn.openThreads.isNotEmpty() ||
-                    memoryBeforeTurn.protagonistBackground.isNotBlank() ||
-                    memoryBeforeTurn.protagonistBackgroundUnknowns.isNotEmpty() ||
-                    memoryBeforeTurn.protagonistBackgroundHypotheses.isNotEmpty() ||
-                    memoryArchiveForTurn.blocks.isNotEmpty()
+                val continuity = narratorKnowledge.continuity
+                val hasCanonicalContinuity = narratorKnowledge.hasCanonicalContinuity
                 narratorPhase = true
                 notice = "El Narrador está escribiendo la respuesta…"
                 streamingText = ""
@@ -764,6 +761,7 @@ class MainActivity : FragmentActivity() {
                     if (story.characterName.isNotBlank()) append("PROTAGONISTA: ${story.characterName}\n")
                     if (story.characterDescription.isNotBlank()) append("DESCRIPCIÓN: ${story.characterDescription.take(450)}\n")
                     if (story.characterBackground.isNotBlank()) append("TRASFONDO: ${story.characterBackground.take(500)}\n")
+                    append(StorylinePromptBuilder.toPromptText(story.storyline))
                 }
                 // Old Narrator turns may contain a repeated loop. Keep the newest occurrence
                 // of each assistant sentence so stale repetitions do not reinforce themselves.
@@ -1010,7 +1008,8 @@ class MainActivity : FragmentActivity() {
                                 OrchestratorPromptBudgeter.OptionalSection("TRASFONDO INICIAL", story.characterBackground, 200),
                                 OrchestratorPromptBudgeter.OptionalSection("ESTADO PREVIO", memoryBeforeTurn.toPromptText(), 450),
                                 OrchestratorPromptBudgeter.OptionalSection("BLOQUES RELEVANTES", orchestratorBlocks.toString(), 450),
-                                OrchestratorPromptBudgeter.OptionalSection("CONTEXTO RECIENTE", recentHistory.ifBlank { "Ninguno." }, 300)
+                                OrchestratorPromptBudgeter.OptionalSection("CONTEXTO RECIENTE", recentHistory.ifBlank { "Ninguno." }, 300),
+                                OrchestratorPromptBudgeter.OptionalSection("STORYLINE (guía flexible)", story.storyline, 350)
                             )
                         )
                         orchestratorActive = true
@@ -1285,7 +1284,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.62")
+        Text("Story Engine · Alpha 1.5.0-alpha.63")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)
@@ -1358,6 +1357,13 @@ class MainActivity : FragmentActivity() {
         Text("Nueva historia", style = MaterialTheme.typography.titleLarge)
         OutlinedTextField(title, { title = it }, label = { Text("Título de la historia") }, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(premise, { premise = it }, label = { Text("Idea inicial (opcional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2, placeholder = { Text("Una frase basta. Puedes descubrir el resto jugando.") })
+        OutlinedTextField(
+            storyline, { storyline = it },
+            label = { Text("Storyline o trama preparada (opcional)") },
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 3,
+            placeholder = { Text("Pega aquí el argumento, los hitos o los giros que ya tengas preparados. El Narrador lo usará como guía flexible.") }
+        )
         Spacer(Modifier.height(8.dp))
         Text("Tu personaje", style = MaterialTheme.typography.titleMedium)
         Text("Define solo lo que ya tengas claro. Nombre, aspecto y pasado pueden descubrirse durante los primeros intercambios.", style = MaterialTheme.typography.bodySmall)
@@ -1386,10 +1392,11 @@ class MainActivity : FragmentActivity() {
                     premise = premise.trim(),
                     characterName = protagonistName.trim(),
                     characterDescription = protagonistDescription.trim(),
-                    characterBackground = protagonistBackground.trim()
+                    characterBackground = protagonistBackground.trim(),
+                    storyline = storyline.trim()
                 )
                 vault.writeStories(stories)
-                title = ""; premise = ""; protagonistName = ""; protagonistDescription = ""; protagonistBackground = ""
+                title = ""; premise = ""; storyline = ""; protagonistName = ""; protagonistDescription = ""; protagonistBackground = ""
                 notice = "Historia guardada. Ábrela para comenzar a conversar."
             }
         }, modifier = Modifier.fillMaxWidth()) { Text("Crear historia") }
