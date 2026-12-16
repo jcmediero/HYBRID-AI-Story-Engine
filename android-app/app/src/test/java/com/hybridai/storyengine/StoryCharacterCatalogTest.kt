@@ -129,4 +129,14 @@ class StoryCharacterCatalogTest {
         assertEquals(original.id, newLine.speakerId)
     }
 
+    @Test
+    fun blankStableIdsAreRejected() {
+        val story = Story(title = "Test", premise = "")
+        val invalid = com.hybridai.storyengine.data.StoryCharacter(id = "", name = "Aria")
+        assertEquals(
+            StoryCharacterCatalog.Rejection.INVALID_ID,
+            StoryCharacterCatalog.upsert(story, invalid).rejection
+        )
+    }
+
 }
