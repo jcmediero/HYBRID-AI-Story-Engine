@@ -456,9 +456,10 @@ The user wants the Orchestrator to keep story memories current in the background
 - Deterministic initial character IDs reuse the previous speaker ID algorithm. Registering an existing character therefore preserves historical dialogue identity. Renaming through upsert retains the former canonical name as an alias; canonical names and aliases are checked for normalized collisions.
 - Typed character dialogue resolves canonical names and aliases through the catalog. Unknown speakers continue using the deterministic fallback identity. Narrator-as-character and external narrator asides retain their separate identity rules.
 - Catalog records are not automatically inserted into prompts or memory. No Orchestrator call, background job, prompt tokens, image/file access, native inference changes, KV/sampling/thread/backend/thermal changes.
-- Added eleven JVM tests for legacy compatibility, JSON round-trip, malformed and duplicate entry handling, identity compatibility, alias-based rename, collision rejection, invalid/blank identities and removal.
-- This is the data foundation only; no Character Studio UI or portrait generation in this phase.
-- CI/APK validation pending. Draft PR only; main untouched. ADR-019 added.
+- Added twelve JVM tests for legacy compatibility, JSON round-trip, malformed and duplicate entry handling, identity compatibility, alias-based rename, collision rejection, invalid/blank identities, removal and idempotent upsert.
+- GitHub Actions run 49925180545 completed successfully: all twelve JVM tests, Android debug APK build and artifact upload passed.
+- APK inspected: 30,916,843 bytes; ZIP integrity valid; manifest present; six DEX files; seven ARM64 native libraries; APK v2 signing block structure and certificate fingerprint match the established update-signing identity. SHA-256: f5c96445549273112874dfc1eddaae273381232005b4beb09eb0400d9cf99765. Full apksigner verification was unavailable.
+- Alpha79 is the data foundation only; Character Studio UI is implemented in Alpha80. Draft PR #97 remains unmerged; main untouched. ADR-019 added.
 
 
 ## Alpha80 · Character Studio (in progress)
