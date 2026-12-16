@@ -4,6 +4,7 @@ import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.ChatSegmentKind
 import com.hybridai.storyengine.data.Story
 import com.hybridai.storyengine.data.StoryMemory
+import com.hybridai.storyengine.data.StoryCharacterCatalog
 import java.nio.charset.StandardCharsets
 import java.text.Normalizer
 import java.util.Locale
@@ -112,6 +113,13 @@ internal data class NarrativeSegment(
 
 /** Stable IDs are local to a story and deterministic across messages and app launches. */
 internal object NarrativeSpeakerIdentity {
+    fun stableId(story: Story, kind: String, speakerName: String): String {
+        if (ChatSegmentKind.fromKey(kind) == ChatSegmentKind.CHARACTER_DIALOGUE) {
+            StoryCharacterCatalog.resolveId(story, speakerName)?.let { return it }
+        }
+        return stableId(story.id, kind, speakerName)
+    }
+
     fun stableId(storyId: String, kind: String, speakerName: String): String {
         val normalizedName = Normalizer.normalize(speakerName.trim(), Normalizer.Form.NFKC)
             .lowercase(Locale.ROOT)
@@ -235,7 +243,7 @@ internal fun splitNarrativeSegments(text: String, story: Story): List<NarrativeS
         allowNarratorCharacter = NarratorPresenceMode.fromKey(story.narratorPresenceMode) == NarratorPresenceMode.CHARACTER
     ).map { segment ->
         segment.copy(
-            speakerId = NarrativeSpeakerIdentity.stableId(story.id, segment.kind, segment.speakerName)
+            speakerId = NarrativeSpeakerIdentity.stableId(story, segment.kind, segment.speakerName)
         )
     }
 }
