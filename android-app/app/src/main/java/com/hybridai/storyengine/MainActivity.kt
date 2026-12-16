@@ -33,6 +33,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import com.hybridai.storyengine.data.ModelRepository
 import com.hybridai.storyengine.data.ChatMessage
+import com.hybridai.storyengine.data.ChatSegmentKind
 import com.hybridai.storyengine.data.Story
 import com.hybridai.storyengine.data.VaultStore
 import com.hybridai.storyengine.data.ActivityLogEntry
@@ -1853,10 +1854,12 @@ private fun StoryChatScreen(
             TextButton(
                 onClick = {
                     val transcript = messages.joinToString("\n\n") { message ->
-                        val speaker = when {
-                            message.role == "user" -> "TÚ"
-                            message.isIncomplete -> "NARRADOR · RESPUESTA INTERRUMPIDA"
-                            else -> "NARRADOR"
+                        val speaker = when (ChatSegmentKind.fromKey(message.segmentKind)) {
+                            ChatSegmentKind.PLAYER -> "TÚ"
+                            ChatSegmentKind.CHARACTER_DIALOGUE -> message.speakerName.ifBlank { "PERSONAJE" }
+                            ChatSegmentKind.NARRATOR_ASIDE -> "NARRADOR · ${message.speakerName}"
+                            ChatSegmentKind.NARRATOR_CHARACTER -> message.speakerName.ifBlank { "NARRADOR" }
+                            ChatSegmentKind.NARRATION -> if (message.isIncomplete) "NARRADOR · RESPUESTA INTERRUMPIDA" else "NARRADOR"
                         }
                         "$speaker:\n${message.text}"
                     }
@@ -2033,17 +2036,46 @@ private fun StoryChatScreen(
                             modifier = Modifier.weight(1f).fillMaxWidth(0.88f)
                         ) {
                             Column(Modifier.padding(12.dp)) {
+                                val segmentKind = if (isUser) ChatSegmentKind.PLAYER else ChatSegmentKind.fromKey(message.segmentKind)
+                                val speakerLabel = when (segmentKind) {
+                                    ChatSegmentKind.PLAYER -> "TÚ"
+                                    ChatSegmentKind.CHARACTER_DIALOGUE -> message.speakerName.ifBlank { "PERSONAJE" }
+                                    ChatSegmentKind.NARRATOR_ASIDE -> "NARRADOR · ${message.speakerName}"
+                                    ChatSegmentKind.NARRATOR_CHARACTER -> message.speakerName.ifBlank { "NARRADOR" }
+                                    ChatSegmentKind.NARRATION -> if (message.isIncomplete) "NARRADOR · RESPUESTA INTERRUMPIDA" else "NARRADOR · MUNDO"
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    Surface(
+                                        shape = androidx.compose.foundation.shape.CircleShape,
+                                        color = when (segmentKind) {
+                                            ChatSegmentKind.PLAYER -> MaterialTheme.colorScheme.primary
+                                            ChatSegmentKind.CHARACTER_DIALOGUE -> MaterialTheme.colorScheme.secondary
+                                            ChatSegmentKind.NARRATOR_ASIDE -> MaterialTheme.colorScheme.tertiary
+                                            ChatSegmentKind.NARRATOR_CHARACTER -> MaterialTheme.colorScheme.primary
+                                            ChatSegmentKind.NARRATION -> MaterialTheme.colorScheme.surfaceVariant
+                                        }
+                                    ) {
+                                        Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) {
+                                            Text(
+                                                when (segmentKind) {
+                                                    ChatSegmentKind.PLAYER -> "T"
+                                                    ChatSegmentKind.CHARACTER_DIALOGUE -> speakerLabel.take(1).uppercase()
+                                                    ChatSegmentKind.NARRATOR_ASIDE -> "✧"
+                                                    ChatSegmentKind.NARRATOR_CHARACTER -> "N"
+                                                    ChatSegmentKind.NARRATION -> "·"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.surface
+                                            )
+                                        }
+                                    }
+                                    Text(speakerLabel, style = MaterialTheme.typography.labelSmall, color = if (message.isIncomplete) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Spacer(Modifier.height(6.dp))
                                 Text(
-                                    when {
-                                        isUser -> "TÚ"
-                                        message.isIncomplete -> "NARRADOR · RESPUESTA INTERRUMPIDA"
-                                        else -> "NARRADOR · MUNDO Y PERSONAJES"
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (message.isIncomplete) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                    message.text,
+                                    style = if (segmentKind == ChatSegmentKind.NARRATOR_ASIDE) MaterialTheme.typography.bodyMedium.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic) else MaterialTheme.typography.bodyMedium
                                 )
-                                Spacer(Modifier.height(4.dp))
-                                Text(message.text, style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                         TextButton(
