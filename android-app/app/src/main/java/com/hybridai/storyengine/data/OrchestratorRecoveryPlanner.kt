@@ -68,7 +68,7 @@ internal object OrchestratorRecoveryPlanner {
         var batchChars = 0
         for (message in pending) {
             if (batch.size >= maxBatchSize) break
-            val messageChars = message.text.length
+            val messageChars = message.toOrchestratorTranscript().length
             // Never split or silently skip a message: an oversized first message is
             // retained intact so the caller can defer it rather than advance the cursor.
             if (batch.isNotEmpty() && batchChars + messageChars > maxBatchChars) break
