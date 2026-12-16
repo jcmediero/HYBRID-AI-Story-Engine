@@ -1041,7 +1041,8 @@ class MainActivity : FragmentActivity() {
                             role = "assistant",
                             text = part.text,
                             segmentKind = part.kind,
-                            speakerName = part.speakerName
+                            speakerName = part.speakerName,
+                            speakerId = part.speakerId
                         )
                     },
                     story
@@ -1293,7 +1294,7 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = ""
                 val partialParts = splitNarrativeSegments(error.partialText, story)
                 if (narratorPhase && partialParts.isNotEmpty()) {
-                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, isIncomplete = true) }, story)
+                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true) }, story)
                     notice = "Se detuvo la generación por temperatura elevada. Se han guardado ${partialParts.size} mensajes parciales. Espera a que el móvil se enfríe antes de continuar." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 } else {
                     notice = (error.message ?: "Generación detenida para proteger el móvil del calor.") + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
@@ -1304,7 +1305,7 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = ""
                 val partialParts = splitNarrativeSegments(error.partialText, story)
                 if (narratorPhase && partialParts.isNotEmpty()) {
-                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, isIncomplete = true) }, story)
+                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true) }, story)
                     notice = "Generación detenida. Se han guardado ${partialParts.size} mensajes parciales." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 } else {
                     notice = "Generación detenida." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
@@ -1315,7 +1316,7 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = ""
                 val partialParts = splitNarrativeSegments(error.partialText, story)
                 if (narratorPhase && partialParts.isNotEmpty()) {
-                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, isIncomplete = true) }, story)
+                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true) }, story)
                     notice = "Se han guardado ${partialParts.size} mensajes. Se alcanzó el límite total de esta intervención; puedes continuar la escena." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 } else {
                     notice = "Se alcanzó el límite de generación sin texto visible." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
