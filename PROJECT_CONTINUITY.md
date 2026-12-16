@@ -360,4 +360,4 @@ The user wants the Orchestrator to keep story memories current in the background
 - Centralize the continuation gate: only `COMMITTED && hasMorePending` may schedule the next bounded batch. `PENDING_RETRY` and `STALE` never trigger follow-up inference.
 - Add JVM regression coverage for all commit-result/cadence combinations.
 - No Narrator prompt, model, inference, sampling, KV cache, quantization, native backend, thread, batch-size, or thermal policy changes.
-- Alpha72 branch: `experiment/alpha85-recovery-persistence-status`, based on Alpha71. CI/APK validation pending.
+- Alpha72 branch: `experiment/alpha85-recovery-persistence-status`, based on Alpha71. CI/APK validation pending. Draft PR will target Alpha71 branch; main remains untouched.
