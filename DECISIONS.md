@@ -243,3 +243,14 @@ Add a new ADR for decisions that materially affect architecture, data integrity,
 - **Consequences / trade-offs:** Users own the catalog and can correct names/aliases. Character metadata remains local to its story and is not automatically sent to either model. Deleting a record does not rewrite historic chat messages; those messages retain their saved speaker label and text.
 - **Guardrails:** Use existing encrypted story persistence; no inference calls, memory updates, media/file operations, background work or thermal-policy changes. Portrait references remain placeholders for a later media phase.
 - **Revisit when:** Portraits, reference images, character knowledge scopes and explicit identity merge tools are designed.
+
+
+## ADR-020 · Rotation-safe chat composition
+
+**Status:** Accepted for Alpha81.
+
+**Decision:** Handle Android orientation and screen-size configuration changes in the existing MainActivity so Compose state and Activity-scoped generation are retained during normal portrait/landscape rotation. Do not force portrait orientation and do not broadly suppress unrelated configuration changes.
+
+**Rationale:** MainActivity currently owns substantial Compose `remember` state and passes Activity `lifecycleScope` into background recovery. Default Activity recreation on rotation can destroy composition state and cancel lifecycle-bound work. A narrowly scoped configuration-change declaration prevents that recreation for the affected configuration changes.
+
+**Trade-off:** The Activity remains alive across rotation, so Compose must respond to updated configuration and layout constraints. This needs real-device validation in both orientations. Process death remains a separate recovery scenario and is not solved by this decision.
