@@ -1053,7 +1053,13 @@ class MainActivity : FragmentActivity() {
                         orchestratorDiagnostics = " · Orquestador COMPLETADO [$orchestratorModelInfo] · $orchestratorMetrics"
                         recordActivity(story.id, "Orquestador completado", orchestratorMetrics)
                         val updatedMemory = StoryMemory.fromOrchestratorJson(rawMemory)
-                        val personalityWithProposals = personalityMemory.mergeProposalsFromOrchestrator(rawMemory, narrativeMemory)
+                        // Never persist partial personality proposals from malformed or truncated output.
+                        // Canonical continuity and personality evolution must share one accepted response.
+                        val personalityWithProposals = if (updatedMemory != null) {
+                            personalityMemory.mergeProposalsFromOrchestrator(rawMemory, narrativeMemory)
+                        } else {
+                            personalityMemory
+                        }
                         if (updatedMemory == null && personalityWithProposals != personalityMemory) {
                             val savedProposals = withContext(Dispatchers.IO) {
                                 vault.writePersonalityMemoryForUpdate(
