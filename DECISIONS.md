@@ -1,0 +1,91 @@
+# HYBRID AI Story Engine · Architecture decisions
+
+> Append-only decision log. Record durable decisions, their rationale, alternatives considered, consequences and status. Update an existing entry only to mark it superseded or corrected; do not silently rewrite history.
+
+## Decision record format
+
+- **ID / date**
+- **Status:** proposed, accepted, superseded, rejected
+- **Decision**
+- **Context**
+- **Alternatives considered**
+- **Consequences / trade-offs**
+- **Revisit when**
+
+---
+
+## ADR-001 · Experimental branches and explicit integration approval
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Decision:** All development proceeds on experimental branches and draft pull requests. Do not merge to `main`, or otherwise alter the stable branch, without the user's explicit approval.
+- **Context:** The project is evolving quickly and experimental native/runtime changes can affect installation, model loading, performance and story data.
+- **Alternatives considered:** Direct commits to `main`; automatic merge after CI.
+- **Consequences / trade-offs:** Slightly more branch/PR management, but clear isolation, reviewability and rollback. CI success alone does not authorize integration.
+- **Revisit when:** The user explicitly approves a release/integration milestone or a mature release process is established.
+
+## ADR-002 · Narrator-first execution; Orchestrator is asynchronous
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Decision:** Narrator generation must not wait for Orchestrator analysis, memory selection or persistence. Orchestrator work is bounded, asynchronous, cancelable, concurrency-controlled and recoverable.
+- **Context:** Narrator TTFT and uninterrupted writing are core user experience priorities; background memory work must not block a new player turn.
+- **Alternatives considered:** Synchronous memory update before Narrator generation; unbounded background processing.
+- **Consequences / trade-offs:** More lifecycle, queue and recovery complexity. Requires durable cursors and careful stale-work cancellation, but protects responsiveness.
+- **Revisit when:** Only if a measured architecture proves a different design preserves the same responsiveness and recovery guarantees.
+
+## ADR-003 · Atomic memory commit and cursor advancement
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Decision:** Canonical story memory, segmented memory, optional personality memory, pending/recovery state and recovery cursor must be committed as one logical transaction. Advance the cursor only after strict output validation and confirmed durable persistence.
+- **Context:** Invalid, interrupted or partially persisted Orchestrator output must never cause unprocessed history to be skipped or memory layers to disagree.
+- **Alternatives considered:** Persisting each memory layer independently; advancing cursor before persistence; best-effort partial commits.
+- **Consequences / trade-offs:** Commit path is more complex and may require retries. Recovery can repeat a bounded batch, but must not silently lose it.
+- **Revisit when:** Storage backend changes or transaction semantics are strengthened without weakening the invariant.
+
+## ADR-004 · Invalid Orchestrator output cannot mutate any memory layer
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Decision:** A response that fails strict canonical memory validation must not persist personality proposals or other derived memory changes from that same response.
+- **Context:** Alpha67 closes a gap where personality proposals could be parsed and persisted even if canonical continuity JSON was rejected.
+- **Alternatives considered:** Accepting personality proposals independently; attempting partial salvage of malformed output.
+- **Consequences / trade-offs:** Some potentially useful proposals are discarded and must be regenerated on retry. This is preferable to accepting inconsistent partial state. Future structured multi-section contracts could permit independent validation only if each section has explicit integrity and transaction rules.
+- **Revisit when:** The Orchestrator output contract is redesigned with independently validated, versioned sections and atomic commit semantics.
+
+## ADR-005 · No performance tuning without controlled measurements
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Decision:** Do not change inference parameters, KV cache, quantization, CPU backend selection, thread counts, batch/microbatch or thermal thresholds based on intuition alone. Use controlled comparisons and preserve a known baseline.
+- **Context:** The S24 Ultra tests show substantial TTFT/prefill variation. Thermal policy deferral does not itself prove the device overheated.
+- **Alternatives considered:** Aggressive tuning based on isolated logs; lowering model quality or thread counts pre-emptively.
+- **Consequences / trade-offs:** Optimization may progress more slowly, but conclusions will be trustworthy and less likely to regress quality or thermals.
+- **Revisit when:** Comparable measurements identify a specific bottleneck and a reversible experiment can isolate it.
+
+## ADR-006 · Device capability abstraction, not S24-only assumptions
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Decision:** Use the Samsung Galaxy S24 Ultra as the initial performance reference, but build device capability detection and adaptive profiles so other Android SoCs and memory tiers can be supported without degrading the reference device unnecessarily.
+- **Context:** Long-term Android compatibility includes Snapdragon, MediaTek, Exynos, midrange phones and tablets.
+- **Alternatives considered:** Hardcode the current S24 Ultra configuration; use one conservative profile for every device.
+- **Consequences / trade-offs:** Additional capability and testing code; behavior must be validated per device because equal SoCs do not guarantee equal thermal or memory behavior.
+- **Revisit when:** Device telemetry and field data justify changes to capability tiers or backend dispatch.
+
+## ADR-007 · Durable project handoff documentation
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Decision:** Maintain `PROJECT_CONTINUITY.md` as the living session handoff and `DECISIONS.md` as the append-only architectural decision log. Update them on meaningful milestones and consult them at the start of future development sessions.
+- **Context:** Long-running work spans many chats; conversation context can be truncated or unavailable.
+- **Alternatives considered:** Rely only on chat memory; maintain one ever-growing summary with no decision history.
+- **Consequences / trade-offs:** Small documentation overhead, but fewer repeated investigations and less risk of reversing settled constraints. The repository files are the durable source; verify live branches and CI because documents can become stale.
+- **Revisit when:** Documentation becomes cumbersome; preserve the decision history even if the format changes.
+
+---
+
+## Future entries
+
+Add a new ADR for decisions that materially affect architecture, data integrity, performance, compatibility, security or user-facing product behavior. Do not create an ADR for routine implementation details.

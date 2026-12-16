@@ -1,0 +1,170 @@
+# HYBRID AI Story Engine · Project continuity
+
+> Living handoff document for future development sessions. Read this file before changing architecture or proposing a release.
+> Last updated: 2026-12-16. Update this document when a material decision, validated test, branch, release, or blocker changes.
+
+## 1. Product vision
+
+HYBRID AI Story Engine is intended to be a persistent interactive-entertainment platform, not merely a text generator. Target experiences include interactive novel, roleplay, cinematic adventure, narrative open world, and episodic stories on a shared engine.
+
+Core product principles:
+- Player agency: never invent the protagonist's actions, dialogue, decisions, or internal emotions.
+- Canon and continuity: exact names, appearance, clothing, relationships, chronology, and established facts must remain consistent.
+- Character-scoped knowledge: characters only know what they witnessed or learned.
+- Flexible storytelling: optional storylines guide rather than dictate; do not reveal twists prematurely.
+- Living characters and worlds, with durable story-specific memory.
+- Configurable narrator voice, style, personality, presence, and fourth-wall behavior per story.
+- Long-term visual features: Character Studio, scene illustration/gallery, reference-image studio, reusable visual identity.
+- Dialogue UI should show a character portrait/avatar token and name when that character speaks; narrator token when narrator speaks as an entity.
+
+## 2. Non-negotiable engineering constraints
+
+Priority order:
+1. Narrator time-to-first-token (TTFT), prefill and uninterrupted streaming.
+2. Orchestrator must never block the Narrator or player sending another message.
+3. Preserve story memory, privacy/knowledge boundaries, chronology, and recoverability.
+4. Keep Samsung Galaxy S24 Ultra thermals, RAM, CPU and battery under control.
+5. Keep narrative quality and continuity.
+6. Keep APK size and startup overhead reasonable.
+
+Rules:
+- Narrator first: no memory analysis or Orchestrator inference on the critical path before first token.
+- Orchestrator is asynchronous, bounded, cancelable, concurrency-controlled, and resumable.
+- New player input can invalidate/cancel stale work; do not lose pending history.
+- Commit canonical memory and recovery cursor atomically. Advance cursor only after strict validation and durable commit.
+- Do not persist partial/invalid model output.
+- Do not alter native inference, sampling, KV cache, quantization, thread counts, batch/microbatch, CPU backend or thermal thresholds without a measured reason and a controlled comparison.
+- Do not infer overheating or thermal throttling from policy deferral alone. User reports no perceptible overheating in prior tests.
+- Distinguish available RAM from total RAM. Device memory snapshots are diagnostics, not free app heap.
+- Do not claim performance improvements without comparable measurements.
+- Do not hardcode S24 Ultra behavior throughout the app. Use capability detection and adaptive profiles for other Android devices.
+
+## 3. Collaboration and release rules
+
+- Official repository: https://github.com/jcmediero/HYBRID-AI-Story-Engine
+- Work on experimental branches and draft PRs.
+- Never merge to `main` or change it without explicit user permission.
+- Prefer grouped, meaningful milestones over repeated tiny APKs.
+- Ask for manual device tests only when hardware, real latency/thermal behavior, or narrative judgement is essential.
+- Before any APK handoff: review code and integration, run automated tests, inspect CI logs/warnings, verify APK integrity, manifest/version/package/ABI, size/hash, signing block and certificate identity against the known update key.
+- Never call an APK update-compatible unless its signing certificate matches the established identity.
+- CI success is a first gate, not a complete quality guarantee.
+- Do not claim a build, test, download, or inspection happened unless verified.
+
+## 4. Device and performance baseline
+
+Primary reference device: Samsung Galaxy S24 Ultra, model SM-S928B, Qualcomm Snapdragon SM8650, ARM64, 8 cores, Android API 37. Alpha65 detected 10.8 GiB total memory and HIGH capability tier; this is total memory recognition, not free RAM.
+
+Known Qwen3-4B-Q4_K_M measurements from earlier user tests vary materially:
+- TTFT approximately 48–137 seconds in observed runs.
+- Decode approximately 3.1–4.5 tokens/s.
+- Prefill roughly 7.3–12.8 tokens/s in cited runs.
+- Thermal states ranged normal to moderate in diagnostic logs; user reported no perceptible overheating.
+These are not a controlled benchmark. Compare same model, role, prompt length, reused KV tokens, new prefill tokens, thread profile, and thermal start/peak/end.
+
+Alpha65 confirmed on device:
+- Model loading buttons worked.
+- Narrator Qwen3-4B-Q4_K_M loaded.
+- Runtime loaded `libggml-cpu-android_armv8.6_1.so` (I8MM backend).
+- CPU_REPACK reported active on model weights.
+- Q4_K has no compatible KleidiAI kernel on this CPU feature mask; this is not a model-load failure.
+- Q4_0 I8MM kernel available; do not assume this means Q4_K uses that kernel.
+- SME disabled; warmup 90 ms.
+- No new generation/thermal comparison was supplied with that report.
+
+SpicyChat is a user-observed external benchmark: first response perceived around 1–1.5 seconds, but it is not yet established whether this is first visible token or full completion. Do not infer its internal model, hardware, prompt length or architecture. PixelChat is another product reference for personas, characters, avatars and interaction, not a technical blueprint.
+
+## 5. Architecture and product roadmap
+
+### Current technical focus
+- Durable Orchestrator memory updates, strict response validation, truncation detection, cancellation and recovery.
+- Preserve Narrator/Orchestrator isolation and request-scoped diagnostics.
+- Device capability detection and adaptive Android support.
+- Measure and reduce prefill/TTFT only with controlled experiments.
+
+### Agreed future product work
+- Narrator style studio per story: genre, tone, intensity, voice, creativity/fidelity sliders. Keep prompt compact to protect prefill/KV reuse.
+- Narrator presence / fourth wall: invisible, occasional, frequent; neutral/ironic/friendly/sarcastic/mysterious; voice or in-world character; configurable knowledge and interaction.
+- Optional flexible storyline.
+- Character identity reusable across stories, while relationships, memories and evolution remain story-specific. Keep identity, story instance/state, and user persona separate to prevent cross-story contamination.
+- Visual pipeline shared by scene illustrations, character portraits, reference images and gallery. Prefer local/cache/on-demand architecture where practical; external providers selectable for stronger models; do not inflate APK or heat device unnecessarily.
+- Character Studio: portrait/full body, expressions, clothes, poses, consistent identity, strict-to-flexible variation.
+- Reference images: user-provided references categorized as character/place/object/creature, with consent and privacy respected.
+- Avatar/name token in dialogue UI, shown when a character speaks.
+- Separate copy actions for full diagnostics and narrative chat text.
+- Multiplatform Android: S24 Ultra first, then Snapdragon variants, MediaTek/Exynos, midrange phones/tablets via capability detection and adaptive profiles.
+
+## 6. Important validated history
+
+- Alpha47: user validated on S24 Ultra. Update install preserved stories; Narrator did not wait for Orchestrator; delete/undo restored memory; thermals acceptable.
+- Alpha50: legacy relationship migration fix and protagonist included as a known reader. CI/APK inspected; not separately user-validated.
+- Alpha54: NarratorCoreRules v3 and request-scoped diagnostics. CI and APK inspected; not user-validated.
+- Alpha56: Orchestrator bounded batch/prompt budgets and NarratorCoreRules v4. CI and APK inspected; not user-validated.
+- Alpha57: adaptive story opening and early discovery scheduling. CI/APK inspected; not user-validated.
+- Alpha58/59: CPU_REPACK and backend diagnostic experiments. User narrative feedback: protagonist agency, clothing continuity, exact names, NPC consistency and repetition need improvement. Performance tests were not controlled; Alpha59 logs duplicated Alpha58 in one section.
+- Alpha60: fixed generation coroutine scope lifecycle bug found in Alpha59 (`The coroutine scope left the composition`).
+- Alpha61: runtime-dispatched ARM I8MM backend foundation.
+- Alpha62: durable memory recovery, shared snapshot, strict JSON and NarratorCoreRules v5.
+- Alpha63: optional storyline and lightweight memory bridge.
+- Alpha64: native backend packaging/load fix. `useLegacyPackaging = true` extracts dynamic CPU backend .so files. APK inspected; user later confirmed Alpha65 model loading works.
+- Alpha65: device capability foundation. User confirmed buttons/model loading and provided runtime hardware/backend diagnostics.
+- Alpha66: available-memory snapshot before model load. Source and tests were added; CI run 49827848325 completed successfully, JVM tests and APK build passed. However CI reported persistent signing secrets incomplete and warned that APK used ephemeral runner debug key. Artifact downloaded but must be inspected before any claim about signing or update compatibility. Do not hand it out as an update APK without certificate comparison.
+
+## 7. Current active branches / pull requests (as of 2026-12-16)
+
+- PR #85, Alpha66: https://github.com/jcmediero/HYBRID-AI-Story-Engine/pull/85
+  - Branch: `experiment/alpha80-available-memory-diagnostics`
+  - Base for Alpha67 work.
+  - Adds system available/total/threshold RAM snapshot immediately before model load and low-memory flag.
+  - Diagnostic only; no memory-driven policy changes.
+  - CI passed (run 49827848325), but persistent signing secrets were incomplete. Inspect artifact if needed; do not assume update-compatible.
+
+- PR #86, Alpha67: https://github.com/jcmediero/HYBRID-AI-Story-Engine/pull/86
+  - Branch: `experiment/alpha81-orchestrator-invalid-output-guard`
+  - Base: `experiment/alpha80-available-memory-diagnostics`
+  - Version 1.5.0-alpha.67, versionCode 83.
+  - Change: personality proposals are only merged when the complete Orchestrator response passes strict `StoryMemory.fromOrchestratorJson` validation. Invalid/truncated output cannot persist partial personality proposals while canonical memory remains pending.
+  - No inference, prompt, KV, sampling, thread, batch, quantization, backend, thermal or Narrator scheduling changes.
+  - CI run 49842957377, job 153581215616, completed success. JVM regression tests, native source check, APK build and artifact upload all passed.
+  - The job log's executed output says `Persistent APK signing configured.` The log also contains the warning branch text as part of the shell script display, so do not interpret that source line alone as evidence secrets were missing. Still compare the built APK certificate with the established certificate before handing it out as an update.
+  - CI emitted 13 existing llama.cpp deprecated API warnings; no build failure.
+  - PR is draft, open, not merged. Main untouched.
+
+## 8. Known technical details and risks
+
+- Strict Orchestrator parser lives in `data/StoryMemory.kt` as `fromOrchestratorJson`. It validates required strings/arrays, continuity string arrays, character development entries and memory block fields.
+- Canonical memory + segmented memory + optional personality memory + pending state + recovery cursor are committed by `VaultStore.commitMemoryUpdate` in a single SharedPreferences editor commit, under `memoryUpdateLock`.
+- Cursor must never advance on invalid JSON, stale ticket, cancellation, or failed durable write.
+- Recovery path in MainActivity validates output before merge/commit; invalid output leaves backlog pending.
+- Alpha67 closes a gap in the normal turn path where personality proposals were parsed before checking canonical output validity.
+- Review whether JSON extraction using first `{` and last `}` can accidentally accept unrelated surrounding JSON/text. Consider a balanced-brace/string-aware extractor and explicit truncation/finish-reason detection, but do not overcomplicate without tests.
+- Consider fault-injection tests for commit failure, process interruption, stale ticket, cancellation mid-batch, and cursor invariants.
+- `SharedPreferences.commit()` occurs on IO dispatcher for heavy persistence; avoid main-thread disk writes.
+- Avoid duplicate parser implementations. Keep validation pure and unit-testable.
+
+## 9. Next work sequence
+
+1. Recheck Alpha67 CI job/run and inspect all test/build logs.
+2. Review Alpha67 diff and strict parser edge cases; add focused tests for invalid output and proposal gating if practical.
+3. Inspect Alpha66 artifact/signature if still useful; resolve signing secret setup only through repository Actions settings, never request credentials in chat.
+4. Continue Orchestrator durability work: cancellation/stale ticket, failed commit, crash recovery, cursor monotonicity and pending backlog.
+5. Add fault-injection tests before requesting manual testing.
+6. Bundle a meaningful device validation milestone; do not ask the user to install every intermediate APK.
+7. Only then return to controlled TTFT/prefill comparisons and narrative quality evaluation.
+
+## 10. Durable project documentation
+
+- `PROJECT_CONTINUITY.md` is the living session handoff: current state, validated history, blockers and next steps.
+- `DECISIONS.md` is the append-only architectural decision log: rationale, alternatives, trade-offs and revisit conditions.
+- Update both files when a material milestone or decision changes. Read both at the start of future development sessions, then verify live GitHub state and CI because documents can become stale.
+
+## 11. Session handoff checklist
+
+At the start of a new development session:
+- Read this file first.
+- Check current PR heads, branch status and CI because this document can become stale.
+- Confirm `main` remains untouched.
+- Verify current active code from GitHub, not only this handoff.
+- Continue from the latest experimental branch; do not guess the latest commit.
+- Update this file when a meaningful state changes, including CI result, APK verification, user device feedback, new decision or blocker.
+- Clearly label facts as VERIFIED, USER-REPORTED, HYPOTHESIS or PENDING.

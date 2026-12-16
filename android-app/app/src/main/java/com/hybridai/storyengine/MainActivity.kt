@@ -103,7 +103,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.66", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.67", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -1053,22 +1053,12 @@ class MainActivity : FragmentActivity() {
                         orchestratorDiagnostics = " · Orquestador COMPLETADO [$orchestratorModelInfo] · $orchestratorMetrics"
                         recordActivity(story.id, "Orquestador completado", orchestratorMetrics)
                         val updatedMemory = StoryMemory.fromOrchestratorJson(rawMemory)
-                        val personalityWithProposals = personalityMemory.mergeProposalsFromOrchestrator(rawMemory, narrativeMemory)
-                        if (updatedMemory == null && personalityWithProposals != personalityMemory) {
-                            val savedProposals = withContext(Dispatchers.IO) {
-                                vault.writePersonalityMemoryForUpdate(
-                                    ticket = memoryTicket,
-                                    memory = personalityWithProposals,
-                                    shouldCommit = { turnGate.isCurrent(thisTurnId) },
-                                    // Personality-only persistence cannot advance canonical recovery.
-                                )
-                            }
-                            if (savedProposals != MemoryUpdateWriteResult.STALE) {
-                                personalityMemory = personalityWithProposals
-                                if (savedProposals == MemoryUpdateWriteResult.PENDING_RETRY) {
-                                    memoryUpdateNotice = " · propuestas guardadas en sesión; persistencia pendiente de reintento"
-                                }
-                            }
+                        // Never persist partial personality proposals from malformed or truncated output.
+                        // Canonical continuity and personality evolution must share one accepted response.
+                        val personalityWithProposals = if (updatedMemory != null) {
+                            personalityMemory.mergeProposalsFromOrchestrator(rawMemory, narrativeMemory)
+                        } else {
+                            personalityMemory
                         }
                         if (updatedMemory != null) {
                             val savedMemory = OrchestratorMemoryMerger.merge(memoryBeforeTurn, updatedMemory)
