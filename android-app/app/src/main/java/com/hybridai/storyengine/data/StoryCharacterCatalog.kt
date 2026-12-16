@@ -132,16 +132,20 @@ internal object StoryCharacterJson {
             val aliases = item.optJSONArray("aliases")?.let { aliasArray ->
                 (0 until aliasArray.length()).map { aliasArray.optString(it).trim() }
                     .filter { it.isNotBlank() }
-                    .distinctBy(::normalizeName)
+                    .distinctBy { StoryCharacterCatalog.normalizeName(it) }
             } ?: emptyList()
-            val keys = (listOf(name) + aliases).map(::normalizeName).distinct()
+            val keys = (listOf(name) + aliases)
+                .map { StoryCharacterCatalog.normalizeName(it) }
+                .distinct()
             if (keys.any { it.isBlank() || it in claimedNames }) continue
             seenIds += id
             claimedNames += keys
             decoded += StoryCharacter(
                 id = id,
                 name = name,
-                aliases = aliases.filter { normalizeName(it) != normalizeName(name) },
+                aliases = aliases.filter {
+                    StoryCharacterCatalog.normalizeName(it) != StoryCharacterCatalog.normalizeName(name)
+                },
                 description = item.optString("description", ""),
                 background = item.optString("background", ""),
                 portraitRef = item.optString("portraitRef", "")
