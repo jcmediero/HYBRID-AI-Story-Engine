@@ -1,6 +1,7 @@
 package com.hybridai.storyengine
 
 import com.hybridai.storyengine.data.ChatSegmentKind
+import com.hybridai.storyengine.data.Story
 import com.hybridai.storyengine.data.StoryMemory
 
 /**
@@ -180,6 +181,17 @@ internal fun splitNarrativeSegments(
         appendContent(text.substring(cursor), ChatSegmentKind.NARRATION.key, "")
     }
     return result
+}
+
+internal fun splitNarrativeSegments(text: String, story: Story): List<NarrativeSegment> {
+    val presenceEnabled = NarratorPresenceMode.fromKey(story.narratorPresenceMode) != NarratorPresenceMode.INVISIBLE
+    val wall = NarratorFourthWall.fromKey(story.narratorFourthWall)
+    return splitNarrativeSegments(
+        text = text,
+        allowPlayerAside = presenceEnabled && wall in setOf(NarratorFourthWall.PLAYER, NarratorFourthWall.BOTH),
+        allowReaderAside = presenceEnabled && wall in setOf(NarratorFourthWall.READER, NarratorFourthWall.BOTH),
+        allowNarratorCharacter = NarratorPresenceMode.fromKey(story.narratorPresenceMode) == NarratorPresenceMode.CHARACTER
+    )
 }
 
 /** Compact output contract. Optional meta voices are enabled only by story settings. */
