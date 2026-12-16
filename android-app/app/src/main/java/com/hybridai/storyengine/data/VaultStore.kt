@@ -38,6 +38,12 @@ data class HistoryMutationResult(
     val persisted: Boolean
 )
 
+data class ActivityLogEntry(
+    val timestamp: Long = System.currentTimeMillis(),
+    val event: String,
+    val details: String = ""
+)
+
 class VaultStore(context: Context) {
     private val preferences = context.getSharedPreferences("hybrid_vault", Context.MODE_PRIVATE)
     private val alias = "hybrid_story_vault_key"
@@ -91,6 +97,7 @@ class VaultStore(context: Context) {
             .remove("narrative_memory_$storyId")
             .remove("personality_memory_$storyId")
             .remove("diagnostic_report_$storyId")
+            .remove("activity_log_$storyId")
             .remove("memory_update_pending_$storyId")
             .remove("orchestrator_recovery_cursor_$storyId")
             .remove("message_sequence_counter_$storyId")
@@ -504,6 +511,41 @@ class VaultStore(context: Context) {
         HistoryMutationResult(assigned, persisted)
     }
 
+    /** Read the encrypted, per-story activity history. */
+    fun readActivityLog(storyId: String): List<ActivityLogEntry> = synchronized(memoryUpdateLock) {
+        val encoded = preferences.getString("activity_log_$storyId", null) ?: return@synchronized emptyList()
+        runCatching {
+            val array = JSONArray(decrypt(encoded))
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val event = item.optString("event").trim()
+                if (event.isBlank()) null else ActivityLogEntry(
+                    timestamp = item.optLong("timestamp", 0L),
+                    event = event,
+                    details = item.optString("details", "")
+                )
+            }
+        }.getOrElse { emptyList() }
+    }
+
+    /** Append an event without replacing earlier diagnostics; newest 120 entries are retained. */
+    fun appendActivityEvent(storyId: String, entry: ActivityLogEntry): List<ActivityLogEntry> =
+        synchronized(memoryUpdateLock) {
+            val existing = readActivityLog(storyId)
+            val updated = (existing + entry).takeLast(MAX_ACTIVITY_LOG_ENTRIES)
+            val array = JSONArray()
+            updated.forEach { item ->
+                array.put(JSONObject()
+                    .put("timestamp", item.timestamp)
+                    .put("event", item.event)
+                    .put("details", item.details))
+            }
+            preferences.edit()
+                .putString("activity_log_$storyId", encrypt(array.toString()))
+                .commit()
+            updated
+        }
+
     fun readDiagnosticReport(storyId: String): String {
         val encoded = preferences.getString("diagnostic_report_$storyId", null) ?: return ""
         return runCatching { decrypt(encoded) }.getOrElse { "" }
@@ -563,6 +605,7 @@ class VaultStore(context: Context) {
     companion object {
         /** Shared by all VaultStore instances to serialize generation checks and commits. */
         private val memoryUpdateLock = Any()
+        private const val MAX_ACTIVITY_LOG_ENTRIES = 120
     }
 
     private fun encrypt(value: String): String {
