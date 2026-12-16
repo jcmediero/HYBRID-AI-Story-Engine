@@ -83,6 +83,48 @@ SpicyChat is a user-observed external benchmark: first response perceived around
 - Measure and reduce prefill/TTFT only with controlled experiments.
 
 ### Agreed future product work
+### Newly accepted roadmap: external inference engines + SillyTavern compatibility
+
+The user explicitly selected the combined direction on 2026-12-16. This is accepted roadmap scope, not yet implemented.
+
+**A. External inference provider system**
+- Preserve the native llama.cpp Android engine as the default local provider.
+- Add a provider abstraction with capability discovery and adapters, initially:
+  - OpenAI-compatible HTTP API for servers such as oobabooga/Text Generation WebUI and KoboldCpp when configured with that API.
+  - KoboldAI-compatible API adapter for KoboldCpp/Kobold endpoints where provider-specific capabilities are needed.
+- Support token streaming, cancellation, model discovery where available, request-scoped diagnostics, error mapping and context/token limits.
+- Allow Narrator and Orchestrator to select separate providers/models per story in a later UI milestone; defaults remain local until explicitly changed.
+- Preserve the same HYBRID AI prompt assembly, character-knowledge boundaries, memory validation, continuity rules and Narrator-first scheduling regardless of provider.
+- Network safety: explicit endpoint setup, encrypted credential storage, clear LAN/remote status, TLS for remote endpoints, no automatic public exposure of local servers, and user confirmation before sending story content to an external machine/service.
+- Graceful fallback/offline behavior; provider loss must not corrupt story state or advance memory cursors.
+
+**B. SillyTavern data compatibility**
+- Import Character Card V2/V3 JSON and supported character-card image metadata where practical.
+- Import World Info/Lorebook JSON, including entries, keys/secondary keys, insertion order, selective activation and scan-depth settings where representable.
+- Map imported content into native character identity, personality, scenario, example dialogue and lorebook-entry structures without executing imported scripts/extensions.
+- Keep reusable character identity separate from story-specific instance, relationships, memories and evolution.
+- Preserve unknown fields in import metadata where feasible, and report unsupported features rather than silently discarding them.
+- No requirement to embed or clone the SillyTavern frontend. The goal is data interoperability and selected workflow compatibility.
+
+**Suggested delivery order**
+1. Finish Orchestrator durability/cancellation/recovery and validate the current memory invariants.
+2. Implement provider contracts and a fake/test provider; preserve streaming and cancellation semantics.
+3. Add OpenAI-compatible adapter, then KoboldAI-compatible adapter; verify against local test servers before device networking.
+4. Add connection management/security and per-story provider selection.
+5. Implement Character Card V2/V3 import with round-trip/fixture tests.
+6. Implement Lorebook/World Info import with activation-rule mapping, preview and explicit unsupported-field report.
+7. Only then add broader external UI/API interoperability if the product needs it.
+
+**Acceptance criteria**
+- Switching provider does not change story data or weaken memory validation.
+- Narrator streaming starts without waiting for Orchestrator.
+- Cancellation and network failure leave pending memory recoverable.
+- Secrets/endpoints are not leaked in diagnostics or exports.
+- Imported character/lorebook data is previewable, validated and reversible; no imported script execution.
+- Performance is measured separately for local and remote providers; remote latency is not compared directly with local decode throughput.
+- SillyTavern compatibility is based on documented data formats and fixtures, not assumptions about private internals.
+
+
 - Narrator style studio per story: genre, tone, intensity, voice, creativity/fidelity sliders. Keep prompt compact to protect prefill/KV reuse.
 - Narrator presence / fourth wall: invisible, occasional, frequent; neutral/ironic/friendly/sarcastic/mysterious; voice or in-world character; configurable knowledge and interaction.
 - Optional flexible storyline.
@@ -91,6 +133,48 @@ SpicyChat is a user-observed external benchmark: first response perceived around
 - Character Studio: portrait/full body, expressions, clothes, poses, consistent identity, strict-to-flexible variation.
 - Reference images: user-provided references categorized as character/place/object/creature, with consent and privacy respected.
 - Avatar/name token in dialogue UI, shown when a character speaks.
+
+### Newly accepted roadmap: character voices + visual generation
+
+The user wants optional spoken character dialogue and AI-generated visual content to deepen immersion. This is accepted as a future product direction, not implemented.
+
+**A. Character Voice Studio**
+- Optional playback of character dialogue and narrator lines, with per-character voice identity and per-story assignment.
+- Voice profile may include language, accent, timbre/persona, pitch, pace, emotional delivery and pronunciation hints; preserve the character's voice consistently across scenes.
+- Start with Android system TTS / available device voices as a low-cost, offline-capable baseline. Web Speech API is a possible web/PWA implementation, not the primary native Android contract; its available voices are supplied by the platform/browser and it does not itself create custom AI voices.
+- Add pluggable cloud/local TTS providers for designed or licensed custom voices. Pollinations and Hugging Face Inference Providers are candidates to evaluate, not fixed dependencies. Compare voice quality, latency, streaming, language support, custom voice rights, pricing, availability and data retention before selection.
+- Cache generated audio by text/voice/settings, synthesize asynchronously, allow interruption/skip, and never block Narrator generation or Orchestrator work. Voice playback is optional and must not increase inference thermal load materially.
+- Require explicit consent and rights for voice cloning or voices resembling identifiable people; do not clone a real person's voice without authorization.
+
+**B. Visual Generation Studio**
+- Optional generation/editing of character portraits, full-body references, expressions, outfits, creatures, locations and chronological scene illustrations/gallery.
+- Build on one shared provider abstraction for text-to-image and image editing, connected to Character Studio and Reference Image Studio.
+- Evaluate Pollinations and Hugging Face Inference Providers alongside other providers. Do not hardwire either service until testing current models, content rules, pricing, latency, image-edit/reference support, licensing, privacy and output retention.
+- Preserve character identity using approved reference images, reusable character prompts/metadata and provider-supported image references. Keep image generation off the Narrator's critical path; generate on demand, queue/cancel jobs, cache outputs and download only when requested.
+- Store images/audio outside the APK where practical; keep local storage manageable and user-controlled.
+
+**C. Creative freedom and provider safeguards**
+- Aim for broad creative flexibility for fictional stories, including mature themes where lawful and supported by the selected provider. Do not promise an unrestricted/no-filter mode or bypass a provider's safety systems, terms or applicable law.
+- Make provider content policies, age restrictions and unavailable categories visible before connection/use; allow provider selection so the user can choose a service whose published rules fit the intended fictional use.
+- Distinguish fictional characters from real people. Respect consent, likeness/voice rights, privacy and safeguards against non-consensual sexual imagery or voice impersonation.
+- HYBRID AI should not silently rewrite prompts to evade provider restrictions. If a provider rejects a request, explain the limitation and let the user choose a compliant alternative.
+
+**Suggested delivery order**
+1. Finish Orchestrator durability and external inference provider foundation.
+2. Add a provider-neutral media job contract (capabilities, async progress, cancellation, errors, cost/limits, privacy metadata).
+3. Implement native Android TTS playback and character voice assignment as the simplest voice milestone.
+4. Add cloud TTS adapters and optional custom/licensed voice design after provider review.
+5. Implement image provider adapters, beginning with a small proof-of-concept and reference-image consistency tests.
+6. Integrate both studios with character profiles, scene history, cache and gallery; only then consider richer real-time dialogue/audio.
+
+**Acceptance criteria**
+- Voice and image generation never block first Narrator token or memory commits.
+- User can disable either feature, interrupt/cancel generation and delete cached media.
+- Per-character identity remains consistent; imported/generated media is attached to the correct character or scene.
+- Credentials and private reference media are protected; external transmission is explicit.
+- Provider failures do not corrupt story state. Costs, limits and provider restrictions are visible.
+- Local TTS remains available when offline; external media services are optional.
+
 - Separate copy actions for full diagnostics and narrative chat text.
 - Multiplatform Android: S24 Ultra first, then Snapdragon variants, MediaTek/Exynos, midrange phones/tablets via capability detection and adaptive profiles.
 
@@ -126,7 +210,7 @@ SpicyChat is a user-observed external benchmark: first response perceived around
   - Adds a shared balanced JSON extractor used by canonical, personality and segmented memory parsing.
   - Accepts one complete object with ordinary prose around it; respects braces inside strings and escaped quotes; rejects truncation, multiple objects and stray braces.
   - Adds 8 extractor tests plus 2 strict parser integration regressions.
-  - CI run 49847459779 is in progress; recheck result before claiming validation.
+  - CI run 49848236081 completed success, including JVM regression tests and APK build/upload. Artifact ZIP 30,667,639 bytes, SHA256 924e5c0240939cfe92a451b3634d4adf7f62a0df4cf339cc6d06409a03e5f135; extracted APK 30,667,499 bytes, SHA256 b2c76b72df6854805f5fefd738a028ba731f135a6e02cb635a4ba68bb401547f. ZIP integrity, seven ARM64 libraries and APK v2 certificate were inspected; certificate SHA256 e1866a3b102f7cac2b9bb5651281d5f206ceaee17b529f27531e90b9a5ede829 matches established identity. No apksigner/aapt available, so no full cryptographic/manifest decode claim. Not device-validated.
   - Draft PR, not merged. Main untouched.
 
 - PR #86, Alpha67: https://github.com/jcmediero/HYBRID-AI-Story-Engine/pull/86
@@ -136,10 +220,21 @@ SpicyChat is a user-observed external benchmark: first response perceived around
   - Change: personality proposals are only merged when the complete Orchestrator response passes strict `StoryMemory.fromOrchestratorJson` validation. Invalid/truncated output cannot persist partial personality proposals while canonical memory remains pending.
   - No inference, prompt, KV, sampling, thread, batch, quantization, backend, thermal or Narrator scheduling changes.
   - CI run 49842957377, job 153581215616, passed before a subsequent cleanup removed an unreachable personality-only persistence branch. The Alpha68 build includes that cleanup.
+  - Alpha68 branch includes the cleanup and was used as the base for Alpha69.
   - APK artifact was inspected: 30,673,739 bytes, SHA256 `4fdadc401bdeda1f7a90763c4824089a0fcda03d22133c16ba51362828e00bc1`.
   - APK signing v2 certificate SHA256 `e1866a3b102f7cac2b9bb5651281d5f206ceaee17b529f27531e90b9a5ede829`, matching the established update identity. ZIP integrity and seven ARM64 native libraries verified.
   - CI emitted 13 existing llama.cpp deprecated API warnings; no build failure.
   - PR is draft, open, not merged. Main untouched.
+
+- PR #88, Alpha69: https://github.com/jcmediero/HYBRID-AI-Story-Engine/pull/88
+  - Branch: `experiment/alpha83-orchestrator-start-race-guard`
+  - Base: Alpha68 branch `experiment/alpha82-balanced-orchestrator-json`.
+  - Version 1.5.0-alpha.69, versionCode 85.
+  - Adds a final eligibility gate before Orchestrator inference starts, including stale turn, Narrator busy, history mutation and duplicate Orchestrator checks.
+  - Applies to both story-resume recovery and post-Narrator background processing; adds five unit tests.
+  - No model, prompt, inference, KV, sampling, thread, batch, quantization, backend or thermal policy changes.
+  - CI run 49848654668 completed success, including JVM regression tests and APK build/upload. Artifact ZIP 30,666,511 bytes, SHA256 5776de2b070a23dcfe23319ec89f574402ff1110f494616ef7dc5aa305f4b443; extracted APK 30,666,371 bytes, SHA256 80bc7b3361a6e845adbf97ef89b2c2adbeacf77b5d9aed8b6215e3e5d6d91d71. ZIP integrity, seven ARM64 libraries and APK v2 certificate were inspected; certificate SHA256 e1866a3b102f7cac2b9bb5651281d5f206ceaee17b529f27531e90b9a5ede829 matches established identity. No apksigner/aapt available, so no full cryptographic/manifest decode claim. Not device-validated.
+  - Draft PR, not merged. Main untouched.
 
 ## 8. Known technical details and risks
 
@@ -162,13 +257,28 @@ SpicyChat is a user-observed external benchmark: first response perceived around
 5. Bundle a meaningful device validation milestone; do not ask the user to install every intermediate APK.
 6. Only then return to controlled TTFT/prefill comparisons and narrative quality evaluation.
 
-## 10. Durable project documentation
+## 10. Newly accepted product direction: external engines + SillyTavern compatibility
+
+Accepted by the user on 2026-12-16. See ADR-009 in DECISIONS.md and the detailed roadmap in Section 5.
+
+- Integrate external inference engines while keeping native llama.cpp as the default local provider.
+- Initial remote targets: OpenAI-compatible API (for configured oobabooga Text Generation WebUI and KoboldCpp servers) and KoboldAI-compatible API for KoboldCpp/Kobold endpoints when provider-specific capabilities are needed.
+- Provider abstraction must support streaming, cancellation, capability discovery, request-scoped diagnostics, error mapping and context limits.
+- HYBRID AI retains ownership of prompts, memory validation, continuity, character knowledge scopes and Narrator-first scheduling.
+- Allow Narrator and Orchestrator to use separate providers in a later milestone.
+- Import SillyTavern Character Card V2/V3 and World Info/Lorebook JSON, map supported semantics into native data structures, preview before import, and report unsupported fields.
+- Never execute imported scripts/extensions. Keep reusable character identity separate from story-specific relationships, memories and evolution.
+- Add explicit network endpoint configuration, secure credential storage, TLS for remote connections and user consent before sending story content externally. No automatic public server exposure.
+- Sequence: Orchestrator durability first; provider interface + fake tests; OpenAI-compatible adapter; KoboldAI adapter; connection/security and selection UI; Character Card import; Lorebook import.
+- Not implemented yet. Do not divert current Orchestrator reliability work.
+
+## 11. Durable project documentation
 
 - `PROJECT_CONTINUITY.md` is the living session handoff: current state, validated history, blockers and next steps.
 - `DECISIONS.md` is the append-only architectural decision log: rationale, alternatives, trade-offs and revisit conditions.
 - Update both files when a material milestone or decision changes. Read both at the start of future development sessions, then verify live GitHub state and CI because documents can become stale.
 
-## 11. Session handoff checklist
+## 12. Session handoff checklist
 
 At the start of a new development session:
 - Read this file first.
@@ -178,3 +288,56 @@ At the start of a new development session:
 - Continue from the latest experimental branch; do not guess the latest commit.
 - Update this file when a meaningful state changes, including CI result, APK verification, user device feedback, new decision or blocker.
 - Clearly label facts as VERIFIED, USER-REPORTED, HYPOTHESIS or PENDING.
+
+
+### Newly accepted long-term direction: HYBRID AI-owned intelligence and specialized models
+
+The user accepted the recommendation to make HYBRID AI's intelligence architecture and, eventually, its specialized models a long-term product goal. This does not mean training a foundation model from scratch now.
+
+**A. Own the intelligence architecture first**
+- HYBRID AI owns orchestration, role contracts, prompt/context assembly, memory, validation, evaluation, narrative policies and provider abstraction.
+- Keep model providers replaceable. Open models and external inference engines can power the system without defining its product identity.
+- Define specialized roles: Narrator for interactive writing and dialogue; Orchestrator for durable memory and character/world state; a future Narrative Director for pacing, tension and story-level planning only if evaluation shows a real need.
+
+**B. Specialize models gradually**
+- Establish curated, consented and privacy-controlled training/evaluation datasets from authored and explicitly approved examples.
+- Build repeatable evaluation suites for player agency, continuity, character voice, knowledge boundaries, memory correctness, style control, latency and resource use.
+- Start with prompting, structured outputs, retrieval and small adapters/LoRA on suitable open models; compare against unchanged baselines.
+- Train separate Narrator/Orchestrator adapters or models only when role-specific gains justify their maintenance and device cost.
+- Consider a custom foundation model only if future scale, data, expertise, compute budget and measured product needs justify it. Training from scratch is explicitly not a near-term target.
+
+**C. Android and provider strategy**
+- Maintain a compact local model path for supported devices and remote larger-model options through the provider system.
+- Model identity/version, adapter compatibility, quantization and device capability must be explicit and diagnosable.
+- No model update may silently replace a validated baseline; use offline evaluations, regression tests and staged opt-in experiments.
+- Preserve Narrator-first streaming, Orchestrator isolation, memory transaction guarantees, privacy and thermal constraints.
+
+**Suggested sequence**
+1. Stabilize memory/Orchestrator and provider architecture.
+2. Create narrative quality and memory correctness benchmark datasets/evaluators.
+3. Establish a reproducible baseline across local and remote models.
+4. Experiment with small LoRA/adapters for Narrator and Orchestrator separately.
+5. Deploy only validated specialized models as optional selectable profiles.
+6. Reassess custom pretraining only with evidence, funding and sufficient data.
+
+**Acceptance criteria**
+- Specialized models measurably outperform the baseline on their intended role without degrading core regressions.
+- No private story/user data enters training without explicit opt-in and appropriate controls.
+- Model/adapters remain replaceable and versioned; rollback is straightforward.
+- Device performance, memory, battery and thermal impact are measured on representative Android tiers.
+- HYBRID AI remains usable with existing compatible external providers if a custom model is unavailable.
+
+
+### Alpha70 direction: continuous, low-impact Orchestrator memory maintenance
+
+The user wants the Orchestrator to keep story memories current in the background without interfering with the Narrator or materially increasing device resource use.
+
+- Treat Orchestrator maintenance as asynchronous work, never part of the Narrator's first-token path.
+- Trigger reviews on meaningful narrative changes and periodic checkpoints: every two player turns during the first six turns, then every four player turns.
+- Process durable history in bounded batches (currently up to three complete messages and 1,600 event characters per batch); never advance the recovery cursor until the corresponding memory write is confirmed.
+- After a successful batch with more pending history, wait five seconds before attempting another batch, and continue only while the same story remains open and the Narrator/history mutation/Orchestrator are idle.
+- Keep Orchestrator inference lower priority (currently capped at two CPU threads and 320 output tokens) and respect Android thermal deferral. A deferred/cancelled batch remains pending.
+- Do not create a permanent foreground service or wake lock merely to keep the model running. If the Activity/process is destroyed, the durable queue remains and resumes when the story is reopened and the model is available. The model's resident RAM cost is distinct from idle CPU usage and must be monitored separately.
+- Future work may add a memory-pressure-aware unload/reload policy, but it must be measured and must not add model reloads to the Narrator's critical path.
+
+**Validation still required:** automated tests/build for Alpha70, then representative device measurements of Narrator TTFT, Orchestrator duration, memory pressure, battery and Android thermal status. A user's subjective temperature report remains important but does not replace system thermal metrics.

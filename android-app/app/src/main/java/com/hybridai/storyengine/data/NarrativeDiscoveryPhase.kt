@@ -6,8 +6,15 @@ internal object NarrativeDiscoveryPhase {
 
     fun isActive(playerTurnCount: Int): Boolean = playerTurnCount in 1..DISCOVERY_TURNS
 
-    fun shouldReviewMemory(playerTurnCount: Int): Boolean =
-        playerTurnCount in 1..DISCOVERY_TURNS && playerTurnCount % 2 == 0
+    /**
+     * Review frequently while the story establishes its foundations, then less often
+     * to keep memory fresh without paying for an Orchestrator pass on every turn.
+     */
+    fun shouldReviewMemory(playerTurnCount: Int): Boolean = when {
+        playerTurnCount in 1..DISCOVERY_TURNS -> playerTurnCount % 2 == 0
+        playerTurnCount > DISCOVERY_TURNS -> playerTurnCount % 4 == 0
+        else -> false
+    }
 
     fun openingDirective(hasInitialIdea: Boolean): String =
         if (hasInitialIdea) {

@@ -21,4 +21,11 @@
 - Llaves sobrantes y objetos adicionales en comentarios.
 
 ## Validación
-Pendiente de CI, revisión del diff y verificación del APK/firma persistente.
+- CI run `49848236081` completado con éxito: pruebas JVM, build APK y subida de artifact.
+- Artifact ZIP: 30,667,639 bytes; SHA256 `924e5c0240939cfe92a451b3634d4adf7f62a0df4cf339cc6d06409a03e5f135`.
+- APK extraída: 30,667,499 bytes; SHA256 `b2c76b72df6854805f5fefd738a028ba731f135a6e02cb635a4ba68bb401547f`.
+- ZIP/APK íntegros; siete bibliotecas ARM64 presentes, incluidos backend genérico e I8MM.
+- Firma APK v2 inspeccionada manualmente; certificado SHA256 `e1866a3b102f7cac2b9bb5651281d5f206ceaee17b529f27531e90b9a5ede829`, coincide con identidad persistente conocida.
+- No se dispone de `apksigner`/`aapt` en el entorno: no se afirma verificación criptográfica completa ni lectura independiente del manifest binario. Configuración de Gradle declara package `com.hybridai.storyengine`, versionCode 84 y `1.5.0-alpha.68`.
+- PR #87 draft, abierta y sin merge; `main` intacta.
+- No validada todavía en dispositivo.

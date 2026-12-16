@@ -103,7 +103,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.68", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · Alpha 1.5.0-alpha.70", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -151,6 +151,7 @@ class MainActivity : FragmentActivity() {
     var loadingRole by remember { mutableStateOf<EngineRole?>(null) }
     var orchestratorActive by remember { mutableStateOf(false) }
     var recoveryInFlightStoryId by remember { mutableStateOf("") }
+    var recoveryRunToken by remember { mutableStateOf(0L) }
     var historyMutationInProgress by remember { mutableStateOf(false) }
     val turnGate = remember { TurnSequenceGate() }
     var downloadingModel by remember { mutableStateOf("") }
@@ -249,6 +250,8 @@ class MainActivity : FragmentActivity() {
      * determine what still needs to be archived.
      */
     fun resumePendingMemoryRecovery(story: Story) {
+        // A recovery is valid only for the story currently visible in the chat.
+        if (activeStory?.id != story.id) return
         if (!OrchestratorRecoveryEligibility.shouldResume(
                 pending = true,
                 orchestratorLoaded = orchestratorLoaded,
@@ -261,11 +264,23 @@ class MainActivity : FragmentActivity() {
 
         recoveryInFlightStoryId = story.id
         val recoveryTurnId = turnGate.beginTurn()
+        recoveryRunToken = recoveryTurnId
         generationScope.launch {
+            var ownsOrchestratorSlot = false
+            var continueRecoveryAfterRun = false
             try {
                 val snapshot = withContext(Dispatchers.IO) {
                     vault.readOrchestratorRecoverySnapshot(story.id)
                 }
+                if (!mayStartOrchestratorWork(
+                        turnIsCurrent = turnGate.isCurrent(recoveryTurnId),
+                        storyIsActive = activeStory?.id == story.id,
+                        narratorBusy = busy,
+                        historyMutationInProgress = historyMutationInProgress,
+                        orchestratorBusy = orchestratorActive
+                    )
+                ) return@launch
+
                 val recoveryMessages = snapshot.messages.map { message ->
                     RecoveryMessage(
                         sequence = message.sequence,
@@ -297,9 +312,12 @@ class MainActivity : FragmentActivity() {
                     return@launch
                 }
 
+                if (!turnGate.isCurrent(recoveryTurnId)) return@launch
+
                 val knowledge = withContext(Dispatchers.IO) {
                     vault.readStoryKnowledgeSnapshot(story)
                 }
+                if (!turnGate.isCurrent(recoveryTurnId)) return@launch
                 val previousMemory = knowledge.storyMemory
                 val previousArchive = knowledge.segmentedMemory
                 val previousNarrative = knowledge.narrativeMemory
@@ -335,7 +353,17 @@ class MainActivity : FragmentActivity() {
                     )
                 )
 
+                if (!mayStartOrchestratorWork(
+                        turnIsCurrent = turnGate.isCurrent(recoveryTurnId),
+                        storyIsActive = activeStory?.id == story.id,
+                        narratorBusy = busy,
+                        historyMutationInProgress = historyMutationInProgress,
+                        orchestratorBusy = orchestratorActive
+                    )
+                ) return@launch
+
                 orchestratorActive = true
+                ownsOrchestratorSlot = true
                 recordActivity(story.id, "Orquestador reanudado", "Recuperando memoria pendiente tras reabrir la historia")
                 if (activeStory?.id == story.id) {
                     notice = "Recuperando la continuidad pendiente de esta historia…"
@@ -378,6 +406,8 @@ class MainActivity : FragmentActivity() {
                 when (committed) {
                     MemoryUpdateWriteResult.COMMITTED,
                     MemoryUpdateWriteResult.PENDING_RETRY -> {
+                        // Retry only after a confirmed commit; failed persistence remains queued for a later resume.
+                        continueRecoveryAfterRun = committed == MemoryUpdateWriteResult.COMMITTED && plan.hasMorePending
                         if (activeStory?.id == story.id) {
                             storyMemory = mergedMemory
                             segmentedMemory = mergedArchive
@@ -425,8 +455,22 @@ class MainActivity : FragmentActivity() {
                 recordActivity(story.id, "Error al recuperar memoria", error.message.orEmpty())
                 if (activeStory?.id == story.id) notice = error.message ?: "No se pudo recuperar la memoria pendiente."
             } finally {
-                orchestratorActive = false
-                recoveryInFlightStoryId = ""
+                // A recovery that never acquired the engine slot must not clear a newer run.
+                if (ownsOrchestratorSlot) orchestratorActive = false
+                // Only the recovery invocation that still owns this token may release its marker.
+                if (mayReleaseRecoveryRun(recoveryRunToken, recoveryTurnId)) {
+                    recoveryInFlightStoryId = ""
+                    recoveryRunToken = 0L
+                }
+            }
+            // Drain durable backlog in small, spaced batches only while this story remains open.
+            if (continueRecoveryAfterRun) {
+                generationScope.launch {
+                    delay(5_000)
+                    if (activeStory?.id == story.id && !busy && !historyMutationInProgress && !orchestratorActive) {
+                        resumePendingMemoryRecovery(story)
+                    }
+                }
             }
         }
     }
@@ -682,25 +726,26 @@ class MainActivity : FragmentActivity() {
                     .containsMatchIn(promptText)
             val pendingMemoryUpdate = vault.readMemoryUpdatePending(story.id)
             val playerTurnCount = updated.count { it.role == "user" }
-            val discoveryReviewDue = !isOpening && !isContinuation && promptText.isNotBlank() &&
+            val scheduledMemoryReviewDue = !isOpening && !isContinuation && promptText.isNotBlank() &&
                 NarrativeDiscoveryPhase.shouldReviewMemory(playerTurnCount)
-            if (discoveryReviewDue && !orchestratorLoaded) {
+            if (scheduledMemoryReviewDue && !orchestratorLoaded) {
                 // Preserve early discovery events for a later Orchestrator connection.
                 activityPersistenceScope.launch { vault.beginMemoryUpdate(story.id) }
             }
             val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation &&
-                (pendingMemoryUpdate || continuityTrigger || backgroundClueTrigger || discoveryReviewDue)
+                (pendingMemoryUpdate || continuityTrigger || backgroundClueTrigger || scheduledMemoryReviewDue)
             val orchestratorSkipReason = when {
                 !orchestratorLoaded -> "modelo no cargado"
                 isOpening -> "apertura inicial"
                 isContinuation -> "continuación manual"
-                !pendingMemoryUpdate && !continuityTrigger && !backgroundClueTrigger && !discoveryReviewDue -> "el turno no requiere actualizar la continuidad"
+                !pendingMemoryUpdate && !continuityTrigger && !backgroundClueTrigger && !scheduledMemoryReviewDue -> "el turno no requiere actualizar la continuidad"
                 else -> ""
             }
             notice = if (shouldRunOrchestrator) "El Orquestador está revisando un cambio importante…" else "El Narrador está preparando la escena…"
             streamingText = ""
             streamingStatus = "Iniciando motor nativo…"
             var narratorPhase = false
+            var continueRecoveryAfterTurn = false
             try {
                 val recentMessages = updated.takeLast(10)
                 val duplicateRecentMessages = recentMessages
@@ -989,6 +1034,15 @@ class MainActivity : FragmentActivity() {
                                 recentContextSize = 6
                             )
                         }
+                        if (!mayStartOrchestratorWork(
+                                turnIsCurrent = turnGate.isCurrent(thisTurnId),
+                                storyIsActive = activeStory?.id == story.id,
+                                narratorBusy = busy,
+                                historyMutationInProgress = historyMutationInProgress,
+                                orchestratorBusy = orchestratorActive
+                            )
+                        ) return@launch
+
                         // Bound recovery by both message count and text size. Messages are never split;
                         // the cursor advances only through complete events in the accepted batch.
                         // Supplementary context is clipped separately and never advances the cursor.
@@ -1034,6 +1088,15 @@ class MainActivity : FragmentActivity() {
                                 OrchestratorPromptBudgeter.OptionalSection("STORYLINE (guía flexible)", story.storyline, 350)
                             )
                         )
+                        if (!mayStartOrchestratorWork(
+                                turnIsCurrent = turnGate.isCurrent(thisTurnId),
+                                storyIsActive = activeStory?.id == story.id,
+                                narratorBusy = busy,
+                                historyMutationInProgress = historyMutationInProgress,
+                                orchestratorBusy = orchestratorActive
+                            )
+                        ) return@launch
+
                         orchestratorActive = true
                         recordActivity(story.id, "Orquestador iniciado", "Procesando continuidad pendiente")
                         val orchestratorResult = withContext(Dispatchers.Default) {
@@ -1075,6 +1138,8 @@ class MainActivity : FragmentActivity() {
                                     pendingAfterCommit = recoveryPlan.hasMorePending
                                 )
                             }
+                            // Continue only after a durable commit; a failed write stays queued for a later resume.
+                            continueRecoveryAfterTurn = committed == MemoryUpdateWriteResult.COMMITTED && recoveryPlan.hasMorePending
                             when (committed) {
                                 MemoryUpdateWriteResult.COMMITTED -> {
                                     if (personalityWithProposals != personalityMemory) {
@@ -1140,6 +1205,14 @@ class MainActivity : FragmentActivity() {
                     }
                 } else {
                     orchestratorDiagnostics = " · Orquestador NO EJECUTADO: $orchestratorSkipReason"
+                }
+                if (continueRecoveryAfterTurn && turnGate.isCurrent(thisTurnId)) {
+                    generationScope.launch {
+                        delay(5_000)
+                        if (activeStory?.id == story.id && !busy && !historyMutationInProgress && !orchestratorActive) {
+                            resumePendingMemoryRecovery(story)
+                        }
+                    }
                 }
                 if (turnGate.isCurrent(thisTurnId)) {
                     diagnosticReport = responseNotice +
@@ -1263,7 +1336,16 @@ class MainActivity : FragmentActivity() {
                     notice = "Evolución contextual revertida."
                 }
             },
-            onBack = { if (!historyMutationInProgress) activeStory = null },
+            onBack = {
+                if (!historyMutationInProgress) {
+                    // Invalidate and stop recovery before leaving its story.
+                    if (orchestratorActive && !busy) {
+                        turnGate.beginTurn()
+                        engine.cancelGeneration()
+                    }
+                    activeStory = null
+                }
+            },
             onStop = { engine.cancelGeneration() },
             onSend = { text ->
                 generateReply(currentStory, messages, text, true)
@@ -1296,7 +1378,7 @@ class MainActivity : FragmentActivity() {
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineMedium)
-        Text("Story Engine · Alpha 1.5.0-alpha.64")
+        Text("Story Engine · Alpha 1.5.0-alpha.70")
         Spacer(Modifier.height(10.dp))
         Text("Modelos IA", style = MaterialTheme.typography.titleLarge)
         Text("La aplicación descarga los modelos desde sus repositorios oficiales y los conserva en el almacenamiento privado. Al abrirla, comprueba automáticamente cuáles están instalados.", style = MaterialTheme.typography.bodySmall)

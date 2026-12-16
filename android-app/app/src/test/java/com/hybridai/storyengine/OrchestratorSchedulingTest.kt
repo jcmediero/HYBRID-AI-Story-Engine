@@ -47,4 +47,80 @@ class OrchestratorSchedulingTest {
             orchestratorActive = false
         ))
     }
+    @Test
+    fun staleBackgroundTurnCannotStartOrchestratorAfterPromptPreparation() {
+        assertFalse(mayStartOrchestratorWork(
+            turnIsCurrent = false,
+            storyIsActive = true,
+            narratorBusy = false,
+            historyMutationInProgress = false,
+            orchestratorBusy = false
+        ))
+    }
+
+    @Test
+    fun backgroundOrchestratorCannotStartWhileNarratorIsBusy() {
+        assertFalse(mayStartOrchestratorWork(
+            turnIsCurrent = true,
+            storyIsActive = true,
+            narratorBusy = true,
+            historyMutationInProgress = false,
+            orchestratorBusy = false
+        ))
+    }
+
+    @Test
+    fun backgroundOrchestratorCannotStartDuringHistoryMutation() {
+        assertFalse(mayStartOrchestratorWork(
+            turnIsCurrent = true,
+            storyIsActive = true,
+            narratorBusy = false,
+            historyMutationInProgress = true,
+            orchestratorBusy = false
+        ))
+    }
+
+    @Test
+    fun duplicateBackgroundOrchestratorStartIsRejected() {
+        assertFalse(mayStartOrchestratorWork(
+            turnIsCurrent = true,
+            storyIsActive = true,
+            narratorBusy = false,
+            historyMutationInProgress = false,
+            orchestratorBusy = true
+        ))
+    }
+
+    @Test
+    fun recoveryCannotStartAfterItsStoryIsClosed() {
+        assertFalse(mayStartOrchestratorWork(
+            turnIsCurrent = true,
+            storyIsActive = false,
+            narratorBusy = false,
+            historyMutationInProgress = false,
+            orchestratorBusy = false
+        ))
+    }
+
+    @Test
+    fun currentIdleTurnMayStartOrchestrator() {
+        assertTrue(mayStartOrchestratorWork(
+            turnIsCurrent = true,
+            storyIsActive = true,
+            narratorBusy = false,
+            historyMutationInProgress = false,
+            orchestratorBusy = false
+        ))
+    }
+
+    @Test
+    fun olderRecoveryCannotReleaseNewerRecoveryMarker() {
+        assertFalse(mayReleaseRecoveryRun(activeRunToken = 12L, completingRunToken = 11L))
+    }
+
+    @Test
+    fun currentRecoveryCanReleaseItsOwnMarker() {
+        assertTrue(mayReleaseRecoveryRun(activeRunToken = 12L, completingRunToken = 12L))
+        assertFalse(mayReleaseRecoveryRun(activeRunToken = 0L, completingRunToken = 0L))
+    }
 }

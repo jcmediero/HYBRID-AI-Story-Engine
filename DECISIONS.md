@@ -96,6 +96,57 @@
 - **Consequences / trade-offs:** A small linear scan adds negligible work to the background Orchestrator path and improves integrity. Some ambiguous outputs that might previously have been partially accepted are now rejected and retried.
 - **Revisit when:** The Orchestrator adopts a transport with explicit structured-output boundaries or typed tool output.
 
+## ADR-009 · External inference providers and SillyTavern data compatibility
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Decision:** Add an extensible external inference-provider system while retaining the native Android llama.cpp provider as the default. Initial remote compatibility targets are OpenAI-compatible APIs (including configured oobabooga and KoboldCpp endpoints) and a KoboldAI-compatible API adapter where needed. Also support importing SillyTavern Character Card V2/V3 and World Info/Lorebook data into HYBRID AI's native story/character model.
+- **Context:** The user wants to use external engines for access to larger models or PC hardware, while reusing established character and lorebook assets. HYBRID AI must retain ownership of narrative rules, memory, continuity and orchestration.
+- **Alternatives considered:** Remain local-only; embed the SillyTavern frontend; delegate memory and narrative orchestration to external clients; support only one proprietary server API.
+- **Consequences / trade-offs:** Provider adapters introduce networking, authentication, streaming/cancellation and compatibility work. Imports require explicit mapping of character and lorebook semantics, with unsupported fields surfaced rather than silently discarded. Remote providers may reduce mobile inference load but introduce network latency, availability and privacy considerations.
+- **Guardrails:** Local llama.cpp remains the default. Provider changes must not bypass HYBRID AI memory validation or Narrator-first scheduling. Credentials are stored securely; remote story transmission is explicit; no imported scripts/extensions are executed. Character identity is reusable, while relationships, memories and evolution remain story-specific.
+- **Delivery order:** Complete Orchestrator durability first; then provider contract/fake tests, OpenAI-compatible adapter, KoboldAI adapter, connection security and per-story selection; then Character Card V2/V3 import and Lorebook/World Info import.
+- **Revisit when:** A provider/API becomes unmaintained, a format revision materially changes semantics, or a measured product need justifies broader client/API interoperability.
+
+
+## ADR-010 · Optional character voice and AI visual generation
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Decision:** Add optional per-character voice playback and AI visual generation as future modular studios. Start voice support with native Android TTS and evaluate cloud/custom TTS providers; create a provider-neutral image-generation pipeline. Pollinations and Hugging Face Inference Providers are candidates for evaluation, not mandatory dependencies.
+- **Context:** The user wants stories to become audiovisual experiences, with recognizable character voices and generated character/scene imagery. These features should deepen immersion without compromising Narrator TTFT, Orchestrator isolation, device thermals, privacy or APK size.
+- **Alternatives considered:** Build a single-provider dependency; use Web Speech API as the only native voice engine; bundle image models in the APK; make media generation synchronous with story turns.
+- **Consequences / trade-offs:** Provider adapters, media caching, consent and cost controls add complexity. Cloud providers may offer stronger voices/images but introduce network latency, cost, data transfer and changing content policies. Native TTS offers a practical offline baseline but limited voice customization.
+- **Guardrails:** Media jobs are asynchronous, cancellable and outside the Narrator critical path. No unrestricted/no-filter guarantee and no bypassing provider safeguards. Support lawful fictional creative freedom within provider rules; require consent/rights for real-person voice cloning or likeness use. Never execute provider/import scripts. Make external media transmission explicit and protect credentials/reference images.
+- **Delivery order:** Complete Orchestrator durability and provider foundation; add native Android TTS and per-character voice assignment; evaluate cloud TTS; add provider-neutral image generation and reference consistency; integrate caching/gallery and character/scene links.
+- **Revisit when:** Provider quality, pricing, licensing, content policy, privacy or Android integration changes materially, or device testing shows an unacceptable impact on responsiveness or thermals.
+
+
+## ADR-011 · HYBRID AI-owned intelligence architecture and gradual model specialization
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Decision:** HYBRID AI will own its intelligence architecture and pursue role-specialized Narrator and Orchestrator models as a long-term goal. Begin with existing open models and modular providers; consider fine-tuning/LoRA only after establishing datasets and reproducible evaluations. Training a foundation model from scratch is not a near-term objective.
+- **Context:** The product should develop a distinct narrative identity and reliable memory behavior without depending permanently on one model vendor or paying the cost of premature large-scale model training.
+- **Alternatives considered:** Remain a thin frontend around third-party models; immediately train a foundation model; fine-tune before building quality and regression evaluations.
+- **Consequences / trade-offs:** Owning orchestration, evaluation, memory and role contracts creates a durable product identity while retaining provider flexibility. Model specialization adds dataset governance, training, versioning, evaluation and deployment complexity. Smaller adapters may offer a practical first step but gains must be demonstrated.
+- **Guardrails:** Narrator and Orchestrator are evaluated separately. No private story/user data enters training without explicit opt-in and privacy controls. No specialized model replaces a validated baseline without regression tests and staged approval. Preserve streaming, memory transaction guarantees, Android capability adaptation and thermal constraints.
+- **Delivery order:** Stabilize Orchestrator and provider interfaces; build curated benchmark/evaluation suites; establish baselines; experiment with small LoRA/adapters; deploy optional validated role-specialized models; reconsider foundation-model training only if scale, expertise, compute and evidence justify it.
+- **Revisit when:** Evaluation data and product scale demonstrate a measurable advantage from specialization, or a credible compute/data/training plan makes custom pretraining viable.
+
+
+## ADR-012 · Continuous low-impact story memory maintenance
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Decision:** The Orchestrator maintains story memory asynchronously through event-driven and periodic reviews, bounded batches, idle gaps and durable recovery. It never blocks Narrator generation. It does not run as an always-on service after the app process is gone; pending work is persisted and resumes when the story and model are available again.
+- **Cadence:** Meaningful narrative changes trigger review; scheduled reviews occur every two player turns during the first six turns and every four turns thereafter.
+- **Resource guardrails:** At most three complete messages / 1,600 event characters per batch; five-second gap between successful batches; current Orchestrator inference cap of two CPU threads and 320 output tokens; Android thermal deferral remains authoritative. No extra inference while Narrator or history mutation is active.
+- **Durability:** The recovery cursor advances only with a confirmed memory commit. Cancellation, thermal deferral, malformed output and failed persistence leave work pending for later recovery.
+- **Alternatives rejected:** Continuous polling/inference, a permanent foreground service/wake lock, or launching a heavy local model from a background worker after process death. These options risk battery, RAM, thermal load or user-visible latency.
+- **Trade-offs:** Memory may be briefly behind the latest scene while the device is busy, the app is backgrounded or the model is unloaded. This is preferable to interrupting the Narrator or forcing sustained device load.
+- **Revisit when:** Device telemetry shows the batch limits/cadence are too aggressive or too slow, or a safe memory-pressure-aware model lifecycle is implemented and measured.
+
 ## Future entries
 
 Add a new ADR for decisions that materially affect architecture, data integrity, performance, compatibility, security or user-facing product behavior. Do not create an ADR for routine implementation details.
