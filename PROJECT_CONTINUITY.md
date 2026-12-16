@@ -125,7 +125,9 @@ SpicyChat is a user-observed external benchmark: first response perceived around
   - Version 1.5.0-alpha.67, versionCode 83.
   - Change: personality proposals are only merged when the complete Orchestrator response passes strict `StoryMemory.fromOrchestratorJson` validation. Invalid/truncated output cannot persist partial personality proposals while canonical memory remains pending.
   - No inference, prompt, KV, sampling, thread, batch, quantization, backend, thermal or Narrator scheduling changes.
-  - CI check was observed in progress at job 153581215616 / run 49842957377. Recheck before claiming outcome.
+  - CI run 49842957377, job 153581215616, completed success. JVM regression tests, native source check, APK build and artifact upload all passed.
+  - The job log's executed output says `Persistent APK signing configured.` The log also contains the warning branch text as part of the shell script display, so do not interpret that source line alone as evidence secrets were missing. Still compare the built APK certificate with the established certificate before handing it out as an update.
+  - CI emitted 13 existing llama.cpp deprecated API warnings; no build failure.
   - PR is draft, open, not merged. Main untouched.
 
 ## 8. Known technical details and risks
