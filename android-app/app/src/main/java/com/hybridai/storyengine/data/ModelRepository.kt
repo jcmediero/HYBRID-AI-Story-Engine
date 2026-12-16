@@ -4,6 +4,9 @@ import android.content.ContentResolver
 import android.content.res.AssetManager
 import android.net.Uri
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.net.HttpURLConnection
 import java.net.URL
@@ -48,8 +51,7 @@ class ModelRepository(private val resolver: ContentResolver, filesDir: File) {
             require(magic.contentEquals(byteArrayOf(0x47, 0x47, 0x55, 0x46))) {
                 "El modelo integrado $name no tiene una cabecera GGUF válida."
             }
-            if (destination.exists()) destination.delete()
-            check(temporary.renameTo(destination)) { "No se pudo finalizar la instalación de $name." }
+            publishAtomically(temporary, destination)
         }
         return list()
     }
@@ -93,10 +95,10 @@ class ModelRepository(private val resolver: ContentResolver, filesDir: File) {
             require(temporary.length() > 100L * 1024L * 1024L) { "El archivo descargado es demasiado pequeño." }
             val magic = temporary.inputStream().use { input -> ByteArray(4).also { input.read(it) } }
             require(magic.contentEquals(byteArrayOf(0x47, 0x47, 0x55, 0x46))) { "El servidor no ha entregado un GGUF válido." }
-            if (destination.exists()) destination.delete()
-            check(temporary.renameTo(destination)) { "No se pudo instalar el modelo." }
+            val checksum = sha256(temporary)
+            publishAtomically(temporary, destination)
             onProgress(1f)
-            return ModelInfo(destination.name, destination.length(), sha256(destination))
+            return ModelInfo(destination.name, destination.length(), checksum)
         } catch (error: Exception) {
             temporary.delete()
             throw error
@@ -113,15 +115,42 @@ class ModelRepository(private val resolver: ContentResolver, filesDir: File) {
         require(safeName.endsWith(".gguf", ignoreCase = true)) { "Selecciona un archivo GGUF." }
         val destination = File(modelsDir, safeName).canonicalFile
         require(destination.parentFile == modelsDir) { "Nombre de archivo no válido." }
-        resolver.openInputStream(uri)?.use { input ->
-            destination.outputStream().use { output -> input.copyTo(output) }
-        } ?: error("No se pudo leer el archivo seleccionado.")
-        require(destination.length() >= 4) { "El archivo GGUF está vacío o incompleto." }
-        val magic = destination.inputStream().use { input -> ByteArray(4).also { input.read(it) } }
-        require(magic.contentEquals(byteArrayOf(0x47, 0x47, 0x55, 0x46))) {
-            "El archivo seleccionado no tiene una cabecera GGUF válida."
+        val temporary = File.createTempFile("${safeName}.", ".partial", modelsDir)
+        try {
+            resolver.openInputStream(uri)?.use { input ->
+                temporary.outputStream().buffered().use { output -> input.copyTo(output, 1024 * 1024) }
+            } ?: error("No se pudo leer el archivo seleccionado.")
+            require(temporary.length() > 100L * 1024L * 1024L) {
+                "El archivo GGUF está vacío, incompleto o es demasiado pequeño."
+            }
+            val magic = temporary.inputStream().use { input -> ByteArray(4).also { input.read(it) } }
+            require(magic.contentEquals(byteArrayOf(0x47, 0x47, 0x55, 0x46))) {
+                "El archivo seleccionado no tiene una cabecera GGUF válida."
+            }
+            val checksum = sha256(temporary)
+            publishAtomically(temporary, destination)
+            return ModelInfo(destination.name, destination.length(), checksum)
+        } finally {
+            temporary.delete()
         }
-        return ModelInfo(destination.name, destination.length(), sha256(destination))
+    }
+
+    /** Publish only a fully validated file, replacing an older model atomically when supported. */
+    private fun publishAtomically(temporary: File, destination: File) {
+        try {
+            Files.move(
+                temporary.toPath(),
+                destination.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(
+                temporary.toPath(),
+                destination.toPath(),
+                StandardCopyOption.REPLACE_EXISTING
+            )
+        }
     }
 
     private fun isValidGguf(file: File): Boolean {
