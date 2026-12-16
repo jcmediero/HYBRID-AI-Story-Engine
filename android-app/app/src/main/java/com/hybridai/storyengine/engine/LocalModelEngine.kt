@@ -79,7 +79,9 @@ class NativeLlamaEngine(
         get() = EngineRole.ORCHESTRATOR in loadedRoles && EngineRole.NARRATOR in loadedRoles
 
     suspend fun loadModel(role: EngineRole, fileName: String): Result<Unit> = withContext(Dispatchers.IO) {
-        mutex.withLock { try {
+        mutex.withLock {
+            var uncommittedHandle = 0L
+            try {
             require(fileName.matches(Regex("[A-Za-z0-9._-]+\\.gguf", RegexOption.IGNORE_CASE))) {
                 "Nombre de modelo no válido. Usa un archivo .gguf local."
             }
@@ -115,6 +117,7 @@ class NativeLlamaEngine(
                 config.gpuLayers.coerceIn(0, 999),
                 appContext.applicationInfo.nativeLibraryDir
             )
+            uncommittedHandle = handle
             check(handle != 0L) { bridge.nativeLastError().ifBlank { "No se pudo cargar el modelo nativo." } }
             bridge.nativeSetThreads(handle, profile.generationThreads, profile.batchThreads)
             val modelInfo = bridge.nativeModelInfo(handle).ifBlank { "Contexto activo no disponible" }
@@ -129,13 +132,17 @@ class NativeLlamaEngine(
             modelInfos[role] = roleModelInfo
             lastModelInfo = roleModelInfo
             handles[role] = handle
+            uncommittedHandle = 0L
             loadedRoles = handles.keys.toSet()
             Result.success(Unit)
         } catch (cancelled: CancellationException) {
+            if (uncommittedHandle != 0L) runCatching { bridge.nativeUnloadModel(uncommittedHandle) }
             throw cancelled
         } catch (error: Throwable) {
+            if (uncommittedHandle != 0L) runCatching { bridge.nativeUnloadModel(uncommittedHandle) }
             Result.failure(error)
-        } }
+        }
+        }
     }
 
     override suspend fun generate(
