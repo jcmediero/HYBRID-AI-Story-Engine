@@ -231,3 +231,15 @@ Add a new ADR for decisions that materially affect architecture, data integrity,
 - **Consequences / trade-offs:** Initial IDs deliberately reuse the existing deterministic speaker-ID algorithm, preserving historical dialogue attribution. Renames retain the prior canonical name as an alias. Duplicate normalized names/aliases are rejected. This phase adds the data contract only, not character-editing UI, portrait generation, or automatic character extraction.
 - **Guardrails:** Records live in the existing encrypted story document. Legacy stories decode with an empty catalog. Catalog metadata is not injected into Narrator/Orchestrator prompts or canonical memory. Portrait references are opaque IDs; no file access or generation occurs. No extra inference or background work.
 - **Revisit when:** Character Studio adds user-facing character management, image references, portrait storage and explicit identity merge workflows.
+
+
+## ADR-020 · Lightweight per-story Character Studio
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Decision:** Add a compact Character Studio for creating, editing and deleting supporting-character records within each story. The editor manages canonical name, aliases, description/personality and background. The protagonist's existing profile remains separate.
+- **Context:** Alpha79 establishes an encrypted character catalog and stable speaker IDs. Users need a direct way to curate character identities before portrait generation and richer character workflows exist.
+- **Alternatives considered:** Automatically extract every character through the Orchestrator; inject the entire catalog into every Narrator prompt; wait until the image-generation pipeline is ready before exposing character management.
+- **Consequences / trade-offs:** Users own the catalog and can correct names/aliases. Character metadata remains local to its story and is not automatically sent to either model. Deleting a record does not rewrite historic chat messages; those messages retain their saved speaker label and text.
+- **Guardrails:** Use existing encrypted story persistence; no inference calls, memory updates, media/file operations, background work or thermal-policy changes. Portrait references remain placeholders for a later media phase.
+- **Revisit when:** Portraits, reference images, character knowledge scopes and explicit identity merge tools are designed.
