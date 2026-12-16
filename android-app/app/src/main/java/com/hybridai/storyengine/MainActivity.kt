@@ -788,16 +788,16 @@ class MainActivity : FragmentActivity() {
                             instructions = memoryInstructions,
                             pendingEvents = pendingHistory,
                             optionalSections = listOf(
-                                OrchestratorPromptBudgeter.OptionalSection("PREMISA", story.premise, 250),
-                                OrchestratorPromptBudgeter.OptionalSection("TRASFONDO INICIAL", story.characterBackground, 250),
-                                OrchestratorPromptBudgeter.OptionalSection("ESTADO PREVIO", memoryBeforeTurn.toPromptText(), 550),
-                                OrchestratorPromptBudgeter.OptionalSection("BLOQUES RELEVANTES", orchestratorBlocks.toString(), 500),
                                 OrchestratorPromptBudgeter.OptionalSection(
                                     "INSTRUCCIONES DEL JUGADOR",
                                     playerInstructions.joinToString("\n").ifBlank { "Ninguna." },
-                                    300
+                                    350
                                 ),
-                                OrchestratorPromptBudgeter.OptionalSection("CONTEXTO RECIENTE", recentHistory.ifBlank { "Ninguno." }, 500)
+                                OrchestratorPromptBudgeter.OptionalSection("PREMISA", story.premise, 200),
+                                OrchestratorPromptBudgeter.OptionalSection("TRASFONDO INICIAL", story.characterBackground, 200),
+                                OrchestratorPromptBudgeter.OptionalSection("ESTADO PREVIO", memoryBeforeTurn.toPromptText(), 450),
+                                OrchestratorPromptBudgeter.OptionalSection("BLOQUES RELEVANTES", orchestratorBlocks.toString(), 450),
+                                OrchestratorPromptBudgeter.OptionalSection("CONTEXTO RECIENTE", recentHistory.ifBlank { "Ninguno." }, 300)
                             )
                         )
                         orchestratorActive = true
