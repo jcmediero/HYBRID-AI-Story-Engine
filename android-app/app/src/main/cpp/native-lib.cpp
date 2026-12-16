@@ -14,6 +14,7 @@
 
 #ifdef HYBRID_WITH_LLAMA_CPP
 #include "llama.h"
+#include "ggml-backend.h"
 #endif
 
 namespace {
@@ -59,6 +60,11 @@ std::string summarize_kleidiai_compatibility() {
     if (log.find("primary q4 kernel feature I8MM") != std::string::npos) {
         details.emplace_back("Q4_0 dispone de kernel I8MM");
     }
+    const size_t selected_backend = log.find("loaded CPU backend from");
+    if (selected_backend != std::string::npos) {
+        const size_t line_end = log.find('\n', selected_backend);
+        details.emplace_back(log.substr(selected_backend, line_end == std::string::npos ? std::string::npos : line_end - selected_backend));
+    }
     if (log.find("SME disabled") != std::string::npos) {
         details.emplace_back("SME desactivado");
     } else if (log.find("SME enabled") != std::string::npos) {
@@ -96,7 +102,8 @@ void hybrid_capture_backend_log(ggml_log_level level, const char * text, void * 
             line.find("CPU_KLEIDIAI") != std::string::npos ||
             line.find("kleidiai:") != std::string::npos ||
             line.find("model buffer size") != std::string::npos ||
-            line.find("preferred buffer type") != std::string::npos;
+            line.find("preferred buffer type") != std::string::npos ||
+            line.find("loaded CPU backend from") != std::string::npos;
         if (relevant && capture->captured_text->find(line) == std::string::npos) {
             capture->captured_text->append(line);
             if (capture->captured_text->back() != '\n') {
@@ -268,9 +275,9 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM * vm, void *) {
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
-    JNIEnv * env, jobject, jstring model_path, jint context_size, jint thread_count, jint gpu_layers) {
+    JNIEnv * env, jobject, jstring model_path, jint context_size, jint thread_count, jint gpu_layers, jstring backend_directory) {
 #ifndef HYBRID_WITH_LLAMA_CPP
-    (void)env; (void)model_path; (void)context_size; (void)thread_count; (void)gpu_layers;
+    (void)env; (void)model_path; (void)context_size; (void)thread_count; (void)gpu_layers; (void)backend_directory;
     std::lock_guard<std::mutex> lock(g_mutex);
     g_last_error = "llama.cpp no está integrado en este paquete. No se ha cargado ningún modelo.";
     return 0;
@@ -286,7 +293,17 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
         // Alpha 38: the process-wide logger is installed from JNI_OnLoad,
         // before any model/backend initialization can emit diagnostics.
         if (!g_backend_initialized) {
+            const std::string backend_dir = from_java(env, backend_directory);
+            if (backend_dir.empty()) {
+                throw std::runtime_error("No se pudo obtener la carpeta de bibliotecas nativas para cargar el backend CPU.");
+            }
+            // Load the best CPU backend from the app sandbox before llama_backend_init.
+            // The generic libggml-cpu.so remains the fallback when the device lacks I8MM.
+            ggml_backend_load_all_from_path(backend_dir.c_str());
             llama_backend_init();
+            if (ggml_backend_reg_by_name("CPU") == nullptr) {
+                throw std::runtime_error("No se pudo cargar un backend CPU compatible desde las bibliotecas de la aplicación.");
+            }
             g_backend_initialized = true;
         }
         session->model = llama_model_load_from_file(path.c_str(), model_params);
