@@ -219,3 +219,15 @@ Add a new ADR for decisions that materially affect architecture, data integrity,
 - **Consequences / trade-offs:** Same normalized character name resolves to the same ID within a story; the same name in another story gets a different ID. Narrator-as-character keeps one identity if its display name changes. A character rename or two distinct characters sharing the same normalized name still needs an explicit alias/registry migration in a later Character Studio phase.
 - **Guardrails:** Legacy messages read with an empty speaker ID; no history rewrite or extra model call. IDs are local, deterministic, and never sent to either model. Narration has no speaker ID. Existing clean message text, Orchestrator projection, generation scheduling, and thermal policy remain unchanged.
 - **Revisit when:** Character Studio introduces explicit character records, aliases, portraits and user-controlled identity merges.
+
+
+## ADR-019 · Per-story character catalog and alias identity
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Decision:** Introduce an explicit encrypted character catalog per story. Each record has a stable ID, canonical name, aliases, description, background and an opaque portrait reference.
+- **Context:** Typed narrative segments and speaker IDs need a durable character lookup that survives renames and supports future Character Studio portraits. Display names alone are not reliable identifiers.
+- **Alternatives considered:** Keep using names as avatar keys; build the entire Character Studio and media pipeline at once; make the Orchestrator infer and maintain the registry.
+- **Consequences / trade-offs:** Initial IDs deliberately reuse the existing deterministic speaker-ID algorithm, preserving historical dialogue attribution. Renames retain the prior canonical name as an alias. Duplicate normalized names/aliases are rejected. This phase adds the data contract only, not character-editing UI, portrait generation, or automatic character extraction.
+- **Guardrails:** Records live in the existing encrypted story document. Legacy stories decode with an empty catalog. Catalog metadata is not injected into Narrator/Orchestrator prompts or canonical memory. Portrait references are opaque IDs; no file access or generation occurs. No extra inference or background work.
+- **Revisit when:** Character Studio adds user-facing character management, image references, portrait storage and explicit identity merge workflows.

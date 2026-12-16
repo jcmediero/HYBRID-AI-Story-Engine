@@ -34,7 +34,9 @@ data class Story(
     val narratorPresencePersona: String = "neutral",
     val narratorFourthWall: String = "never",
     val narratorCharacterName: String = "",
-    val narratorCharacterDescription: String = ""
+    val narratorCharacterDescription: String = "",
+    /** Explicit per-story character registry; empty for legacy stories. */
+    val characters: List<StoryCharacter> = emptyList()
 )
 
 enum class ChatSegmentKind(val key: String) {
@@ -49,6 +51,16 @@ enum class ChatSegmentKind(val key: String) {
             values().firstOrNull { it.key == key } ?: NARRATION
     }
 }
+
+/** Canonical character record. Portrait references are local opaque IDs, not file paths. */
+data class StoryCharacter(
+    val id: String,
+    val name: String,
+    val aliases: List<String> = emptyList(),
+    val description: String = "",
+    val background: String = "",
+    val portraitRef: String = ""
+)
 
 data class ChatMessage(
     val id: String = UUID.randomUUID().toString(),
@@ -116,7 +128,8 @@ class VaultStore(context: Context) {
                     narratorPresencePersona = item.optString("narratorPresencePersona", "neutral"),
                     narratorFourthWall = item.optString("narratorFourthWall", "never"),
                     narratorCharacterName = item.optString("narratorCharacterName", ""),
-                    narratorCharacterDescription = item.optString("narratorCharacterDescription", "")
+                    narratorCharacterDescription = item.optString("narratorCharacterDescription", ""),
+                    characters = StoryCharacterJson.decode(item.optJSONArray("characters"))
                 )
             }
             if ((0 until array.length()).any { array.getJSONObject(it).optString("id").isBlank() }) {
@@ -144,7 +157,8 @@ class VaultStore(context: Context) {
                 .put("narratorPresencePersona", story.narratorPresencePersona)
                 .put("narratorFourthWall", story.narratorFourthWall)
                 .put("narratorCharacterName", story.narratorCharacterName)
-                .put("narratorCharacterDescription", story.narratorCharacterDescription))
+                .put("narratorCharacterDescription", story.narratorCharacterDescription)
+                .put("characters", StoryCharacterJson.encode(story.characters)))
         }
         preferences.edit().putString("stories", encrypt(array.toString())).apply()
     }
