@@ -11,13 +11,13 @@ internal object NarrativeDiscoveryPhase {
 
     fun openingDirective(hasInitialIdea: Boolean): String =
         if (hasInitialIdea) {
-            "APERTURA: toma la idea inicial como punto de partida flexible. Presenta el entorno y un estímulo concreto; no cierres el conflicto ni decidas acciones del protagonista."
+            "APERTURA: usa la idea como semilla, no como trama cerrada. Presenta un estímulo concreto sin decidir acciones del protagonista."
         } else {
-            "APERTURA LIBRE: no impongas género, pasado ni personalidad al protagonista. Abre con una situación sugerente y un detalle concreto que permita al jugador definir el rumbo."
+            "APERTURA LIBRE: presenta una situación abierta sin fijar género, pasado ni personalidad. Deja al jugador elegir el rumbo."
         }
 
     fun discoveryDirective(playerTurnCount: Int): String =
         if (isActive(playerTurnCount)) {
-            "DESCUBRIMIENTO (${playerTurnCount}/$DISCOVERY_TURNS): deja que el tono y la dirección emerjan de las elecciones explícitas del jugador. No atribuyas rasgos, emociones ni motivaciones no confirmados. Mantén abiertas las posibilidades y adapta el mundo sin forzar un arco."
+            "DESCUBRIMIENTO: deja que tono y rumbo surjan de elecciones explícitas. No atribuyas al protagonista rasgos, emociones ni pasado no confirmados; mantén abiertas las posibilidades."
         } else ""
 }
