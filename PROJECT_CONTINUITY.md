@@ -83,6 +83,48 @@ SpicyChat is a user-observed external benchmark: first response perceived around
 - Measure and reduce prefill/TTFT only with controlled experiments.
 
 ### Agreed future product work
+### Newly accepted roadmap: external inference engines + SillyTavern compatibility
+
+The user explicitly selected the combined direction on 2026-12-16. This is accepted roadmap scope, not yet implemented.
+
+**A. External inference provider system**
+- Preserve the native llama.cpp Android engine as the default local provider.
+- Add a provider abstraction with capability discovery and adapters, initially:
+  - OpenAI-compatible HTTP API for servers such as oobabooga/Text Generation WebUI and KoboldCpp when configured with that API.
+  - KoboldAI-compatible API adapter for KoboldCpp/Kobold endpoints where provider-specific capabilities are needed.
+- Support token streaming, cancellation, model discovery where available, request-scoped diagnostics, error mapping and context/token limits.
+- Allow Narrator and Orchestrator to select separate providers/models per story in a later UI milestone; defaults remain local until explicitly changed.
+- Preserve the same HYBRID AI prompt assembly, character-knowledge boundaries, memory validation, continuity rules and Narrator-first scheduling regardless of provider.
+- Network safety: explicit endpoint setup, encrypted credential storage, clear LAN/remote status, TLS for remote endpoints, no automatic public exposure of local servers, and user confirmation before sending story content to an external machine/service.
+- Graceful fallback/offline behavior; provider loss must not corrupt story state or advance memory cursors.
+
+**B. SillyTavern data compatibility**
+- Import Character Card V2/V3 JSON and supported character-card image metadata where practical.
+- Import World Info/Lorebook JSON, including entries, keys/secondary keys, insertion order, selective activation and scan-depth settings where representable.
+- Map imported content into native character identity, personality, scenario, example dialogue and lorebook-entry structures without executing imported scripts/extensions.
+- Keep reusable character identity separate from story-specific instance, relationships, memories and evolution.
+- Preserve unknown fields in import metadata where feasible, and report unsupported features rather than silently discarding them.
+- No requirement to embed or clone the SillyTavern frontend. The goal is data interoperability and selected workflow compatibility.
+
+**Suggested delivery order**
+1. Finish Orchestrator durability/cancellation/recovery and validate the current memory invariants.
+2. Implement provider contracts and a fake/test provider; preserve streaming and cancellation semantics.
+3. Add OpenAI-compatible adapter, then KoboldAI-compatible adapter; verify against local test servers before device networking.
+4. Add connection management/security and per-story provider selection.
+5. Implement Character Card V2/V3 import with round-trip/fixture tests.
+6. Implement Lorebook/World Info import with activation-rule mapping, preview and explicit unsupported-field report.
+7. Only then add broader external UI/API interoperability if the product needs it.
+
+**Acceptance criteria**
+- Switching provider does not change story data or weaken memory validation.
+- Narrator streaming starts without waiting for Orchestrator.
+- Cancellation and network failure leave pending memory recoverable.
+- Secrets/endpoints are not leaked in diagnostics or exports.
+- Imported character/lorebook data is previewable, validated and reversible; no imported script execution.
+- Performance is measured separately for local and remote providers; remote latency is not compared directly with local decode throughput.
+- SillyTavern compatibility is based on documented data formats and fixtures, not assumptions about private internals.
+
+
 - Narrator style studio per story: genre, tone, intensity, voice, creativity/fidelity sliders. Keep prompt compact to protect prefill/KV reuse.
 - Narrator presence / fourth wall: invisible, occasional, frequent; neutral/ironic/friendly/sarcastic/mysterious; voice or in-world character; configurable knowledge and interaction.
 - Optional flexible storyline.
@@ -126,7 +168,7 @@ SpicyChat is a user-observed external benchmark: first response perceived around
   - Adds a shared balanced JSON extractor used by canonical, personality and segmented memory parsing.
   - Accepts one complete object with ordinary prose around it; respects braces inside strings and escaped quotes; rejects truncation, multiple objects and stray braces.
   - Adds 8 extractor tests plus 2 strict parser integration regressions.
-  - CI run 49847459779 is in progress; recheck result before claiming validation.
+  - CI run 49848236081 completed success, including JVM regression tests and APK build/upload. Artifact still requires independent APK inspection before handoff.
   - Draft PR, not merged. Main untouched.
 
 - PR #86, Alpha67: https://github.com/jcmediero/HYBRID-AI-Story-Engine/pull/86
@@ -136,10 +178,21 @@ SpicyChat is a user-observed external benchmark: first response perceived around
   - Change: personality proposals are only merged when the complete Orchestrator response passes strict `StoryMemory.fromOrchestratorJson` validation. Invalid/truncated output cannot persist partial personality proposals while canonical memory remains pending.
   - No inference, prompt, KV, sampling, thread, batch, quantization, backend, thermal or Narrator scheduling changes.
   - CI run 49842957377, job 153581215616, passed before a subsequent cleanup removed an unreachable personality-only persistence branch. The Alpha68 build includes that cleanup.
+  - Alpha68 branch includes the cleanup and was used as the base for Alpha69.
   - APK artifact was inspected: 30,673,739 bytes, SHA256 `4fdadc401bdeda1f7a90763c4824089a0fcda03d22133c16ba51362828e00bc1`.
   - APK signing v2 certificate SHA256 `e1866a3b102f7cac2b9bb5651281d5f206ceaee17b529f27531e90b9a5ede829`, matching the established update identity. ZIP integrity and seven ARM64 native libraries verified.
   - CI emitted 13 existing llama.cpp deprecated API warnings; no build failure.
   - PR is draft, open, not merged. Main untouched.
+
+- PR #88, Alpha69: https://github.com/jcmediero/HYBRID-AI-Story-Engine/pull/88
+  - Branch: `experiment/alpha83-orchestrator-start-race-guard`
+  - Base: Alpha68 branch `experiment/alpha82-balanced-orchestrator-json`.
+  - Version 1.5.0-alpha.69, versionCode 85.
+  - Adds a final eligibility gate before Orchestrator inference starts, including stale turn, Narrator busy, history mutation and duplicate Orchestrator checks.
+  - Applies to both story-resume recovery and post-Narrator background processing; adds five unit tests.
+  - No model, prompt, inference, KV, sampling, thread, batch, quantization, backend or thermal policy changes.
+  - CI run 49848654668 completed success, including JVM regression tests and APK build/upload. Artifact still requires independent APK inspection before handoff.
+  - Draft PR, not merged. Main untouched.
 
 ## 8. Known technical details and risks
 
