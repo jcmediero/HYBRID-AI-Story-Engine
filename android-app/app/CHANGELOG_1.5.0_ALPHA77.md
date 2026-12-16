@@ -14,7 +14,7 @@ Version: 1.5.0-alpha.77 (versionCode 93)
 ## Persistence and memory
 - Chat messages store optional segment kind and speaker name in the existing encrypted record.
 - Legacy messages default to player/narration based on their role.
-- Canonical message text remains marker-free. Narrator context receives concise speaker labels; Orchestrator input receives character speaker attribution, while external narrator asides are omitted entirely. Raw protocol markers are never forwarded.
+- Canonical message text remains marker-free. Narrator context receives concise speaker labels; Orchestrator input receives character speaker attribution, while external narrator asides are omitted entirely. Asides cannot trigger backstory recovery or consume the Orchestrator character budget. Raw protocol markers are never forwarded.
 - History undo, deletion, sequence repair and recovery preserve segment metadata through data-class copies and the existing message persistence paths.
 
 ## Performance guardrails
