@@ -29,11 +29,16 @@ std::string summarize_kleidiai_compatibility() {
 
     std::vector<std::string> details;
     if (log.find("no compatible q4_k kernels") != std::string::npos) {
-        details.emplace_back("Q4_K sin kernel KleidiAI compatible; GGML usa su ruta CPU alternativa");
+        details.emplace_back("Q4_K sin kernel KleidiAI compatible");
     } else if (log.find("primary q4_k kernel feature") != std::string::npos) {
         const size_t start = log.find("primary q4_k kernel feature");
         const size_t end = log.find('\n', start);
         details.emplace_back(log.substr(start, end == std::string::npos ? std::string::npos : end - start));
+    }
+    if (log.find("CPU_REPACK model buffer size") != std::string::npos) {
+        details.emplace_back("CPU_REPACK activo en los pesos del modelo");
+    } else if (log.find("CPU_REPACK") != std::string::npos) {
+        details.emplace_back("CPU_REPACK anunciado por el backend");
     }
     if (log.find("primary q4 kernel feature I8MM") != std::string::npos) {
         details.emplace_back("Q4_0 dispone de kernel I8MM");
