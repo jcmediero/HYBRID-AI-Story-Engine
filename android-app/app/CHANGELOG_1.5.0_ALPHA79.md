@@ -13,7 +13,7 @@ Version: 1.5.0-alpha.79 (versionCode 95)
 ## Integrity
 - Blank names are rejected.
 - Canonical names and aliases cannot collide with another registered character after Unicode normalization and case folding.
-- Malformed character entries are skipped individually rather than invalidating the entire story.
+- Malformed, duplicate-ID and name/alias-conflicting character entries are skipped individually rather than invalidating the entire story.
 - Portrait references are opaque identifiers only; this phase does not access files or generate images.
 
 ## Scope
