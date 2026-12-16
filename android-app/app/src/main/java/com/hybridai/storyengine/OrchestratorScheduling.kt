@@ -18,6 +18,10 @@ internal class TurnSequenceGate {
  * A player turn may pre-empt background inference only while the Narrator
  * is idle. This prevents a stale Orchestrator flag from cancelling a new scene.
  */
+/** A stale recovery coroutine cannot release a marker owned by a newer recovery run. */
+internal fun mayReleaseRecoveryRun(activeRunToken: Long, completingRunToken: Long): Boolean =
+    activeRunToken != 0L && activeRunToken == completingRunToken
+
 internal fun shouldCancelBackgroundForPlayerTurn(
     narratorBusy: Boolean,
     orchestratorActive: Boolean
