@@ -148,6 +148,7 @@ class MainActivity : FragmentActivity() {
     var streamingText by remember { mutableStateOf("") }
     var streamingStatus by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var loadingRole by remember { mutableStateOf<EngineRole?>(null) }
     var orchestratorActive by remember { mutableStateOf(false) }
     var recoveryInFlightStoryId by remember { mutableStateOf("") }
     var historyMutationInProgress by remember { mutableStateOf(false) }
@@ -431,24 +432,45 @@ class MainActivity : FragmentActivity() {
     }
 
     fun load(role: EngineRole, fileName: String) {
-        if (fileName.isBlank() || busy) return
-        scope.launch {
-            busy = true
-            notice = "Cargando ${if (role == EngineRole.ORCHESTRATOR) "orquestador" else "narrador"}…"
-            val result = withContext(Dispatchers.Default) { engine.loadModel(role, fileName) }
-            result.onSuccess {
-                if (role == EngineRole.ORCHESTRATOR) orchestratorLoaded = true else narratorLoaded = true
-                activeStory?.let {
-                    val label = if (role == EngineRole.ORCHESTRATOR) "Orquestador" else "Narrador"
-                    recordActivity(it.id, "$label conectado", engine.modelInfo(role))
-                }
-                notice = "Modelo cargado correctamente en memoria. ${engine.modelInfo(role)}"
-            }.onFailure { error ->
+        if (fileName.isBlank() || busy || loadingRole != null) return
+        // Reserve the shared engine slot synchronously, before launching the job.
+        // This prevents double taps from racing two native model loads.
+        busy = true
+        loadingRole = role
+        generationScope.launch {
+            var loadedSuccessfully = false
+            try {
+                val label = if (role == EngineRole.ORCHESTRATOR) "orquestador" else "narrador"
+                notice = "Cargando $label…"
+                val result = engine.loadModel(role, fileName)
+                result.fold(
+                    onSuccess = {
+                        loadedSuccessfully = true
+                        if (role == EngineRole.ORCHESTRATOR) orchestratorLoaded = true else narratorLoaded = true
+                        activeStory?.let { story ->
+                            val activityLabel = if (role == EngineRole.ORCHESTRATOR) "Orquestador" else "Narrador"
+                            recordActivity(story.id, "$activityLabel conectado", engine.modelInfo(role))
+                        }
+                        notice = "Modelo cargado correctamente en memoria. ${engine.modelInfo(role)}"
+                    },
+                    onFailure = { error ->
+                        if (role == EngineRole.ORCHESTRATOR) orchestratorLoaded = false else narratorLoaded = false
+                        notice = error.message ?: "No se pudo cargar el modelo."
+                    }
+                )
+            } catch (cancelled: CancellationException) {
+                notice = "La carga del modelo se ha cancelado."
+                throw cancelled
+            } catch (error: Exception) {
                 if (role == EngineRole.ORCHESTRATOR) orchestratorLoaded = false else narratorLoaded = false
-                notice = error.message ?: "No se pudo cargar el modelo."
+                notice = error.message ?: "Error inesperado al cargar el modelo."
+            } finally {
+                // A failed JNI call or coroutine cancellation must never leave
+                // both model buttons permanently disabled.
+                loadingRole = null
+                busy = false
             }
-            busy = false
-            if (role == EngineRole.ORCHESTRATOR && result.isSuccess) {
+            if (role == EngineRole.ORCHESTRATOR && loadedSuccessfully) {
                 activeStory?.let { resumePendingMemoryRecovery(it) }
             }
         }
@@ -1339,7 +1361,7 @@ class MainActivity : FragmentActivity() {
         Text("Orquestador", style = MaterialTheme.typography.titleSmall)
         ModelChoice(models.map { it.fileName }, orchestratorModel, { orchestratorModel = it })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = !busy && orchestratorModel.isNotBlank(), onClick = { load(EngineRole.ORCHESTRATOR, orchestratorModel) }, modifier = Modifier.weight(1f)) { Text(if (orchestratorLoaded) "Recargar" else "Cargar") }
+            Button(enabled = !busy && loadingRole == null && orchestratorModel.isNotBlank(), onClick = { load(EngineRole.ORCHESTRATOR, orchestratorModel) }, modifier = Modifier.weight(1f)) { Text(if (loadingRole == EngineRole.ORCHESTRATOR) "Cargando…" else if (orchestratorLoaded) "Recargar" else "Cargar") }
             OutlinedButton(enabled = !busy && !orchestratorActive && orchestratorLoaded, onClick = {
                 disconnectEngine(EngineRole.ORCHESTRATOR)
             }) { Text("Desconectar") }
@@ -1347,7 +1369,7 @@ class MainActivity : FragmentActivity() {
         Text("Narrador", style = MaterialTheme.typography.titleSmall)
         ModelChoice(models.map { it.fileName }, narratorModel, { narratorModel = it })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = !busy && narratorModel.isNotBlank(), onClick = { load(EngineRole.NARRATOR, narratorModel) }, modifier = Modifier.weight(1f)) { Text(if (narratorLoaded) "Recargar" else "Cargar") }
+            Button(enabled = !busy && loadingRole == null && narratorModel.isNotBlank(), onClick = { load(EngineRole.NARRATOR, narratorModel) }, modifier = Modifier.weight(1f)) { Text(if (loadingRole == EngineRole.NARRATOR) "Cargando…" else if (narratorLoaded) "Recargar" else "Cargar") }
             OutlinedButton(enabled = !busy && narratorLoaded, onClick = {
                 disconnectEngine(EngineRole.NARRATOR)
             }) { Text("Desconectar") }
