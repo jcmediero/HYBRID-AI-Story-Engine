@@ -3,6 +3,7 @@ package com.hybridai.storyengine.engine
 import android.content.Context
 import android.os.Build
 import android.os.PowerManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -78,7 +79,7 @@ class NativeLlamaEngine(
         get() = EngineRole.ORCHESTRATOR in loadedRoles && EngineRole.NARRATOR in loadedRoles
 
     suspend fun loadModel(role: EngineRole, fileName: String): Result<Unit> = withContext(Dispatchers.IO) {
-        mutex.withLock { runCatching {
+        mutex.withLock { try {
             require(fileName.matches(Regex("[A-Za-z0-9._-]+\\.gguf", RegexOption.IGNORE_CASE))) {
                 "Nombre de modelo no válido. Usa un archivo .gguf local."
             }
@@ -129,6 +130,11 @@ class NativeLlamaEngine(
             lastModelInfo = roleModelInfo
             handles[role] = handle
             loadedRoles = handles.keys.toSet()
+            Result.success(Unit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            Result.failure(error)
         } }
     }
 
