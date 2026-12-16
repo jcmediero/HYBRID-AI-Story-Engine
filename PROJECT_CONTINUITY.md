@@ -150,7 +150,13 @@ SpicyChat is a user-observed external benchmark: first response perceived around
 6. Bundle a meaningful device validation milestone; do not ask the user to install every intermediate APK.
 7. Only then return to controlled TTFT/prefill comparisons and narrative quality evaluation.
 
-## 10. Session handoff checklist
+## 10. Durable project documentation
+
+- `PROJECT_CONTINUITY.md` is the living session handoff: current state, validated history, blockers and next steps.
+- `DECISIONS.md` is the append-only architectural decision log: rationale, alternatives, trade-offs and revisit conditions.
+- Update both files when a material milestone or decision changes. Read both at the start of future development sessions, then verify live GitHub state and CI because documents can become stale.
+
+## 11. Session handoff checklist
 
 At the start of a new development session:
 - Read this file first.
