@@ -97,4 +97,14 @@ class OrchestratorSchedulingTest {
         ))
     }
 
+    @Test
+    fun olderRecoveryCannotReleaseNewerRecoveryMarker() {
+        assertFalse(mayReleaseRecoveryRun(activeRunToken = 12L, completingRunToken = 11L))
+    }
+
+    @Test
+    fun currentRecoveryCanReleaseItsOwnMarker() {
+        assertTrue(mayReleaseRecoveryRun(activeRunToken = 12L, completingRunToken = 12L))
+        assertFalse(mayReleaseRecoveryRun(activeRunToken = 0L, completingRunToken = 0L))
+    }
 }
