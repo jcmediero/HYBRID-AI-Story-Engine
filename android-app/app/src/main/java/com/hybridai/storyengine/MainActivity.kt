@@ -307,15 +307,15 @@ class MainActivity : FragmentActivity() {
                 }
 
                 val pendingSequences = plan.pendingMessages.map { it.sequence }.toSet()
-                val pendingHistory = plan.pendingMessages.joinToString("\\n") { message ->
+                val pendingHistory = plan.pendingMessages.joinToString("\n") { message ->
                     "${message.role.uppercase()}: ${message.text}"
                 }
                 val recentHistory = plan.recentContext
                     .filterNot { it.sequence in pendingSequences }
-                    .joinToString("\\n") { message ->
+                    .joinToString("\n") { message ->
                         "${message.role.uppercase()}: ${message.text}"
                     }.takeLast(600)
-                val sceneText = (pendingHistory + "\\n" + recentHistory).takeLast(5000)
+                val sceneText = (pendingHistory + "\n" + recentHistory).takeLast(5000)
                 val relevantBlocks = previousArchive.selectForScene(
                     sceneText,
                     (listOf(story.characterName) + previousMemory.characters.map { it.substringBefore(":").trim() })
