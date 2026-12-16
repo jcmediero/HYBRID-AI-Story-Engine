@@ -1485,7 +1485,7 @@ class MainActivity : FragmentActivity() {
                 expanded = narratorStyleMenuExpanded,
                 onDismissRequest = { narratorStyleMenuExpanded = false }
             ) {
-                NarratorStyleProfile.entries.forEach { profile ->
+                NarratorStyleProfile.values().forEach { profile ->
                     DropdownMenuItem(
                         text = {
                             Column {
