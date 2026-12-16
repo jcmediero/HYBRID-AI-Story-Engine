@@ -78,6 +78,32 @@ class OrchestratorRecoveryPlannerTest {
         }
     }
 
+
+    @Test
+    fun limitsPendingBatchByCharactersWithoutSplittingMessages() {
+        val history = listOf(
+            RecoveryMessage(1L, "user", "a".repeat(900)),
+            RecoveryMessage(2L, "assistant", "b".repeat(900)),
+            RecoveryMessage(3L, "user", "c".repeat(100))
+        )
+        val batch = OrchestratorRecoveryPlanner.plan(
+            history, lastProcessedSequence = 0L, maxBatchSize = 3, maxBatchChars = 1000
+        )
+        assertEquals(listOf(1L), batch.pendingMessages.map { it.sequence })
+        assertEquals(1L, batch.nextCursor)
+        assertTrue(batch.hasMorePending)
+    }
+
+    @Test
+    fun retainsAnOversizedFirstMessageIntactForSafeDeferral() {
+        val history = listOf(RecoveryMessage(1L, "user", "x".repeat(1200)))
+        val batch = OrchestratorRecoveryPlanner.plan(
+            history, lastProcessedSequence = 0L, maxBatchChars = 500
+        )
+        assertEquals("x".repeat(1200), batch.pendingMessages.single().text)
+        assertEquals(1L, batch.nextCursor)
+    }
+
     @Test
     fun invalidBatchLimitsAreRejected() {
         try {
