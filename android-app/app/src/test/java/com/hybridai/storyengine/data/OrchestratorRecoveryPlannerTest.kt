@@ -178,7 +178,7 @@ class OrchestratorRecoveryPlannerTest {
             speakerName = "Al jugador"
         )
         assertEquals("DIÁLOGO DE Aria: No pienso marcharme.", dialogue.toOrchestratorTranscript())
-        assertTrue(aside.toOrchestratorTranscript().contains("NO CANON"))
+        assertTrue(aside.toOrchestratorTranscript().isBlank())
         assertFalse(aside.toOrchestratorTranscript().contains("[["))
     }
 }
