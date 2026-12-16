@@ -47,4 +47,54 @@ class OrchestratorSchedulingTest {
             orchestratorActive = false
         ))
     }
+    @Test
+    fun staleBackgroundTurnCannotStartOrchestratorAfterPromptPreparation() {
+        assertFalse(mayStartOrchestratorWork(
+            turnIsCurrent = false,
+            narratorBusy = false,
+            historyMutationInProgress = false,
+            orchestratorBusy = false
+        ))
+    }
+
+    @Test
+    fun backgroundOrchestratorCannotStartWhileNarratorIsBusy() {
+        assertFalse(mayStartOrchestratorWork(
+            turnIsCurrent = true,
+            narratorBusy = true,
+            historyMutationInProgress = false,
+            orchestratorBusy = false
+        ))
+    }
+
+    @Test
+    fun backgroundOrchestratorCannotStartDuringHistoryMutation() {
+        assertFalse(mayStartOrchestratorWork(
+            turnIsCurrent = true,
+            narratorBusy = false,
+            historyMutationInProgress = true,
+            orchestratorBusy = false
+        ))
+    }
+
+    @Test
+    fun duplicateBackgroundOrchestratorStartIsRejected() {
+        assertFalse(mayStartOrchestratorWork(
+            turnIsCurrent = true,
+            narratorBusy = false,
+            historyMutationInProgress = false,
+            orchestratorBusy = true
+        ))
+    }
+
+    @Test
+    fun currentIdleTurnMayStartOrchestrator() {
+        assertTrue(mayStartOrchestratorWork(
+            turnIsCurrent = true,
+            narratorBusy = false,
+            historyMutationInProgress = false,
+            orchestratorBusy = false
+        ))
+    }
+
 }
