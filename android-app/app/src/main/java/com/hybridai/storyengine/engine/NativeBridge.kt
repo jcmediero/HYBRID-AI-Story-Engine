@@ -11,7 +11,8 @@ class NativeBridge {
         modelPath: String,
         contextSize: Int,
         threadCount: Int,
-        gpuLayers: Int
+        gpuLayers: Int,
+        backendDirectory: String
     ): Long
 
     external fun nativeModelInfo(handle: Long): String
