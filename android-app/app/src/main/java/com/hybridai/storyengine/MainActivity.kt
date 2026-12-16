@@ -2104,9 +2104,22 @@ private fun StoryChatScreen(
                     modifier = Modifier.fillMaxWidth(0.92f)
                 ) {
                     Column(Modifier.padding(12.dp)) {
-                        Text("NARRADOR · EN DIRECTO", style = MaterialTheme.typography.labelSmall)
-                        Spacer(Modifier.height(4.dp))
-                        Text(streamingText, style = MaterialTheme.typography.bodyMedium)
+                        splitNarrativeSegments(streamingText, story).forEach { segment ->
+                            val kind = ChatSegmentKind.fromKey(segment.kind)
+                            Text(
+                                when (kind) {
+                                    ChatSegmentKind.CHARACTER_DIALOGUE -> segment.speakerName.ifBlank { "PERSONAJE" }
+                                    ChatSegmentKind.NARRATOR_ASIDE -> "NARRADOR · ${segment.speakerName}"
+                                    ChatSegmentKind.NARRATOR_CHARACTER -> segment.speakerName.ifBlank { "NARRADOR" }
+                                    else -> "NARRADOR · EN DIRECTO"
+                                },
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                            Text(
+                                segment.text,
+                                style = if (kind == ChatSegmentKind.NARRATOR_ASIDE) MaterialTheme.typography.bodyMedium.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic) else MaterialTheme.typography.bodyMedium
+                            )
+                        }
                     }
                 }
             }
