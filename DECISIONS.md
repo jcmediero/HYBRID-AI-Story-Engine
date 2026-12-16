@@ -86,6 +86,16 @@
 
 ---
 
+## ADR-008 · Single-object balanced extraction for Orchestrator output
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Decision:** Parse one balanced top-level JSON object from Orchestrator output, respecting quoted strings and escapes. Permit ordinary explanatory text around it, but reject concatenated objects and stray braces outside it. Use the same extractor for canonical memory, personality proposals and segmented memory.
+- **Context:** The previous first-opening/last-closing-brace approach could accidentally combine multiple objects or be confused by braces embedded in string values. Separate extraction logic across memory layers also risks inconsistent acceptance.
+- **Alternatives considered:** Continue using first/last brace indices; duplicate ad hoc parsing in each subsystem; require the model to emit absolutely no surrounding text.
+- **Consequences / trade-offs:** A small linear scan adds negligible work to the background Orchestrator path and improves integrity. Some ambiguous outputs that might previously have been partially accepted are now rejected and retried.
+- **Revisit when:** The Orchestrator adopts a transport with explicit structured-output boundaries or typed tool output.
+
 ## Future entries
 
 Add a new ADR for decisions that materially affect architecture, data integrity, performance, compatibility, security or user-facing product behavior. Do not create an ADR for routine implementation details.

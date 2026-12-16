@@ -310,10 +310,8 @@ data class SegmentedStoryMemory(
 
         /** Accepts the Orchestrator's JSON response while preserving older blocks. */
         fun mergeOrchestratorJson(raw: String, previous: SegmentedStoryMemory): SegmentedStoryMemory {
-            val start = raw.indexOf('{')
-            val end = raw.lastIndexOf('}')
-            if (start < 0 || end <= start) return previous
-            val parsed = fromJson(raw.substring(start, end + 1)) ?: return previous
+            val objectText = OrchestratorJsonExtractor.extractSingleObject(raw) ?: return previous
+            val parsed = fromJson(objectText) ?: return previous
             return previous.merge(parsed)
         }
     }

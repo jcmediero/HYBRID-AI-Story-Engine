@@ -108,7 +108,7 @@ SpicyChat is a user-observed external benchmark: first response perceived around
 - Alpha63: optional storyline and lightweight memory bridge.
 - Alpha64: native backend packaging/load fix. `useLegacyPackaging = true` extracts dynamic CPU backend .so files. APK inspected; user later confirmed Alpha65 model loading works.
 - Alpha65: device capability foundation. User confirmed buttons/model loading and provided runtime hardware/backend diagnostics.
-- Alpha66: available-memory snapshot before model load. Source and tests were added; CI run 49827848325 completed successfully, JVM tests and APK build passed. However CI reported persistent signing secrets incomplete and warned that APK used ephemeral runner debug key. Artifact downloaded but must be inspected before any claim about signing or update compatibility. Do not hand it out as an update APK without certificate comparison.
+- Alpha66: available-memory snapshot before model load. CI run 49827848325 passed. The previous CI log was initially interpreted as missing persistent signing secrets; keep its artifact out of update workflows unless its certificate is independently compared.
 
 ## 7. Current active branches / pull requests (as of 2026-12-16)
 
@@ -119,14 +119,25 @@ SpicyChat is a user-observed external benchmark: first response perceived around
   - Diagnostic only; no memory-driven policy changes.
   - CI passed (run 49827848325), but persistent signing secrets were incomplete. Inspect artifact if needed; do not assume update-compatible.
 
+- PR #87, Alpha68: https://github.com/jcmediero/HYBRID-AI-Story-Engine/pull/87
+  - Branch: `experiment/alpha82-balanced-orchestrator-json`
+  - Base: Alpha67 branch `experiment/alpha81-orchestrator-invalid-output-guard`.
+  - Version 1.5.0-alpha.68, versionCode 84.
+  - Adds a shared balanced JSON extractor used by canonical, personality and segmented memory parsing.
+  - Accepts one complete object with ordinary prose around it; respects braces inside strings and escaped quotes; rejects truncation, multiple objects and stray braces.
+  - Adds 8 extractor tests plus 2 strict parser integration regressions.
+  - CI run 49847459779 is in progress; recheck result before claiming validation.
+  - Draft PR, not merged. Main untouched.
+
 - PR #86, Alpha67: https://github.com/jcmediero/HYBRID-AI-Story-Engine/pull/86
   - Branch: `experiment/alpha81-orchestrator-invalid-output-guard`
   - Base: `experiment/alpha80-available-memory-diagnostics`
   - Version 1.5.0-alpha.67, versionCode 83.
   - Change: personality proposals are only merged when the complete Orchestrator response passes strict `StoryMemory.fromOrchestratorJson` validation. Invalid/truncated output cannot persist partial personality proposals while canonical memory remains pending.
   - No inference, prompt, KV, sampling, thread, batch, quantization, backend, thermal or Narrator scheduling changes.
-  - CI run 49842957377, job 153581215616, completed success. JVM regression tests, native source check, APK build and artifact upload all passed.
-  - The job log's executed output says `Persistent APK signing configured.` The log also contains the warning branch text as part of the shell script display, so do not interpret that source line alone as evidence secrets were missing. Still compare the built APK certificate with the established certificate before handing it out as an update.
+  - CI run 49842957377, job 153581215616, passed before a subsequent cleanup removed an unreachable personality-only persistence branch. The Alpha68 build includes that cleanup.
+  - APK artifact was inspected: 30,673,739 bytes, SHA256 `4fdadc401bdeda1f7a90763c4824089a0fcda03d22133c16ba51362828e00bc1`.
+  - APK signing v2 certificate SHA256 `e1866a3b102f7cac2b9bb5651281d5f206ceaee17b529f27531e90b9a5ede829`, matching the established update identity. ZIP integrity and seven ARM64 native libraries verified.
   - CI emitted 13 existing llama.cpp deprecated API warnings; no build failure.
   - PR is draft, open, not merged. Main untouched.
 
@@ -144,13 +155,12 @@ SpicyChat is a user-observed external benchmark: first response perceived around
 
 ## 9. Next work sequence
 
-1. Recheck Alpha67 CI job/run and inspect all test/build logs.
-2. Review Alpha67 diff and strict parser edge cases; add focused tests for invalid output and proposal gating if practical.
-3. Inspect Alpha66 artifact/signature if still useful; resolve signing secret setup only through repository Actions settings, never request credentials in chat.
-4. Continue Orchestrator durability work: cancellation/stale ticket, failed commit, crash recovery, cursor monotonicity and pending backlog.
-5. Add fault-injection tests before requesting manual testing.
-6. Bundle a meaningful device validation milestone; do not ask the user to install every intermediate APK.
-7. Only then return to controlled TTFT/prefill comparisons and narrative quality evaluation.
+1. Recheck Alpha68 CI job/run and inspect all test/build logs.
+2. Review balanced JSON extraction and strict parser integration; keep the extractor shared across memory layers.
+3. Continue Orchestrator durability work: cancellation/stale ticket, failed commit, crash recovery, cursor monotonicity and pending backlog.
+4. Add fault-injection tests before requesting manual testing.
+5. Bundle a meaningful device validation milestone; do not ask the user to install every intermediate APK.
+6. Only then return to controlled TTFT/prefill comparisons and narrative quality evaluation.
 
 ## 10. Durable project documentation
 

@@ -55,6 +55,20 @@ class StoryMemoryValidationTest {
     }
 
     @Test
+    fun acceptsBracesInsideJsonStringValues() {
+        val withBraces = completeEmptyResponse.replace(
+            "\"summary\": \"\"",
+            "\"summary\": \"La puerta tiene {dos} símbolos\""
+        )
+        assertNotNull(StoryMemory.fromOrchestratorJson(withBraces))
+    }
+
+    @Test
+    fun rejectsTwoConcatenatedCompleteMemoryObjects() {
+        assertNull(StoryMemory.fromOrchestratorJson(completeEmptyResponse + completeEmptyResponse))
+    }
+
+    @Test
     fun acceptsValidCharacterDevelopmentAndMemoryBlock() {
         val populated = completeEmptyResponse
             .replace(

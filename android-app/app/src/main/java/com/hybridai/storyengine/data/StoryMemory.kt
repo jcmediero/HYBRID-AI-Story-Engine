@@ -60,10 +60,9 @@ data class StoryMemory(
          * otherwise the recovery cursor could skip an unprocessed batch.
          */
         fun fromOrchestratorJson(raw: String): StoryMemory? = runCatching {
-            val start = raw.indexOf("{")
-            val end = raw.lastIndexOf("}")
-            require(start >= 0 && end > start) { "El Orquestador no devolvió un objeto JSON." }
-            val json = JSONObject(raw.substring(start, end + 1))
+            val objectText = OrchestratorJsonExtractor.extractSingleObject(raw)
+                ?: error("El Orquestador no devolvió un único objeto JSON completo.")
+            val json = JSONObject(objectText)
             val requiredStrings = listOf("summary", "protagonist_background")
             val requiredArrays = listOf(
                 "characters", "relationships", "facts", "locations", "open_threads",
@@ -113,10 +112,9 @@ data class StoryMemory(
         }.getOrNull()
 
         fun fromJson(raw: String): StoryMemory? = runCatching {
-            val start = raw.indexOf("{")
-            val end = raw.lastIndexOf("}")
-            require(start >= 0 && end > start) { "El Orquestador no devolvió un objeto JSON." }
-            val json = JSONObject(raw.substring(start, end + 1))
+            val objectText = OrchestratorJsonExtractor.extractSingleObject(raw)
+                ?: error("La memoria persistida no contiene un único objeto JSON completo.")
+            val json = JSONObject(objectText)
             fun strings(key: String): List<String> {
                 val array = json.optJSONArray(key) ?: JSONArray()
                 return (0 until array.length()).mapNotNull { index ->
