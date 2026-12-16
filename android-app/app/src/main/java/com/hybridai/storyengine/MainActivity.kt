@@ -2027,8 +2027,6 @@ private fun StoryChatScreen(
                 )
                 Text(NarratorIntensity.fromKey(story.narratorIntensity).description, style = MaterialTheme.typography.bodySmall)
             }
-                }
-            }
             }
         }
         HorizontalDivider()
