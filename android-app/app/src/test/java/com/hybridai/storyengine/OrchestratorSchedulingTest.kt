@@ -51,6 +51,7 @@ class OrchestratorSchedulingTest {
     fun staleBackgroundTurnCannotStartOrchestratorAfterPromptPreparation() {
         assertFalse(mayStartOrchestratorWork(
             turnIsCurrent = false,
+            storyIsActive = true,
             narratorBusy = false,
             historyMutationInProgress = false,
             orchestratorBusy = false
@@ -61,6 +62,7 @@ class OrchestratorSchedulingTest {
     fun backgroundOrchestratorCannotStartWhileNarratorIsBusy() {
         assertFalse(mayStartOrchestratorWork(
             turnIsCurrent = true,
+            storyIsActive = true,
             narratorBusy = true,
             historyMutationInProgress = false,
             orchestratorBusy = false
@@ -71,6 +73,7 @@ class OrchestratorSchedulingTest {
     fun backgroundOrchestratorCannotStartDuringHistoryMutation() {
         assertFalse(mayStartOrchestratorWork(
             turnIsCurrent = true,
+            storyIsActive = true,
             narratorBusy = false,
             historyMutationInProgress = true,
             orchestratorBusy = false
@@ -81,6 +84,7 @@ class OrchestratorSchedulingTest {
     fun duplicateBackgroundOrchestratorStartIsRejected() {
         assertFalse(mayStartOrchestratorWork(
             turnIsCurrent = true,
+            storyIsActive = true,
             narratorBusy = false,
             historyMutationInProgress = false,
             orchestratorBusy = true
@@ -88,9 +92,21 @@ class OrchestratorSchedulingTest {
     }
 
     @Test
+    fun recoveryCannotStartAfterItsStoryIsClosed() {
+        assertFalse(mayStartOrchestratorWork(
+            turnIsCurrent = true,
+            storyIsActive = false,
+            narratorBusy = false,
+            historyMutationInProgress = false,
+            orchestratorBusy = false
+        ))
+    }
+
+    @Test
     fun currentIdleTurnMayStartOrchestrator() {
         assertTrue(mayStartOrchestratorWork(
             turnIsCurrent = true,
+            storyIsActive = true,
             narratorBusy = false,
             historyMutationInProgress = false,
             orchestratorBusy = false
