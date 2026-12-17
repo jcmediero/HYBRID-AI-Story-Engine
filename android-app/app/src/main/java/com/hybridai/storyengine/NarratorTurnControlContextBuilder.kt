@@ -50,6 +50,9 @@ internal object NarratorTurnControlContextBuilder {
     private val MARKED_REPORT_PATTERN = Regex(
         "\\b(?:dijo que|informa que|afirma que|explica que|cuenta que|pregunta si|vio como|escucho que)\\b"
     )
+    private val ORDER_CUE_PATTERN = Regex(
+        "\\b(?:ordeno|ordenad|marchad|marchen|destruye|destruid|destruyan|ataca|atacad|ataquen|defiende|defended|defiendan|vigila|vigilad|vigilen|guia|guiad|guiara|guiaras|ve a|vete a|id a|trae|traed|traigan|lleva|llevad|retira|retirad|protege|proteged|refuerza|reforzad|investiga|investigad|comunica|comunicad|convoca|convocad|envia|enviad|asigna|asignad|acompaname|acompanadme)\\b"
+    )
     private val COORDINATION_WORDS_PATTERN = Regex("\\b(?:y|e|a|al|oye|escucha|digo)\\b")
     private val NON_WORD_PATTERN = Regex("[^\\p{L}\\p{N}]+")
     private val DIACRITICS_PATTERN = Regex("\\p{Mn}+")
@@ -104,11 +107,13 @@ internal object NarratorTurnControlContextBuilder {
         // Permanent sovereignty and NPC-autonomy contracts already live in
         // NarratorCoreRules. Do not duplicate them in every turn: keep this
         // context focused on dynamic facts (addressed NPCs and scene presence).
+        if (ORDER_CUE_PATTERN.containsMatchIn(normalize(currentAction))) {
+            lines += "FIDELIDAD A LAS ÓRDENES: conserva exactamente destinatarios, objetivo, cantidades, reparto de tropas o recursos, destino y plazo indicados por el jugador. Nunca cambies cifras ni reasignes recursos. Una orden no equivale a una misión cumplida: narra su aceptación, preparación o inicio, pero no declares victoria, destrucción, rendición ni otros resultados futuros como hechos consumados sin que la historia los haya mostrado."
+        }
         if (addressed.isNotEmpty()) {
             val names = addressed.joinToString(", ") { it.character.name }
             lines += "INTERLOCUTORES DIRECTOS: $names."
             lines += "RESPUESTA EN VOZ PROPIA OBLIGATORIA: cada interlocutor debe contestar directamente a la pregunta, petición u orden del jugador mediante diálogo con su identidad. Usa para cada uno el formato [[D:Nombre]]respuesta propia[[/D]], sustituyendo Nombre por su nombre canónico exacto. Si se interpela a varios, incluye un bloque de diálogo independiente para cada uno; no los fusiones en una respuesta colectiva ni sustituyas sus voces por un resumen del Narrador. No repitas la pregunta del jugador. Si un interlocutor no puede responder por una ausencia o impedimento ya establecido en el canon, explica brevemente ese impedimento sin hacerlo aparecer ni inventar una llegada."
-            lines += "FIDELIDAD A LAS ÓRDENES: conserva exactamente destinatarios, objetivo, cantidades, reparto de tropas o recursos, destino y plazo indicados por el jugador. Nunca cambies cifras ni reasignes recursos. Una orden no equivale a una misión cumplida: narra su aceptación, preparación o inicio, pero no declares victoria, destrucción, rendición ni otros resultados futuros como hechos consumados sin que la historia los haya mostrado."
         }
 
         val absent = preparedCharacters.filter { presence[it.character.id] == false }
