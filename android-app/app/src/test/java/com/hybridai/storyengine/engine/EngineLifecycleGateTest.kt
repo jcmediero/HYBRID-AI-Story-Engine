@@ -6,44 +6,58 @@ import org.junit.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class EngineLifecycleGateTest {
     @Test
-    fun closeDefersHandleReleaseUntilActiveNativeOperationExits() {
+    fun independentModelSessionsCanRunConcurrently() {
         val gate = EngineLifecycleGate()
-        val operationStarted = CountDownLatch(1)
-        val finishOperation = CountDownLatch(1)
-        val closeReturned = CountDownLatch(1)
-        val handleReleased = AtomicBoolean(false)
-
-        val operation = Thread {
-            gate.withOpenSession {
-                operationStarted.countDown()
-                check(finishOperation.await(5, TimeUnit.SECONDS))
-            }
+        val entered = CountDownLatch(2)
+        val release = CountDownLatch(1)
+        val active = AtomicInteger(0)
+        val maximumActive = AtomicInteger(0)
+        val workers = (1..2).map {
+            Thread {
+                gate.withOpenSession {
+                    val now = active.incrementAndGet()
+                    maximumActive.updateAndGet { previous -> maxOf(previous, now) }
+                    entered.countDown()
+                    check(release.await(5, TimeUnit.SECONDS))
+                    active.decrementAndGet()
+                }
+            }.also { it.start() }
         }
-        operation.start()
-        assertTrue(operationStarted.await(5, TimeUnit.SECONDS))
-
-        gate.closeOnce { handleReleased.set(true) }
-        closeReturned.countDown()
-        assertTrue(closeReturned.await(100, TimeUnit.MILLISECONDS))
-        assertFalse("native handle must remain alive during JNI use", handleReleased.get())
-
-        finishOperation.countDown()
-        operation.join(5000)
-        assertFalse(operation.isAlive)
-        assertTrue("deferred cleanup must run after JNI returns", handleReleased.get())
+        assertTrue("both model sessions should enter concurrently", entered.await(5, TimeUnit.SECONDS))
+        release.countDown()
+        workers.forEach { it.join(5000) }
+        assertTrue(maximumActive.get() == 2)
     }
 
     @Test
-    fun closedEngineRejectsNewOperationsAndCloseIsIdempotent() {
+    fun closeDefersHandleReleaseUntilActiveOperationsExit() {
+        val gate = EngineLifecycleGate()
+        val entered = CountDownLatch(2)
+        val finish = CountDownLatch(1)
+        val released = AtomicBoolean(false)
+        val workers = (1..2).map {
+            Thread { gate.withOpenSession { entered.countDown(); check(finish.await(5, TimeUnit.SECONDS)) } }
+                .also { it.start() }
+        }
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        gate.closeOnce { released.set(true) }
+        assertFalse("handles remain alive while inference is active", released.get())
+        finish.countDown()
+        workers.forEach { it.join(5000) }
+        assertTrue(released.get())
+    }
+
+    @Test
+    fun closeIsIdempotentAndRejectsNewOperations() {
         val gate = EngineLifecycleGate()
         var releaseCount = 0
         gate.closeOnce { releaseCount++ }
         gate.closeOnce { releaseCount++ }
         assertTrue(releaseCount == 1)
-
         try {
             gate.withOpenSession { throw AssertionError("closed engine must reject work") }
             throw AssertionError("Expected closed engine to reject work")
