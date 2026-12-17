@@ -92,6 +92,16 @@ class NarratorTurnControlContextBuilderTest {
     }
 
     @Test
+    fun reportedDepartureDoesNotRemoveTheReportedCharacterFromScene() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = "Murray informa que Liana desapareció.")),
+            currentAction = "Liana, responde"
+        )
+        assertFalse(context.contains("FUERA DE ESCENA"))
+    }
+
+    @Test
     fun currentPlayerActionCanExplicitlyBringBackAnAbsentCharacter() {
         val context = NarratorTurnControlContextBuilder.build(
             characters = characters,
