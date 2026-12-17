@@ -56,6 +56,26 @@ class NarrativeSpeakerIdentityTest {
             segments.single().speakerId
         )
     }
+
+    @Test
+    fun catalogSpeakersKeepTheirOwnCanonicalIdentityInMultiNpcDialogue() {
+        val murray = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
+            "story-1", "Murray", "General", "Veterano de frontera"
+        )!!
+        val belfish = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
+            "story-1", "Belfish", "Ogra", "Comandante de dos cabezas"
+        )!!
+        val story = Story(title = "Test", premise = "", id = "story-1", characters = listOf(murray, belfish))
+        val segments = splitNarrativeSegments(
+            "[[D:Murray]]La frontera resiste.[[/D]] [[D:Belfish]]Los humanos retroceden.[[/D]]",
+            story
+        )
+
+        assertEquals(listOf("Murray", "Belfish"), segments.map { it.speakerName })
+        assertEquals(listOf(murray.id, belfish.id), segments.map { it.speakerId })
+        assertNotEquals(segments[0].speakerId, segments[1].speakerId)
+    }
+
     @Test
     fun legacyChatMessagesKeepAnEmptySpeakerIdentity() {
         val legacy = ChatMessage(role = "assistant", text = "La puerta se abre.")
