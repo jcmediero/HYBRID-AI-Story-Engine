@@ -15,7 +15,6 @@ import java.util.Locale
 internal object NarratorTurnControlContextBuilder {
 
     private data class NamePattern(
-        val raw: String,
         val normalized: String,
         val boundary: Regex,
         val directPunctuation: Regex,
@@ -42,6 +41,7 @@ internal object NarratorTurnControlContextBuilder {
         "se unio", "acudio", "acompaname", "acompanadme", "ven", "venid", "unete"
     ).map { PresenceVerb(Regex("(?<![\\p{L}\\p{N}])${Regex.escape(it)}(?![\\p{L}\\p{N}])"), true) }
 
+    private val PRESENCE_VERBS = DEPARTURE_VERBS + ARRIVAL_VERBS
     private val EXCLUSIVE_PAIR_PATTERN = Regex(
         "\\bsolo nosotros\\b|\\bsolo tu y yo\\b|\\bsolo ella y yo\\b|\\bsolo el y yo\\b"
     )
@@ -157,7 +157,7 @@ internal object NarratorTurnControlContextBuilder {
             var residue = prefix
             allNames.forEach { name -> residue = name.boundary.replace(residue, " ") }
             residue = COORDINATION_WORDS_PATTERN.replace(residue, " ")
-                .let(NON_WORD_PATTERN::replace)
+                .let { NON_WORD_PATTERN.replace(it, " ") }
                 .trim()
             if (residue.isEmpty()) namesInPrefix.forEach { matched += it.character.id }
         }
@@ -173,10 +173,9 @@ internal object NarratorTurnControlContextBuilder {
     ): Boolean? {
         data class Event(val position: Int, val present: Boolean)
         val events = mutableListOf<Event>()
-        val presenceVerbs = DEPARTURE_VERBS + ARRIVAL_VERBS
         names.forEach { name ->
             name.boundary.findAll(text).forEach { nameMatch ->
-                presenceVerbs.forEach { verb ->
+                PRESENCE_VERBS.forEach { verb ->
                     val after = text.substring(nameMatch.range.last + 1, minOf(text.length, nameMatch.range.last + 101))
                     val before = text.substring(maxOf(0, nameMatch.range.first - 100), nameMatch.range.first)
                     val afterMatch = verb.pattern.find(after)
@@ -228,7 +227,6 @@ internal object NarratorTurnControlContextBuilder {
         val escaped = Regex.escape(normalized)
         val boundary = Regex("(?<![\\p{L}\\p{N}])$escaped(?![\\p{L}\\p{N}])")
         return NamePattern(
-            raw = rawName,
             normalized = normalized,
             boundary = boundary,
             directPunctuation = Regex(
