@@ -86,6 +86,18 @@ class NarratorTurnControlContextBuilderTest {
         assertTrue(context.contains("Belfish"))
     }
 
+
+    @Test
+    fun seeingAnotherCharacterDoesNotCountAsLeavingTheScene() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = "Murray ve a Belfish junto a la puerta.")),
+            currentAction = "Murray ve a Belfish junto a la puerta."
+        )
+
+        assertFalse(context.contains("FUERA DE ESCENA"))
+    }
+
     @Test
     fun coordinatedMarchOrderSendsEveryNamedNpcOutOfTheScene() {
         val command = "Murray y Belfish, destruid la resistencia fronteriza, podéis llevaros 8000 soldados, marchad inmediatamente."
