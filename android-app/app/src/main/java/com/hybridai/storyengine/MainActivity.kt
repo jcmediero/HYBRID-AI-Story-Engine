@@ -220,13 +220,20 @@ class MainActivity : FragmentActivity() {
 
     LaunchedEffect(stories) {
         val countsBeforeLoad = messageCounts.toMap()
-        val loadedCounts = withContext(Dispatchers.IO) {
-            stories.associate { story -> story.id to vault.readMessageCount(story.id) }
+        val countResults = withContext(Dispatchers.IO) {
+            stories.map { story ->
+                story.id to runCatching { vault.readMessageCount(story.id) }
+            }
         }
         // Preserve counts changed by persist() or deletion while I/O was running.
-        loadedCounts.forEach { (storyId, count) ->
-            if (messageCounts[storyId] == countsBeforeLoad[storyId]) {
-                messageCounts[storyId] = count
+        // A corrupt legacy manifest must not crash the story list or masquerade as zero.
+        countResults.forEach { (storyId, result) ->
+            result.onSuccess { count ->
+                if (messageCounts[storyId] == countsBeforeLoad[storyId]) {
+                    messageCounts[storyId] = count
+                }
+            }.onFailure { error ->
+                notice = error.message ?: "No se pudo leer el contador de mensajes de una historia. Sus datos se conservan."
             }
         }
     }
