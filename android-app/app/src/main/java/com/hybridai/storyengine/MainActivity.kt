@@ -222,12 +222,12 @@ class MainActivity : FragmentActivity() {
                 val answer = withContext(Dispatchers.Default) { engine.generate(narratorPrompt, EngineRole.NARRATOR) }.trim()
                 check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
                 persist(updated + ChatMessage(role = "assistant", text = answer))
-                notice = "Respuesta guardada en la historia."
+                notice = "Respuesta guardada en la historia." + engine.lastMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
             } catch (error: GenerationCancelledException) {
                 val partial = error.partialText.trim()
                 if (narratorPhase && partial.isNotBlank()) {
                     persist(updated + ChatMessage(role = "assistant", text = partial))
-                    notice = "Generación detenida. Se ha guardado la respuesta parcial."
+                    notice = "Generación detenida. Se ha guardado la respuesta parcial." + engine.lastMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
                 } else {
                     notice = "Generación detenida."
                 }

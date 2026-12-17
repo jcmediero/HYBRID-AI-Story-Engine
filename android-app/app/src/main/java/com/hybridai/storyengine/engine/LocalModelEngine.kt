@@ -31,6 +31,8 @@ class NativeLlamaEngine(
     private val bridge: NativeBridge = NativeBridge()
 ) : LocalModelEngine, AutoCloseable {
     private val modelsDir = File(context.filesDir, "models").canonicalFile.apply { mkdirs() }
+    @Volatile var lastMetrics: String = ""
+        private set
     private val handles = mutableMapOf<EngineRole, Long>()
     private val lifecycleGate = EngineLifecycleGate()
     @Volatile private var loadedRoles: Set<EngineRole> = emptySet()
@@ -67,6 +69,7 @@ class NativeLlamaEngine(
             val temperature = if (role == EngineRole.ORCHESTRATOR) 0.2f else 0.85f
             bridge.nativeResetCancellation(handle)
             val result = bridge.nativeGenerate(handle, prompt, config.maxTokens.coerceIn(1, 4096), temperature)
+            lastMetrics = bridge.nativeLastMetrics()
             if (result.startsWith("HYBRID_CANCELLED:")) {
                 throw GenerationCancelledException(result.removePrefix("HYBRID_CANCELLED:"))
             }

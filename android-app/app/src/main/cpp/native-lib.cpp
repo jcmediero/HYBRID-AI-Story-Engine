@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -18,6 +19,7 @@ std::mutex g_mutex;
 std::mutex g_model_load_mutex;
 std::mutex g_backend_mutex;
 thread_local std::string g_last_error = "llama.cpp no está incluido. Añade el código upstream revisado en app/src/main/cpp/llama.cpp.";
+thread_local std::string g_last_metrics;
 #ifdef HYBRID_WITH_LLAMA_CPP
 struct ModelSession {
     std::mutex inference_mutex;
@@ -38,6 +40,16 @@ struct ModelSession {
 bool hybrid_abort_callback(void * user_data) {
     auto * session = static_cast<ModelSession *>(user_data);
     return session && session->cancel_requested.load(std::memory_order_relaxed);
+}
+std::string make_metrics(size_t prompt_tokens, size_t reused_tokens, int generated_tokens,
+                         long long prefill_ms, long long generation_ms) {
+    const double tokens_per_second = generation_ms > 0
+        ? static_cast<double>(generated_tokens) * 1000.0 / static_cast<double>(generation_ms)
+        : 0.0;
+    return "Prompt " + std::to_string(prompt_tokens) + " tokens · reutilizados " +
+        std::to_string(reused_tokens) + " · prefill " + std::to_string(prefill_ms) +
+        " ms · " + std::to_string(generated_tokens) + " tokens · " +
+        std::to_string(tokens_per_second) + " tok/s";
 }
 std::unordered_map<jlong, std::shared_ptr<ModelSession>> g_sessions;
 jlong g_next_handle = 1;
@@ -122,6 +134,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         session = found->second;
     }
     std::lock_guard<std::mutex> inference_lock(session->inference_mutex);
+    g_last_metrics.clear();
     ModelSession * active_session = session.get();
     try {
         ModelSession & s = *session;
@@ -220,12 +233,17 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             batch.logits[batch_index] = (i == tokens.size() - 1);
         }
         batch.n_tokens = static_cast<int32_t>(new_prompt_tokens);
+        const auto prefill_started = std::chrono::steady_clock::now();
         int decode_status = llama_decode(s.context, batch);
+        const auto prefill_finished = std::chrono::steady_clock::now();
+        const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            prefill_finished - prefill_started).count();
         if (decode_status == 2 || s.cancel_requested.load(std::memory_order_relaxed)) {
             llama_batch_free(batch);
             llama_memory_clear(memory, true);
             s.cache_valid = false;
             s.cached_prompt_tokens.clear();
+            g_last_metrics = make_metrics(tokens.size(), reuse_tokens, 0, prefill_ms, 0);
             g_last_error.clear();
             return to_java(env, "HYBRID_CANCELLED:");
         }
@@ -234,11 +252,14 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         s.cache_valid = true;
         std::string output;
         std::vector<char> piece(8192);
+        int generated_tokens = 0;
+        const auto generation_started = std::chrono::steady_clock::now();
         bool cancelled = false;
         for (int i = 0; i < limit; ++i) {
             if (s.cancel_requested.load(std::memory_order_relaxed)) { cancelled = true; break; }
             const llama_token token = llama_sampler_sample(s.sampler, s.context, -1);
             if (llama_vocab_is_eog(s.vocab, token)) break;
+            ++generated_tokens;
             const int n_piece = llama_token_to_piece(s.vocab, token, piece.data(), static_cast<int32_t>(piece.size()), 0, true);
             if (n_piece < 0) throw std::runtime_error("No se pudo convertir un token a texto.");
             output.append(piece.data(), static_cast<size_t>(n_piece));
@@ -256,6 +277,10 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         }
         llama_batch_free(batch);
         cancelled = cancelled || s.cancel_requested.load(std::memory_order_relaxed);
+        const auto generation_finished = std::chrono::steady_clock::now();
+        const auto generation_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+            generation_finished - generation_started).count();
+        g_last_metrics = make_metrics(tokens.size(), reuse_tokens, generated_tokens, prefill_ms, generation_ms);
         if (cancelled) {
             llama_memory_clear(memory, true);
             s.cache_valid = false;
@@ -325,6 +350,11 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeUnloadModel(JNIEnv *, jo
 #else
     (void)handle;
 #endif
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeLastMetrics(JNIEnv * env, jobject) {
+    return to_java(env, g_last_metrics);
 }
 
 extern "C" JNIEXPORT jstring JNICALL
