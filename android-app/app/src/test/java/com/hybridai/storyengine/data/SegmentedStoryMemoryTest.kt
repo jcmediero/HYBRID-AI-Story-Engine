@@ -156,6 +156,37 @@ class SegmentedStoryMemoryTest {
         assertTrue(both.contains("Secreto de Ana"))
     }
 
+
+    @Test
+    fun directlyAddressedNpcProfilesOutrankLargeUnrelatedWorldBlocks() {
+        val murray = StoryMemoryBlock(
+            id = "murray", category = "character", owner = "Murray",
+            title = "Ficha de Murray", content = "Murray es un general pragmático. " + "M".repeat(900),
+            importance = 3
+        )
+        val belfish = StoryMemoryBlock(
+            id = "belfish", category = "character", owner = "Belfish",
+            title = "Ficha de Belfish", content = "Belfish es una ogra de dos cabezas. " + "B".repeat(900),
+            importance = 3
+        )
+        val world = StoryMemoryBlock(
+            id = "world", category = "world", title = "Historia del reino",
+            content = "Historia general del reino. " + "W".repeat(1200),
+            importance = 5
+        )
+
+        val result = SegmentedStoryMemory(listOf(world, belfish, murray)).selectForScene(
+            "Murray y Belfish informadme.",
+            knownCharacterNames = listOf("Murray", "Belfish"),
+            maxChars = 1800,
+            priorityCharacterNames = listOf("Murray", "Belfish")
+        )
+
+        assertTrue(result.contains("Ficha de Murray"))
+        assertTrue(result.contains("Ficha de Belfish"))
+        assertTrue(!result.contains("Historia del reino"))
+    }
+
     @Test
     fun legacyMigrationKeepsUnknownsAndHypothesesUnconfirmedAcrossReloads() {
         val legacy = StoryMemory(
