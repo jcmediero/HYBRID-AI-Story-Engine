@@ -1,0 +1,157 @@
+package com.hybridai.storyengine.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EncryptedMessageArchiveStoreTest {
+    private class MemoryStorage : MessageArchiveStorage {
+        val values = linkedMapOf<String, String>()
+        var failNextCommit = false
+
+        override fun getString(key: String): String? = values[key]
+
+        override fun commit(updates: Map<String, String>, removals: Set<String>): Boolean {
+            if (failNextCommit) {
+                failNextCommit = false
+                return false
+            }
+            removals.forEach(values::remove)
+            values.putAll(updates)
+            return true
+        }
+
+        override fun keysWithPrefix(prefix: String): Set<String> =
+            values.keys.filterTo(linkedSetOf()) { it.startsWith(prefix) }
+    }
+
+    private fun message(sequence: Long) = ChatMessage(
+        id = "id-$sequence",
+        role = if (sequence % 2L == 0L) "assistant" else "user",
+        text = "message-$sequence",
+        timestamp = sequence,
+        sequence = sequence
+    )
+
+    private fun store(storage: MemoryStorage) = EncryptedMessageArchiveStore(
+        storage = storage,
+        encrypt = { "cipher:$it" },
+        decrypt = { encoded ->
+            require(encoded.startsWith("cipher:")) { "Invalid test ciphertext." }
+            encoded.removePrefix("cipher:")
+        }
+    )
+
+    @Test
+    fun replaceAndReadAllPreservesEveryMessage() {
+        val storage = MemoryStorage()
+        val archive = store(storage)
+        val messages = (1L..65L).map(::message)
+
+        assertTrue(archive.replace("story", messages))
+        assertEquals(messages, archive.readAll("story"))
+        assertEquals(listOf(30, 30, 5), archive.manifest("story")!!.chunkIds.map { id ->
+            val key = "messages_chunk_story_$id"
+            val encoded = storage.getString(key)!!
+            val json = org.json.JSONArray(encoded.removePrefix("cipher:"))
+            json.length()
+        })
+    }
+
+    @Test
+    fun latestAndOlderPagesReadOnlyTheRequestedTailInOrder() {
+        val archive = store(MemoryStorage())
+        val messages = (1L..65L).map(::message)
+        archive.replace("story", messages)
+
+        val latest = archive.readLatestPage("story")!!
+        val older = archive.readPageBefore("story", latest.oldestSequence!!)!!
+
+        assertEquals((36L..65L).toList(), latest.messages.map { it.sequence })
+        assertTrue(latest.hasOlder)
+        assertEquals((6L..35L).toList(), older.messages.map { it.sequence })
+        assertTrue(older.hasOlder)
+    }
+
+    @Test
+    fun appendReplacesOnlyPartialTailChunkAndPreservesPreviousPages() {
+        val storage = MemoryStorage()
+        val archive = store(storage)
+        val initial = (1L..35L).map(::message)
+        assertTrue(archive.replace("story", initial))
+        val before = archive.manifest("story")!!
+        val oldFirstChunkId = before.chunkIds.first()
+
+        assertTrue(archive.append("story", (36L..40L).map(::message)))
+        val after = archive.manifest("story")!!
+
+        assertEquals(oldFirstChunkId, after.chunkIds.first())
+        assertEquals(40, after.messageCount)
+        assertEquals((1L..40L).toList(), archive.readAll("story")!!.map { it.sequence })
+        assertFalse(storage.keysWithPrefix("messages_chunk_story_").any { it.endsWith(before.chunkIds.last()) })
+    }
+
+    @Test
+    fun appendAcrossFullChunkBoundaryCreatesOnlyRequiredNewChunks() {
+        val archive = store(MemoryStorage())
+        assertTrue(archive.replace("story", (1L..30L).map(::message)))
+
+        assertTrue(archive.append("story", (31L..66L).map(::message)))
+
+        val manifest = archive.manifest("story")!!
+        assertEquals(66, manifest.messageCount)
+        assertEquals(3, manifest.chunkIds.size)
+        assertEquals(listOf(30, 30, 6), archive.readAll("story")!!.chunked(30).map { it.size })
+    }
+
+    @Test
+    fun failedManifestCommitLeavesPreviouslyCommittedArchiveReadable() {
+        val storage = MemoryStorage()
+        val archive = store(storage)
+        val original = (1L..30L).map(::message)
+        assertTrue(archive.replace("story", original))
+        val oldManifest = archive.manifest("story")
+        storage.failNextCommit = true
+
+        assertFalse(archive.append("story", listOf(message(31L))))
+
+        assertEquals(oldManifest, archive.manifest("story"))
+        assertEquals(original, archive.readAll("story"))
+    }
+
+    @Test
+    fun corruptedOrMissingChunkFailsClosedInsteadOfReturningAnEmptyHistory() {
+        val storage = MemoryStorage()
+        val archive = store(storage)
+        assertTrue(archive.replace("story", (1L..3L).map(::message)))
+        storage.values.remove("messages_chunk_story_${archive.manifest("story")!!.chunkIds.single()}")
+
+        assertThrows(IllegalStateException::class.java) {
+            archive.readAll("story")
+        }
+    }
+
+    @Test
+    fun deleteRemovesManifestAndAllChunkKeys() {
+        val storage = MemoryStorage()
+        val archive = store(storage)
+        assertTrue(archive.replace("story", (1L..35L).map(::message)))
+
+        assertTrue(archive.delete("story"))
+        assertNull(archive.manifest("story"))
+        assertTrue(storage.keysWithPrefix("messages_chunk_story_").isEmpty())
+    }
+
+    @Test
+    fun appendRejectsNonMonotonicSequenceValues() {
+        val archive = store(MemoryStorage())
+        assertTrue(archive.replace("story", (1L..5L).map(::message)))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            archive.append("story", listOf(message(5L)))
+        }
+    }
+}
