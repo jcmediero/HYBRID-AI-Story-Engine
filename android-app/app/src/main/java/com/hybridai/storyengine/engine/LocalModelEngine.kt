@@ -81,7 +81,9 @@ class NativeLlamaEngine(
     }
 
     override fun close() {
-        // Wait for active JNI work before releasing its native model handle.
+        // Stop advertising readiness immediately. The gate defers JNI handle release
+        // until any active native operation has returned, without blocking the caller.
+        loadedRoles = emptySet()
         lifecycleGate.closeOnce {
             handles.values.toList().forEach(bridge::nativeUnloadModel)
             handles.clear()
