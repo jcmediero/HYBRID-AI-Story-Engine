@@ -87,6 +87,20 @@ class NarratorTurnControlContextBuilderTest {
     }
 
 
+
+    @Test
+    fun npcOrderedToLeadAGroupLeavesTheCurrentScene() {
+        val command = "Gudran, tú guiarás a los magos negros hacia la entrada norte."
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters + com.hybridai.storyengine.data.StoryCharacter(id = "gudran", name = "Gudran"),
+            history = listOf(ChatMessage(role = "user", text = command)),
+            currentAction = command
+        )
+
+        assertTrue(context.contains("FUERA DE ESCENA"))
+        assertTrue(context.contains("Gudran"))
+    }
+
     @Test
     fun seeingAnotherCharacterDoesNotCountAsLeavingTheScene() {
         val context = NarratorTurnControlContextBuilder.build(
