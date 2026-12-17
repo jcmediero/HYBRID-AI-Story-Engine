@@ -1,22 +1,41 @@
 package com.hybridai.storyengine.engine
 
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
-/** Serializes native model operations with synchronous owner teardown. */
+/** Serializes native model operations and defers teardown without blocking the caller. */
 internal class EngineLifecycleGate {
     private val lock = ReentrantLock()
-    private var closed = false
+    private val closed = AtomicBoolean(false)
+    @Volatile private var pendingClose: (() -> Unit)? = null
 
     fun <T> withOpenSession(block: () -> T): T = lock.withLock {
-        check(!closed) { "El motor local ya está cerrado." }
-        block()
+        check(!closed.get()) { "El motor local ya está cerrado." }
+        try {
+            block()
+        } finally {
+            releaseIfClosing()
+        }
     }
 
-    fun closeOnce(block: () -> Unit) = lock.withLock {
-        if (!closed) {
-            closed = true
-            block()
+    /** Marks the engine closed immediately; cleanup runs now or after active JNI work exits. */
+    fun closeOnce(block: () -> Unit) {
+        if (!closed.compareAndSet(false, true)) return
+        pendingClose = block
+        if (lock.tryLock()) {
+            try {
+                releaseIfClosing()
+            } finally {
+                lock.unlock()
+            }
         }
+    }
+
+    private fun releaseIfClosing() {
+        if (!closed.get()) return
+        val cleanup = pendingClose ?: return
+        pendingClose = null
+        cleanup()
     }
 }
