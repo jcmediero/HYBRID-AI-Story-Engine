@@ -28,6 +28,7 @@ import com.hybridai.storyengine.data.VaultStore
 import com.hybridai.storyengine.data.StoryMemory
 import com.hybridai.storyengine.engine.EngineRole
 import com.hybridai.storyengine.engine.NativeLlamaEngine
+import com.hybridai.storyengine.engine.GenerationCancelledException
 
 class MainActivity : FragmentActivity() {
     private var unlocked by mutableStateOf(false)
@@ -167,6 +168,7 @@ class MainActivity : FragmentActivity() {
         }
         scope.launch {
             busy = true
+            var narratorPhase = false
             notice = if (orchestratorLoaded) "El Orquestador está revisando la continuidad…" else "El Narrador está preparando la escena…"
             try {
                 val recent = updated.takeLast(10).joinToString("\n") { "${it.role.uppercase()}: ${it.text}" }.takeLast(4500)
@@ -201,7 +203,10 @@ class MainActivity : FragmentActivity() {
                         } else {
                             memoryBeforeTurn.toPromptText()
                         }
-                    }.getOrElse { memoryBeforeTurn.toPromptText() }
+                    }.getOrElse {
+                        if (it is GenerationCancelledException) throw it
+                        memoryBeforeTurn.toPromptText()
+                    }
                 } else {
                     memoryBeforeTurn.toPromptText()
                 }
@@ -213,10 +218,19 @@ class MainActivity : FragmentActivity() {
                     "TÍTULO: ${story.title}\nPREMISA: ${story.premise}\n" +
                     "MEMORIA CANÓNICA Y CONTINUIDAD: ${continuity}\n\n" +
                     "CONVERSACIÓN RECIENTE:\n${recent}\n\nRESPUESTA DEL NARRADOR:"
+                narratorPhase = true
                 val answer = withContext(Dispatchers.Default) { engine.generate(narratorPrompt, EngineRole.NARRATOR) }.trim()
                 check(answer.isNotBlank()) { "El modelo no ha devuelto texto. Comprueba el GGUF y vuelve a intentarlo." }
                 persist(updated + ChatMessage(role = "assistant", text = answer))
-                notice = "Respuesta guardada en la historia."
+                notice = "Respuesta guardada en la historia." + engine.lastMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+            } catch (error: GenerationCancelledException) {
+                val partial = error.partialText.trim()
+                if (narratorPhase && partial.isNotBlank()) {
+                    persist(updated + ChatMessage(role = "assistant", text = partial))
+                    notice = "Generación detenida. Se ha guardado la respuesta parcial." + engine.lastMetrics.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                } else {
+                    notice = "Generación detenida."
+                }
             } catch (error: Exception) {
                 notice = error.message ?: "No se pudo generar la respuesta."
             } finally {
@@ -233,6 +247,7 @@ class MainActivity : FragmentActivity() {
             busy = busy,
             notice = notice,
             onBack = { activeStory = null },
+            onStop = { engine.cancelGeneration() },
             onSend = { text ->
                 generateReply(currentStory, messages, text, true)
             },
@@ -358,6 +373,7 @@ private fun StoryChatScreen(
     busy: Boolean,
     notice: String,
     onBack: () -> Unit,
+    onStop: () -> Unit,
     onSend: (String) -> Unit,
     onContinue: () -> Unit,
     onRegenerate: () -> Unit
@@ -418,7 +434,12 @@ private fun StoryChatScreen(
                 OutlinedButton(enabled = !busy, onClick = onContinue, modifier = Modifier.weight(1f)) { Text("Continuar") }
             }
         }
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (busy) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            OutlinedButton(onClick = onStop, modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+                Text("Detener generación")
+            }
+        }
         OutlinedTextField(
             value = draft,
             onValueChange = { draft = it },

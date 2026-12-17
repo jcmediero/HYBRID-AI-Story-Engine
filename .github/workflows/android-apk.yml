@@ -48,6 +48,9 @@ jobs:
         working-directory: android-app/app/src/main/cpp/llama.cpp
         run: test "$(git rev-parse HEAD)" = "1579b02545274244eb159d204218d8dfab37baf0"
 
+      - name: Run JVM regression tests
+        working-directory: android-app
+        run: gradle --no-daemon :app:testDebugUnitTest
       - name: Build installable debug APK
         working-directory: android-app
         run: gradle --no-daemon :app:assembleDebug
