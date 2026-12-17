@@ -60,6 +60,20 @@ class NarratorTurnControlContextBuilderTest {
     }
 
 
+
+    @Test
+    fun generalCommandKeepsExactTroopAllocationEvenWithoutNamedNpcVocative() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Mis generales, marchad inmediatamente con los 8000 soldados asignados."
+        )
+
+        assertTrue(context.contains("FIDELIDAD A LAS ÓRDENES"))
+        assertTrue(context.contains("Nunca cambies cifras ni reasignes recursos"))
+        assertFalse(context.contains("INTERLOCUTORES DIRECTOS"))
+    }
+
     @Test
     fun imperativeMovementSendsSingleNpcOutOfTheCurrentScene() {
         val context = NarratorTurnControlContextBuilder.build(
