@@ -20,6 +20,9 @@ class NarratorTurnControlContextBuilderTest {
             currentAction = "Murray, dame tu informe"
         )
         assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray"))
+        assertTrue(context.contains("RESPUESTA EN VOZ PROPIA OBLIGATORIA"))
+        assertTrue(context.contains("[[D:Nombre]]respuesta propia[[/D]]"))
+        assertTrue(context.contains("No repitas la pregunta del jugador"))
     }
 
     @Test
@@ -30,6 +33,7 @@ class NarratorTurnControlContextBuilderTest {
             currentAction = "Murray y Belfish, vuestro informe sobre la frontera"
         )
         assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray, Belfish"))
+        assertTrue(context.contains("bloque de diálogo independiente para cada uno"))
     }
 
     @Test

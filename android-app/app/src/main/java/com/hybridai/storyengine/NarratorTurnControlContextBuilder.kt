@@ -53,7 +53,9 @@ internal object NarratorTurnControlContextBuilder {
         // NarratorCoreRules. Do not duplicate them in every turn: keep this
         // context focused on dynamic facts (addressed NPCs and scene presence).
         if (addressed.isNotEmpty()) {
-            lines += "INTERLOCUTORES DIRECTOS: ${addressed.joinToString(", ") { it.name }}. Responde mediante estos personajes, no describiendo únicamente la reacción del protagonista. Si se interpela a varios, cada uno debe aportar su respuesta cuando corresponda."
+            val names = addressed.joinToString(", ") { it.name }
+            lines += "INTERLOCUTORES DIRECTOS: $names."
+            lines += "RESPUESTA EN VOZ PROPIA OBLIGATORIA: cada interlocutor debe contestar directamente a la pregunta, petición u orden del jugador mediante diálogo con su identidad. Usa para cada uno el formato [[D:Nombre]]respuesta propia[[/D]], sustituyendo Nombre por su nombre canónico exacto. Si se interpela a varios, incluye un bloque de diálogo independiente para cada uno; no los fusiones en una respuesta colectiva ni sustituyas sus voces por un resumen del Narrador. No repitas la pregunta del jugador. Si un interlocutor no puede responder por una ausencia o impedimento ya establecido en el canon, explica brevemente ese impedimento sin hacerlo aparecer ni inventar una llegada."
         }
 
         val absent = characters.filter { presence[it.id] == false }
