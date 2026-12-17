@@ -39,6 +39,7 @@ import com.hybridai.storyengine.data.StoryCharacter
 import com.hybridai.storyengine.data.StoryCharacterCatalog
 import com.hybridai.storyengine.data.VaultStore
 import com.hybridai.storyengine.data.PerStoryPersistenceQueue
+import com.hybridai.storyengine.data.MessageArchiveLayout
 import com.hybridai.storyengine.data.ActivityLogEntry
 import com.hybridai.storyengine.data.MemoryUpdateWriteResult
 import com.hybridai.storyengine.data.shouldContinueAfterMemoryCommit
