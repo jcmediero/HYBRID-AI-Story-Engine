@@ -1,7 +1,7 @@
 # HYBRID AI Story Engine · Project continuity
 
 > Living handoff document for future development sessions. Read this file before changing architecture or proposing a release.
-> Last updated: 2026-12-16. Update this document when a material decision, validated test, branch, release, or blocker changes.
+> Last updated: 2026-12-17. Update this document when a material decision, validated test, branch, release, or blocker changes.
 
 ## 1. Product vision
 
@@ -508,3 +508,13 @@ The user wants the Orchestrator to keep story memories current in the background
 - Normal MainActivity writes still use the legacy path; do not switch readers or delete the compatibility blob until every writer and mutation path is routed through the archive.
 - Added the per-story persistence queue foundation in `PerStoryPersistenceQueue`: each story's blocking storage operations run on an IO dispatcher under a story-scoped mutex; separate stories remain independent; failures propagate and release the lock. Unit tests cover same-story ordering, cross-story concurrency, failure recovery and invalid IDs.
 - Next: connect the queue to the initial player-message save and durable completed/partial-turn writes, then migrate edit/undo/regenerate and all other writers. Preserve the rule that generation starts only after the player's message is safely committed, and the next turn cannot overtake a pending write. UI pagination remains pending.
+
+
+### Alpha82 · Bounded chat pagination integration (implementation in CI validation)
+
+- The encrypted archive is now the canonical read source in VaultStore. Legacy history is migrated on first access, verified before manifest publication, and archive corruption fails closed instead of appearing as an empty story.
+- MainActivity opens only the newest 30-message page. Reaching the top requests the preceding page, prepends it in chronological order, and uses stable message keys to preserve the reader's visible anchor. Page reads are disabled while generation or history mutation is active.
+- The UI holds the loaded window, while generation, regeneration, deletion/undo, Orchestrator recovery and explicit chat export retrieve full history from the encrypted archive on IO when their operation requires it. This is a staged UI-memory reduction, not yet a claim that every full-history operation is streaming or constant-memory.
+- Normal message writes and destructive history mutations use the per-story persistence queue. Delete/undo and partial-generation persistence remain protected; story deletion closes the queue to prevent a late writer from recreating a deleted archive.
+- Validation in progress on branch `experiment/alpha95-encrypted-chat-pagination`, commit `a69960a045a9a9460222bc34645f4125bcad8fa8` (CI #977). Do not merge PR #101 or mark ADR-022 implemented until CI passes and acceptance checks cover long-history paging, prepend anchoring, export, regeneration, delete/undo across page boundaries, process restart and on-device behavior.
+- `main` remains untouched. PR #101 remains a draft stacked on Alpha81.
