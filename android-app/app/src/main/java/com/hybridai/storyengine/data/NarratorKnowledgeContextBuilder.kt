@@ -16,7 +16,9 @@ internal object NarratorKnowledgeContextBuilder {
         maxChars: Int = 1400
     ): NarratorKnowledgeContext {
         val knownNames = (
-            listOf(story.characterName) + memory.characters.map { it.substringBefore(":").trim() }
+            listOf(story.characterName) +
+                memory.characters.map { it.substringBefore(":").trim() } +
+                story.characters.flatMap { listOf(it.name) + it.aliases }
         ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
         val selected = archive.selectForScene(sceneText, knownNames, maxChars)
         val hasCanon = memory.summary.isNotBlank() ||
