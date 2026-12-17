@@ -75,7 +75,7 @@ internal object CharacterCatalogContextBuilder {
                 output.append(boundedCard.take(remaining)).append('\n')
             }
         }
-        return output.toString().trim()
+        return output.toString().trim().take(maxChars)
     }
 
     private fun containsName(text: String, name: String): Boolean {
