@@ -10,15 +10,14 @@ import org.junit.Test
 class EncryptedMessageArchiveStoreTest {
     private class MemoryStorage : MessageArchiveStorage {
         val values = linkedMapOf<String, String>()
-        var failNextCommit = false
+        var commitCount = 0
+        var failOnCommitNumber: Int? = null
 
         override fun getString(key: String): String? = values[key]
 
         override fun commit(updates: Map<String, String>, removals: Set<String>): Boolean {
-            if (failNextCommit) {
-                failNextCommit = false
-                return false
-            }
+            commitCount += 1
+            if (failOnCommitNumber == commitCount) return false
             removals.forEach(values::remove)
             values.putAll(updates)
             return true
@@ -114,7 +113,8 @@ class EncryptedMessageArchiveStoreTest {
         val original = (1L..30L).map(::message)
         assertTrue(archive.replace("story", original))
         val oldManifest = archive.manifest("story")
-        storage.failNextCommit = true
+        // Append performs one chunk-staging commit followed by the manifest commit.
+        storage.failOnCommitNumber = storage.commitCount + 2
 
         assertFalse(archive.append("story", listOf(message(31L))))
 
