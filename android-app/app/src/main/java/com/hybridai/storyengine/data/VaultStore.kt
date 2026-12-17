@@ -185,7 +185,9 @@ class VaultStore(context: Context) {
         preferences.all.keys
             .filter { it.startsWith("messages_chunk_${storyId}_") }
             .forEach(editor::remove)
-        editor.apply()
+        check(editor.commit()) {
+            "No se pudo confirmar la eliminación duradera de la historia."
+        }
     }
 
     /** Legacy boolean remains readable while generation metadata is introduced. */

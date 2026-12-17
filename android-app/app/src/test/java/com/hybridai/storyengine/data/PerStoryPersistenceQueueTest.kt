@@ -142,7 +142,8 @@ class PerStoryPersistenceQueueTest {
 
         assertTrue(failure is IllegalArgumentException)
         assertEquals(false, invoked)
-    } 
+    }
+
     @Test
     fun deletingStoryClosesQueueAgainstLaterWrites() = runBlocking {
         val queue = PerStoryPersistenceQueue()
