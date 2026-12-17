@@ -37,7 +37,7 @@ class NativeLlamaEngine(
         get() = EngineRole.ORCHESTRATOR in loadedRoles && EngineRole.NARRATOR in loadedRoles
 
     suspend fun loadModel(role: EngineRole, fileName: String): Result<Unit> = withContext(Dispatchers.IO) {
-        lifecycleGate.withOpenSession { runCatching {
+        lifecycleGate.withExclusiveSession { runCatching {
             require(fileName.matches(Regex("[A-Za-z0-9._-]+\\.gguf", RegexOption.IGNORE_CASE))) {
                 "Nombre de modelo no válido. Usa un archivo .gguf local."
             }
@@ -72,7 +72,7 @@ class NativeLlamaEngine(
     }
 
     suspend fun unloadModel(role: EngineRole) = withContext(Dispatchers.IO) {
-        lifecycleGate.withOpenSession { unloadModelInternal(role) }
+        lifecycleGate.withExclusiveSession { unloadModelInternal(role) }
     }
 
     private fun unloadModelInternal(role: EngineRole) {
