@@ -990,13 +990,26 @@ class MainActivity : FragmentActivity() {
                     }
                 }.asReversed()
                 val structuredHistoryChars = chatHistory.sumOf { it.second.length }
-                val turnDirective = when {
+                val baseTurnDirective = when {
                     isOpening -> NarrativeDiscoveryPhase.openingDirective(story.premise.isNotBlank())
                     isContinuation -> "CONTINUACIÓN: retoma el punto exacto donde quedó la escena, sin recapitular."
                     NarrativeDiscoveryPhase.isActive(playerTurnCount) -> NarrativeDiscoveryPhase.discoveryDirective(playerTurnCount)
                     latestPlayerAction.isBlank() -> "CONTINUIDAD: avanza desde el último acontecimiento, sin resumir lo anterior."
                     else -> ""
                 }
+                // A deterministic, local projection of player-authored intent and explicit
+                // character entrances/exits. It adds no model call and never trusts NPC narration
+                // as the source of canonical presence.
+                val turnControlContext = NarratorTurnControlContextBuilder.build(
+                    characters = story.characters,
+                    history = updated,
+                    currentAction = latestPlayerAction,
+                    rawCurrentInput = if (addUserMessage || replayExistingUserTurn) promptText else "",
+                    isContinuation = isContinuation
+                )
+                val turnDirective = listOf(baseTurnDirective, turnControlContext)
+                    .filter { it.isNotBlank() }
+                    .joinToString("\n")
                 val characterCatalogContext = CharacterCatalogContextBuilder.build(
                     story = story,
                     sceneText = sceneLookupText,
