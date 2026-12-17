@@ -573,6 +573,25 @@ class MainActivity : FragmentActivity() {
         return saved
     }
 
+    suspend fun persistPartialOrReport(
+        updated: List<ChatMessage>,
+        story: Story,
+        operationLabel: String
+    ): Boolean {
+        return try {
+            persist(updated, story)
+            true
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            recordActivity(story.id, "Error al guardar respuesta parcial", "$operationLabel: ${error.message.orEmpty()}")
+            streamingText = ""
+            streamingStatus = ""
+            notice = "La generación se interrumpió, pero no se pudo confirmar el guardado del texto parcial. El historial anterior se conserva. Comprueba el espacio disponible y vuelve a intentarlo."
+            false
+        }
+    }
+
     suspend fun persistDurably(updated: List<ChatMessage>, story: Story): List<ChatMessage> =
         persist(updated, story)
 
@@ -611,7 +630,7 @@ class MainActivity : FragmentActivity() {
                     }
                     updated to HistoryMemorySnapshot(resetStory, resetSegmented, resetNarrative, resetPersonality)
                 }
-                val mutation = withContext(Dispatchers.IO) {
+                val mutation = messagePersistenceQueue.execute(story.id) {
                     vault.commitHistoryMutation(
                         storyId = story.id,
                         messages = updated,
@@ -663,7 +682,7 @@ class MainActivity : FragmentActivity() {
         notice = "Restaurando historial y memorias…"
         scope.launch {
             try {
-                val mutation = withContext(Dispatchers.IO) {
+                val mutation = messagePersistenceQueue.execute(story.id) {
                     vault.commitHistoryMutation(
                         storyId = story.id,
                         messages = previousMessages,
@@ -1301,8 +1320,14 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = ""
                 val partialParts = splitNarrativeSegments(error.partialText, story)
                 if (narratorPhase && partialParts.isNotEmpty()) {
-                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true) }, story)
-                    notice = "Se detuvo la generación por temperatura elevada. Se han guardado ${partialParts.size} mensajes parciales. Espera a que el móvil se enfríe antes de continuar." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
+                    val saved = persistPartialOrReport(
+                        updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true) },
+                        story,
+                        "protección térmica"
+                    )
+                    if (saved) {
+                        notice = "Se detuvo la generación por temperatura elevada. Se han guardado ${partialParts.size} mensajes parciales. Espera a que el móvil se enfríe antes de continuar." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
+                    }
                 } else {
                     notice = (error.message ?: "Generación detenida para proteger el móvil del calor.") + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 }
@@ -1312,8 +1337,14 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = ""
                 val partialParts = splitNarrativeSegments(error.partialText, story)
                 if (narratorPhase && partialParts.isNotEmpty()) {
-                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true) }, story)
-                    notice = "Generación detenida. Se han guardado ${partialParts.size} mensajes parciales." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
+                    val saved = persistPartialOrReport(
+                        updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true) },
+                        story,
+                        "cancelación de generación"
+                    )
+                    if (saved) {
+                        notice = "Generación detenida. Se han guardado ${partialParts.size} mensajes parciales." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
+                    }
                 } else {
                     notice = "Generación detenida." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 }
@@ -1323,8 +1354,14 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = ""
                 val partialParts = splitNarrativeSegments(error.partialText, story)
                 if (narratorPhase && partialParts.isNotEmpty()) {
-                    persist(updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true) }, story)
-                    notice = "Se han guardado ${partialParts.size} mensajes. Se alcanzó el límite total de esta intervención; puedes continuar la escena." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
+                    val saved = persistPartialOrReport(
+                        updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true) },
+                        story,
+                        "límite de generación"
+                    )
+                    if (saved) {
+                        notice = "Se han guardado ${partialParts.size} mensajes. Se alcanzó el límite total de esta intervención; puedes continuar la escena." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
+                    }
                 } else {
                     notice = "Se alcanzó el límite de generación sin texto visible." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 }
@@ -1807,11 +1844,29 @@ class MainActivity : FragmentActivity() {
                 text = { Text("Se eliminarán «${story.title}», todos sus mensajes y su memoria. Esta acción no se puede deshacer.") },
                 confirmButton = {
                     TextButton(onClick = {
-                        vault.deleteStory(story.id)
-                        stories = stories.filterNot { it.id == story.id }
-                        messageCounts.remove(story.id)
-                        storyToDelete = null
-                        notice = "Historia eliminada."
+                        if (historyMutationInProgress || busy || orchestratorActive) {
+                            notice = "Espera a que terminen las operaciones de la historia antes de eliminarla."
+                        } else {
+                            historyMutationInProgress = true
+                            notice = "Eliminando historia y archivando su estado…"
+                            scope.launch {
+                                try {
+                                    messagePersistenceQueue.executeAndClose(story.id) {
+                                        vault.deleteStory(story.id)
+                                    }
+                                    stories = stories.filterNot { it.id == story.id }
+                                    messageCounts.remove(story.id)
+                                    storyToDelete = null
+                                    notice = "Historia eliminada."
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (error: Exception) {
+                                    notice = error.message ?: "No se pudo eliminar la historia. Sus datos se conservan."
+                                } finally {
+                                    historyMutationInProgress = false
+                                }
+                            }
+                        }
                     }) { Text("Eliminar") }
                 },
                 dismissButton = {

@@ -142,5 +142,33 @@ class PerStoryPersistenceQueueTest {
 
         assertTrue(failure is IllegalArgumentException)
         assertEquals(false, invoked)
+    } 
+    @Test
+    fun deletingStoryClosesQueueAgainstLaterWrites() = runBlocking {
+        val queue = PerStoryPersistenceQueue()
+        val deleted = queue.executeAndClose("story-a") { "deleted" }
+        assertEquals("deleted", deleted)
+
+        var lateWriteRan = false
+        val failure = runCatching {
+            queue.execute("story-a") { lateWriteRan = true }
+        }.exceptionOrNull()
+
+        assertTrue(failure is IllegalStateException)
+        assertEquals(false, lateWriteRan)
     }
+
+    @Test
+    fun failedDeleteDoesNotCloseStoryQueue() = runBlocking {
+        val queue = PerStoryPersistenceQueue()
+        val failure = runCatching {
+            queue.executeAndClose("story-a") {
+                error("simulated delete failure")
+            }
+        }.exceptionOrNull()
+
+        assertEquals("simulated delete failure", failure?.message)
+        assertEquals("saved", queue.execute("story-a") { "saved" })
+    }
+
 }

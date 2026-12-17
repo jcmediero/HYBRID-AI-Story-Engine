@@ -23,6 +23,7 @@ class PerStoryPersistenceQueue(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     private val locks = ConcurrentHashMap<String, Mutex>()
+    private val closedStories = ConcurrentHashMap.newKeySet<String>()
 
     suspend fun <T> execute(
         storyId: String,
@@ -32,7 +33,32 @@ class PerStoryPersistenceQueue(
         val lock = locks.computeIfAbsent(storyId) { Mutex() }
         return lock.withLock {
             withContext(ioDispatcher) {
+                check(storyId !in closedStories) {
+                    "Persistence is closed for deleted story '$storyId'."
+                }
                 operation()
+            }
+        }
+    }
+
+    /**
+     * Runs the terminal delete after all earlier writes for this story, then
+     * rejects every later write. A failed delete leaves the story writable.
+     */
+    suspend fun <T> executeAndClose(
+        storyId: String,
+        operation: suspend () -> T
+    ): T {
+        require(storyId.isNotBlank()) { "Story ID must not be blank." }
+        val lock = locks.computeIfAbsent(storyId) { Mutex() }
+        return lock.withLock {
+            withContext(ioDispatcher) {
+                check(storyId !in closedStories) {
+                    "Persistence is already closed for deleted story '$storyId'."
+                }
+                val result = operation()
+                closedStories.add(storyId)
+                result
             }
         }
     }
