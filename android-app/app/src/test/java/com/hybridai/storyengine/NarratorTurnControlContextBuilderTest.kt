@@ -23,6 +23,8 @@ class NarratorTurnControlContextBuilderTest {
         assertTrue(context.contains("RESPUESTA EN VOZ PROPIA OBLIGATORIA"))
         assertTrue(context.contains("[[D:Nombre]]respuesta propia[[/D]]"))
         assertTrue(context.contains("No repitas la pregunta del jugador"))
+        assertTrue(context.contains("FIDELIDAD A LAS ÓRDENES"))
+        assertTrue(context.contains("Nunca cambies cifras ni reasignes recursos"))
     }
 
     @Test
@@ -55,6 +57,33 @@ class NarratorTurnControlContextBuilderTest {
         )
         assertTrue(context.contains("FUERA DE ESCENA"))
         assertTrue(context.contains("Liana"))
+    }
+
+
+    @Test
+    fun imperativeMovementSendsSingleNpcOutOfTheCurrentScene() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = "Belfish, ve a la sala oeste y vigila el panteón.")),
+            currentAction = "Belfish, ve a la sala oeste y vigila el panteón."
+        )
+
+        assertTrue(context.contains("FUERA DE ESCENA"))
+        assertTrue(context.contains("Belfish"))
+    }
+
+    @Test
+    fun coordinatedMarchOrderSendsEveryNamedNpcOutOfTheScene() {
+        val command = "Murray y Belfish, marchad inmediatamente."
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = command)),
+            currentAction = command
+        )
+
+        assertTrue(context.contains("FUERA DE ESCENA"))
+        assertTrue(context.contains("Murray"))
+        assertTrue(context.contains("Belfish"))
     }
 
     @Test
