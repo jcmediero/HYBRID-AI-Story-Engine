@@ -2247,26 +2247,18 @@ private fun StoryChatScreen(
                 Text("Escribe tu primera intervención. El Narrador responderá usando la premisa y el contexto de la conversación.")
             }
         } else {
+            if (loadingOlder) {
+                Text("Cargando mensajes anteriores…", Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall)
+            }
+            if (pagingError.isNotBlank()) {
+                Text(pagingError, Modifier.padding(horizontal = 12.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (hasOlderMessages) {
-                    item(key = "older-message-page") {
-                        TextButton(
-                            onClick = {
-                                val before = messages.firstOrNull()?.sequence
-                                if (before != null && !loadingOlder) chatScope.launch { loadOlderSafely(before) }
-                            },
-                            enabled = !loadingOlder
-                        ) { Text(if (loadingOlder) "Cargando mensajes anteriores…" else "Cargar 30 mensajes anteriores") }
-                        if (pagingError.isNotBlank()) {
-                            Text(pagingError, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                }
                 items(messages, key = { it.id }) { message ->
                     val isUser = message.role == "user"
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
