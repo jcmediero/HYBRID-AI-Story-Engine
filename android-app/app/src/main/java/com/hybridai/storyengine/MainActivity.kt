@@ -369,8 +369,11 @@ class MainActivity : FragmentActivity() {
                 val sceneText = (pendingHistory + "\n" + recentHistory).takeLast(5000)
                 val relevantBlocks = previousArchive.selectForScene(
                     sceneText,
-                    (listOf(story.characterName) + previousMemory.characters.map { it.substringBefore(":").trim() })
-                        .filter { it.isNotBlank() }.distinct(),
+                    (
+                        listOf(story.characterName) +
+                            previousMemory.characters.map { it.substringBefore(":").trim() } +
+                            story.characters.flatMap { listOf(it.name) + it.aliases }
+                        ).filter { it.isNotBlank() }.distinct(),
                     maxChars = 500
                 )
                 val instructions = OrchestratorPromptInstructions.toPromptText()
@@ -1207,7 +1210,10 @@ class MainActivity : FragmentActivity() {
                             }.takeLast(600)
                         val orchestratorBlocks = memoryArchiveForTurn.selectForScene(
                             sceneLookupText,
-                            memoryBeforeTurn.characters.map { it.substringBefore(":").trim() },
+                            (
+                                memoryBeforeTurn.characters.map { it.substringBefore(":").trim() } +
+                                    story.characters.flatMap { listOf(it.name) + it.aliases }
+                                ).filter { it.isNotBlank() }.distinct(),
                             maxChars = 600
                         )
                         val memoryInstructions = OrchestratorPromptInstructions.toPromptText()
