@@ -11,15 +11,24 @@ internal class EngineLifecycleGate {
     private val closed = AtomicBoolean(false)
     @Volatile private var pendingClose: (() -> Unit)? = null
 
-    fun <T> withOpenSession(block: () -> T): T = lock.read {
-        check(!closed.get()) { "El motor local ya está cerrado." }
-        try { block() } finally { tryFinalizeClose() }
+    fun <T> withOpenSession(block: () -> T): T = try {
+        lock.read {
+            check(!closed.get()) { "El motor local ya está cerrado." }
+            block()
+        }
+    } finally {
+        // Must run after releasing the read lock; upgrading read -> write would deadlock.
+        tryFinalizeClose()
     }
 
     /** Model-map mutations require exclusive access; inference uses the shared read lock. */
-    fun <T> withExclusiveSession(block: () -> T): T = lock.write {
-        check(!closed.get()) { "El motor local ya está cerrado." }
-        try { block() } finally { tryFinalizeClose() }
+    fun <T> withExclusiveSession(block: () -> T): T = try {
+        lock.write {
+            check(!closed.get()) { "El motor local ya está cerrado." }
+            block()
+        }
+    } finally {
+        tryFinalizeClose()
     }
 
     /** Marks the engine closed immediately; cleanup waits until all active leases exit. */
