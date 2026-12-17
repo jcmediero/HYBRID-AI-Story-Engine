@@ -504,3 +504,33 @@ The user wants the Orchestrator to keep story memories current in the background
 - CI success is not device acceptance. Test on the Samsung S24 Ultra with a conversation exceeding 90 messages: open newest 30; load multiple older pages without duplicates/order errors or scroll jumps; send/continue/regenerate after paging; delete and undo a message from an older page; export the complete conversation; rotate; force-close/reopen; verify history survives. Also assess Narrator response, latency, thermal behavior and repeated-generation stability.
 - Known follow-ups after device acceptance: provide a retry affordance for older-page read errors; preserve scroll anchor after deleting an older message; avoid full-history materialization in append/recovery/export where safely possible; retire legacy compatibility only after every reader and writer is migrated.
 - ADR-022 remains pending until device acceptance. Do not merge PR #101 or PR #99 without the user's explicit approval. `main` remains untouched.
+
+## Alpha82 · informe de validación en dispositivo y auditoría (2026-12-17)
+
+### Resultado comunicado por el usuario en Samsung S24 Ultra
+- **OK:** instalación y apertura; carga inicial de los últimos 30 mensajes; carga automática de mensajes anteriores; botón Continuar; borrar/deshacer; exportación del historial completo.
+- **Pendiente:** comprobar el historial completo sin duplicados ni huecos; generación normal del Narrador; persistencia tras cerrar y volver a abrir.
+- La carga de páginas anteriores queda validada visualmente, pero no equivale por sí sola a validar la integridad global ni la persistencia.
+
+### Hallazgos de la prueba narrativa
+- Historial total: 63 mensajes; el prompt incluyó 8 mensajes previos y la última intervención separada.
+- Presupuesto efectivo del historial conversacional del Narrador: 1.400 caracteres; el contexto de diagnóstico ESCENA_RECIENTE se limita a 1.200 caracteres.
+- El usuario observó NPC que no responden a preguntas/órdenes directas, reutilización de respuestas, escenas antiguas que reaparecen después de un cambio de ubicación y finales genéricos repetidos.
+- Auditoría: 5 frases completas coincidentes, 44 grupos de ocho palabras compartidos con narraciones anteriores y novedad léxica aproximada del 0%.
+- Esto demuestra una regresión de calidad/continuidad, pero no identifica todavía una causa única. No modificar KV cache, cuantización, backend, hilos ni parámetros térmicos durante esta investigación.
+
+### Hallazgos del Orquestador
+- Modelo Qwen3-1.7B-Q4_K_M; 320 tokens generados; 12,62 tokens/s; 28,849 s; finalización LIMIT.
+- El código impone un máximo de 320 tokens al rol ORCHESTRATOR, aunque ModelConfig permita 576. La validación estricta exige un objeto JSON completo con varios campos y listas.
+- El estado queda pendiente si el modelo alcanza el límite. Investigar suficiencia del presupuesto de salida y opciones de lote/prompt antes de elevar el límite; mantener la ejecución asíncrona y la protección térmica.
+
+### Auditoría de persistencia
+- Se detectó que delete/undo actualizaban el estado visible aunque `commitHistoryMutation` devolviera `persisted=false`, y el aviso afirmaba que había un reintento programado sin que existiera un reintento real.
+- Corregido en commit `619cbd80a1c93f91802fcc572ce6b85a1dd6169d`: ambos caminos ahora exigen commit confirmado antes de publicar el nuevo estado en UI; el fallo conserva el estado anterior y se comunica como error.
+- El registro `DECISIONS.md` había quedado truncado por una escritura defectuosa que introdujo `[object Object]`. Restaurado desde la rama base y añadido ADR-022 como propuesta pendiente en commit `f82e1804e63649defeced1832bfb3f5aa1bb5424`.
+
+### Estado de rama y CI
+- Rama: `experiment/alpha95-encrypted-chat-pagination`; PR #101 sigue en borrador y no apunta a `main`.
+- Último commit de código: `619cbd80a1c93f91802fcc572ce6b85a1dd6169d`.
+- Último CI exitoso conocido: #980, commit `3ad590142473513979344114945d4053266f5c69`. No hay todavía un run ni status asociado a los commits posteriores `f82e1804` y `619cbd80`; no declarar esas modificaciones probadas.
+- `main` no se ha modificado ni fusionado.
