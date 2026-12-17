@@ -658,6 +658,9 @@ class MainActivity : FragmentActivity() {
                         narrativeMemory = rebuilt.narrative,
                         personalityMemory = rebuilt.personality
                     )
+                    check(result.persisted) {
+                        "No se pudo confirmar el cambio del historial en disco; se conserva el estado anterior."
+                    }
                     result to vault.readLatestMessagePage(story.id)
                 }
                 val saved = mutation.messages
@@ -674,10 +677,10 @@ class MainActivity : FragmentActivity() {
                 undoSegmentedMemory = previousSegmentedMemory
                 undoNarrativeMemory = previousNarrativeMemory
                 undoPersonalityMemory = previousPersonalityMemory
-                notice = when {
-                    !mutation.persisted -> "Historial y memoria actualizados. El guardado en disco no se confirmó; se ha programado un reintento."
-                    includeFollowing -> "Mensaje y mensajes posteriores eliminados. La memoria narrativa se ha reconstruido."
-                    else -> "Mensaje eliminado. La memoria narrativa se ha reconstruido."
+                notice = if (includeFollowing) {
+                    "Mensaje y mensajes posteriores eliminados. La memoria narrativa se ha reconstruido."
+                } else {
+                    "Mensaje eliminado. La memoria narrativa se ha reconstruido."
                 }
             } catch (error: CancellationException) {
                 throw error
@@ -712,6 +715,9 @@ class MainActivity : FragmentActivity() {
                         narrativeMemory = restored.narrative,
                         personalityMemory = restored.personality
                     )
+                    check(result.persisted) {
+                        "No se pudo confirmar el cambio del historial en disco; se conserva el estado anterior."
+                    }
                     result to vault.readLatestMessagePage(story.id)
                 }
                 val saved = mutation.messages
@@ -727,8 +733,7 @@ class MainActivity : FragmentActivity() {
                 undoSegmentedMemory = null
                 undoNarrativeMemory = null
                 undoPersonalityMemory = null
-                notice = if (mutation.persisted) "Último borrado deshecho."
-                    else "Historial restaurado. El guardado en disco no se confirmó; se ha programado un reintento."
+                notice = "Último borrado deshecho."
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
