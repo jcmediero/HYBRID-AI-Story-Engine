@@ -170,6 +170,7 @@ class VaultStore(context: Context) {
         preferences.edit()
             .putLong("memory_update_generation_$storyId", invalidatedGeneration)
             .remove("messages_$storyId")
+            .remove("messages_manifest_$storyId")
             .remove("story_memory_$storyId")
             .remove("segmented_memory_$storyId")
             .remove("narrative_memory_$storyId")
@@ -181,7 +182,10 @@ class VaultStore(context: Context) {
             .remove("message_sequence_counter_$storyId")
             .remove("message_sequence_schema_$storyId")
             .remove("opening_suppressed_$storyId")
-            .apply()
+        preferences.all.keys
+            .filter { it.startsWith("messages_chunk_${storyId}_") }
+            .forEach(editor::remove)
+        editor.apply()
     }
 
     /** Legacy boolean remains readable while generation metadata is introduced. */
@@ -392,15 +396,15 @@ class VaultStore(context: Context) {
     }
 
     /** Latest bounded page. Invoke from Dispatchers.IO; migrates legacy data on first access. */
-    fun readLatestMessagePage(storyId: String, limit: Int = MessageArchiveLayout.DEFAULT_PAGE_SIZE): MessageArchivePage =
+    internal fun readLatestMessagePage(storyId: String, limit: Int = MessageArchiveLayout.DEFAULT_PAGE_SIZE): MessageArchivePage =
         synchronized(memoryUpdateLock) {
             ensureMessageArchiveLocked(storyId)
-        messageArchive.readLatestPage(storyId, limit)
+            messageArchive.readLatestPage(storyId, limit)
                 ?: MessageArchivePage(emptyList(), false, null, 0)
         }
 
     /** Immediately preceding bounded page. Invoke from Dispatchers.IO. */
-    fun readMessagePageBefore(
+    internal fun readMessagePageBefore(
         storyId: String,
         beforeSequence: Long,
         limit: Int = MessageArchiveLayout.DEFAULT_PAGE_SIZE
@@ -411,7 +415,7 @@ class VaultStore(context: Context) {
     }
 
     /** Full-history iterator for export and Orchestrator recovery. Invoke from Dispatchers.IO. */
-    fun readAllArchivedMessages(storyId: String): List<ChatMessage> =
+    internal fun readAllArchivedMessages(storyId: String): List<ChatMessage> =
         synchronized(memoryUpdateLock) {
             ensureMessageArchiveLocked(storyId)
             messageArchive.readAll(storyId) ?: emptyList()
@@ -422,7 +426,7 @@ class VaultStore(context: Context) {
      * Preserves stable IDs/sequences, appends only a true suffix, and rewrites the
      * archive for edits, undo, regeneration or any non-prefix history mutation.
      */
-    fun writeArchivedMessages(
+    internal fun writeArchivedMessages(
         storyId: String,
         messages: List<ChatMessage>,
         invalidateMemoryUpdate: Boolean = false
@@ -744,9 +748,25 @@ class VaultStore(context: Context) {
             message.copy(sequence = sequence)
         }
         val generation = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId)).first.generation
+        val legacyArray = JSONArray()
+        assigned.forEach { message ->
+            legacyArray.put(JSONObject()
+                .put("id", message.id)
+                .put("role", message.role)
+                .put("text", message.text)
+                .put("timestamp", message.timestamp)
+                .put("isIncomplete", message.isIncomplete)
+                .put("segmentKind", message.segmentKind)
+                .put("speakerName", message.speakerName)
+                .put("speakerId", message.speakerId)
+                .put("sequence", message.sequence))
+        }
         val metadata = mapOf<String, Any>(
             "message_sequence_counter_$storyId" to maxOf(next, assigned.maxOfOrNull { it.sequence } ?: 0L),
             "message_sequence_schema_$storyId" to 1,
+            // Keep the legacy reader coherent until all UI and recovery call sites
+            // have moved to the archive APIs. This is removed by the final cutover.
+            "messages_$storyId" to encrypt(legacyArray.toString()),
             "memory_update_generation_$storyId" to generation,
             "memory_update_pending_$storyId" to true,
             "orchestrator_recovery_cursor_$storyId" to 0L,
@@ -760,7 +780,7 @@ class VaultStore(context: Context) {
             storyId = storyId,
             messages = assigned,
             extraValues = metadata,
-            removeLegacyKeyAfterCommit = true
+            removeLegacyKeyAfterCommit = false
         )
         HistoryMutationResult(assigned, persisted)
     }
