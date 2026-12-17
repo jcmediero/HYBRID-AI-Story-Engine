@@ -49,6 +49,8 @@ internal object NarratorTurnControlContextBuilder {
 
         val addressed = directlyAddressedCharacters(currentAction, characters)
         val lines = mutableListOf<String>()
+        lines += "SOBERANÍA DEL PROTAGONISTA: este turno nunca completes ni decidas sus palabras, acciones, pensamientos, emociones o respuesta; deja el control en manos del jugador."
+        lines += "AUTONOMÍA DEL MUNDO: permite que los NPC tomen iniciativas coherentes con sus motivaciones y que el mundo avance fuera de escena; no los conviertas en marionetas ni inventes giros sin causa."
         if (addressed.isNotEmpty()) {
             lines += "INTERLOCUTORES DIRECTOS: ${addressed.joinToString(", ") { it.name }}. Responde mediante estos personajes, no describiendo únicamente la reacción del protagonista. Si se interpela a varios, cada uno debe aportar su respuesta cuando corresponda."
         }
