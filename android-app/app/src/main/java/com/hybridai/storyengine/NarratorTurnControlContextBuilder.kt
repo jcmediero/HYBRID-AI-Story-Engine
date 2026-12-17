@@ -149,7 +149,13 @@ internal object NarratorTurnControlContextBuilder {
                         }
                         val reportedAction = Regex("\\b(?:dijo que|informa que|afirma que|explica que|cuenta que|pregunta si|vio como|escucho que)\\b")
                             .containsMatchIn(between)
-                        if (!anotherCharacter && !reportedAction &&
+                        val precedingClause = before.substringAfterLast('.', before)
+                            .substringAfterLast(';').substringAfterLast(':')
+                        val reportedByAnother = allNames.any { other ->
+                            normalize(other) != normalize(rawName) && containsName(precedingClause, other)
+                        } && Regex("\\b(?:dijo que|informa que|afirma que|explica que|cuenta que|pregunta si|vio como|escucho que)\\b")
+                            .containsMatchIn(precedingClause)
+                        if (!anotherCharacter && !reportedAction && !reportedByAnother &&
                             !between.trim().endsWith("no") && !between.trim().endsWith("nunca")) {
                             events += Event(nameMatch.range.first + afterMatch.range.first, isPresent)
                         }
