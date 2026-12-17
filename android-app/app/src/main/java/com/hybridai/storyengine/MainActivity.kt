@@ -992,10 +992,19 @@ class MainActivity : FragmentActivity() {
                     latestPlayerAction.isBlank() -> "CONTINUIDAD: avanza desde el último acontecimiento, sin resumir lo anterior."
                     else -> ""
                 }
+                val characterCatalogContext = CharacterCatalogContextBuilder.build(
+                    story = story,
+                    sceneText = sceneLookupText,
+                    maxChars = 1800
+                )
+                val combinedIdentityContext = listOf(
+                    identityContinuity.takeIf { narrativeMemory.characters.isNotEmpty() },
+                    characterCatalogContext.takeIf { it.isNotBlank() }
+                ).filterNotNull().joinToString("\n\n")
                 val turnMessage = buildNarratorTurnMessage(
                     continuity = if (hasCanonicalContinuity) continuity else "",
                     selectedMemoryBlocks = selectedMemoryBlocks,
-                    identities = if (narrativeMemory.characters.isNotEmpty()) identityContinuity else "",
+                    identities = combinedIdentityContext,
                     personality = if (personalityMemory.hasContent) personalityContinuity else "",
                     playerInstructions = narratorInstructions,
                     turnDirective = turnDirective,
