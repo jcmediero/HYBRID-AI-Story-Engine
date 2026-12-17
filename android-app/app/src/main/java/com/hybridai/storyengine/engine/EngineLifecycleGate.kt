@@ -1,41 +1,44 @@
 package com.hybridai.storyengine.engine
 
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.locks.ReentrantLock
-import kotlin.concurrent.withLock
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.write
 
-/** Serializes native model operations and defers teardown without blocking the caller. */
+/** Allows independent model sessions to infer concurrently and defers teardown safely. */
 internal class EngineLifecycleGate {
-    private val lock = ReentrantLock()
+    private val lock = ReentrantReadWriteLock()
     private val closed = AtomicBoolean(false)
     @Volatile private var pendingClose: (() -> Unit)? = null
 
-    fun <T> withOpenSession(block: () -> T): T = lock.withLock {
+    fun <T> withOpenSession(block: () -> T): T = lock.read {
         check(!closed.get()) { "El motor local ya está cerrado." }
-        try {
-            block()
-        } finally {
-            releaseIfClosing()
-        }
+        try { block() } finally { tryFinalizeClose() }
     }
 
-    /** Marks the engine closed immediately; cleanup runs now or after active JNI work exits. */
+    /** Model-map mutations require exclusive access; inference uses the shared read lock. */
+    fun <T> withExclusiveSession(block: () -> T): T = lock.write {
+        check(!closed.get()) { "El motor local ya está cerrado." }
+        try { block() } finally { tryFinalizeClose() }
+    }
+
+    /** Marks the engine closed immediately; cleanup waits until all active leases exit. */
     fun closeOnce(block: () -> Unit) {
         if (!closed.compareAndSet(false, true)) return
         pendingClose = block
-        if (!lock.isHeldByCurrentThread && lock.tryLock()) {
-            try {
-                releaseIfClosing()
-            } finally {
-                lock.unlock()
-            }
-        }
+        if (lock.readHoldCount == 0 && !lock.isWriteLockedByCurrentThread) tryFinalizeClose()
     }
 
-    private fun releaseIfClosing() {
-        if (!closed.get()) return
-        val cleanup = pendingClose ?: return
-        pendingClose = null
-        cleanup()
+    private fun tryFinalizeClose() {
+        if (!closed.get() || pendingClose == null) return
+        val writeLock = lock.writeLock()
+        if (!writeLock.tryLock()) return
+        try {
+            val cleanup = pendingClose ?: return
+            pendingClose = null
+            cleanup()
+        } finally {
+            writeLock.unlock()
+        }
     }
 }
