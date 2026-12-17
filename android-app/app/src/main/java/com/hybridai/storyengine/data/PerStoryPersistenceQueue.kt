@@ -11,7 +11,8 @@ import java.util.concurrent.ConcurrentHashMap
  * Serializes blocking persistence work independently for each story.
  *
  * The operation runs on [ioDispatcher] while its story lock is held, so a later
- * write for the same story cannot overtake it. Different stories remain
+ * write for the same story cannot overtake it. Mutex provides fair FIFO lock
+ * acquisition for waiting callers. Different stories remain
  * independent. Exceptions are propagated and always release the lock.
  *
  * Keep this queue at the owner lifetime of the persistence workflow. Story IDs

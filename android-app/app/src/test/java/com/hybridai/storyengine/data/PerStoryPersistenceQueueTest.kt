@@ -1,6 +1,7 @@
 package com.hybridai.storyengine.data
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -44,6 +45,45 @@ class PerStoryPersistenceQueueTest {
             second.await()
         }
         assertEquals(listOf("first-start", "first-end", "second"), events)
+    }
+
+    @Test
+    fun queuedWritersForOneStoryAcquireTheLockInFifoOrder() = runBlocking {
+        val queue = PerStoryPersistenceQueue()
+        val events = Collections.synchronizedList(mutableListOf<Int>())
+        val firstEntered = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+
+        val first = async(start = CoroutineStart.UNDISPATCHED) {
+            queue.execute("story-a") {
+                events += 1
+                firstEntered.complete(Unit)
+                releaseFirst.await()
+            }
+        }
+        firstEntered.await()
+
+        // UNDISTPATCHED starts each caller immediately, so each reaches the
+        // contended Mutex in the exact order in which it is submitted here.
+        val second = async(start = CoroutineStart.UNDISPATCHED) {
+            queue.execute("story-a") { events += 2 }
+        }
+        val third = async(start = CoroutineStart.UNDISPATCHED) {
+            queue.execute("story-a") { events += 3 }
+        }
+        val fourth = async(start = CoroutineStart.UNDISPATCHED) {
+            queue.execute("story-a") { events += 4 }
+        }
+
+        assertEquals(listOf(1), events)
+        releaseFirst.complete(Unit)
+        withTimeout(2_000) {
+            first.await()
+            second.await()
+            third.await()
+            fourth.await()
+        }
+        assertEquals(listOf(1, 2, 3, 4), events)
     }
 
     @Test
