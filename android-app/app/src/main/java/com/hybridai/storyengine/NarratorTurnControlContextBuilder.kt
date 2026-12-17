@@ -32,7 +32,9 @@ internal object NarratorTurnControlContextBuilder {
     private val DEPARTURE_VERBS = listOf(
         "se fue", "se marcha", "se marcho", "partio", "desaparece",
         "desaparecio", "salio", "abandona", "abandono", "se retiro",
-        "se alejo", "se dirigio", "se marcha por"
+        "se alejo", "se dirigio", "se marcha por", "ve a", "vete a", "id a",
+        "marcha", "marchad", "marchaos", "retirate", "retiraos", "dirigete a",
+        "acude a", "guiad a", "guia a"
     ).map { PresenceVerb(Regex("(?<![\\p{L}\\p{N}])${Regex.escape(it)}(?![\\p{L}\\p{N}])"), false) }
 
     private val ARRIVAL_VERBS = listOf(
@@ -106,6 +108,7 @@ internal object NarratorTurnControlContextBuilder {
             val names = addressed.joinToString(", ") { it.character.name }
             lines += "INTERLOCUTORES DIRECTOS: $names."
             lines += "RESPUESTA EN VOZ PROPIA OBLIGATORIA: cada interlocutor debe contestar directamente a la pregunta, petición u orden del jugador mediante diálogo con su identidad. Usa para cada uno el formato [[D:Nombre]]respuesta propia[[/D]], sustituyendo Nombre por su nombre canónico exacto. Si se interpela a varios, incluye un bloque de diálogo independiente para cada uno; no los fusiones en una respuesta colectiva ni sustituyas sus voces por un resumen del Narrador. No repitas la pregunta del jugador. Si un interlocutor no puede responder por una ausencia o impedimento ya establecido en el canon, explica brevemente ese impedimento sin hacerlo aparecer ni inventar una llegada."
+            lines += "FIDELIDAD A LAS ÓRDENES: conserva exactamente destinatarios, objetivo, cantidades, reparto de tropas o recursos, destino y plazo indicados por el jugador. Nunca cambies cifras ni reasignes recursos. Una orden no equivale a una misión cumplida: narra su aceptación, preparación o inicio, pero no declares victoria, destrucción, rendición ni otros resultados futuros como hechos consumados sin que la historia los haya mostrado."
         }
 
         val absent = preparedCharacters.filter { presence[it.character.id] == false }
@@ -184,13 +187,14 @@ internal object NarratorTurnControlContextBuilder {
                         val anotherCharacter = allNames.any { other ->
                             other.normalized != name.normalized && other.boundary.containsMatchIn(between)
                         }
+                        val coordinatedGroup = anotherCharacter && containsOnlyCoordinatedNames(between, allNames)
                         val reportedAction = MARKED_REPORT_PATTERN.containsMatchIn(between)
                         val precedingClause = before.substringAfterLast('.', before)
                             .substringAfterLast(';').substringAfterLast(':')
                         val reportedByAnother = allNames.any { other ->
                             other.normalized != name.normalized && other.boundary.containsMatchIn(precedingClause)
                         } && MARKED_REPORT_PATTERN.containsMatchIn(precedingClause)
-                        if (!anotherCharacter && !reportedAction && !reportedByAnother &&
+                        if ((!anotherCharacter || coordinatedGroup) && !reportedAction && !reportedByAnother &&
                             !between.trim().endsWith("no") && !between.trim().endsWith("nunca")
                         ) {
                             events += Event(nameMatch.range.first + afterMatch.range.first, verb.present)
@@ -202,7 +206,8 @@ internal object NarratorTurnControlContextBuilder {
                         val anotherCharacter = allNames.any { other ->
                             other.normalized != name.normalized && other.boundary.containsMatchIn(between)
                         }
-                        if (!anotherCharacter && !between.contains("no ") && !between.contains("nunca ")) {
+                        val coordinatedGroup = anotherCharacter && containsOnlyCoordinatedNames(between, allNames)
+                        if ((!anotherCharacter || coordinatedGroup) && !between.contains("no ") && !between.contains("nunca ")) {
                             events += Event(
                                 nameMatch.range.first - (before.length - beforeMatch.range.first),
                                 verb.present
@@ -213,6 +218,15 @@ internal object NarratorTurnControlContextBuilder {
             }
         }
         return events.maxByOrNull { it.position }?.present
+    }
+
+    private fun containsOnlyCoordinatedNames(text: String, allNames: List<NamePattern>): Boolean {
+        var residue = text
+        allNames.forEach { name -> residue = name.boundary.replace(residue, " ") }
+        residue = COORDINATION_WORDS_PATTERN.replace(residue, " ")
+            .let { NON_WORD_PATTERN.replace(it, " ") }
+            .trim()
+        return residue.isEmpty()
     }
 
     private fun isExclusivePair(text: String): Boolean =
