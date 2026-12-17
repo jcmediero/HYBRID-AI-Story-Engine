@@ -2007,6 +2007,21 @@ private fun StoryChatScreen(
     val chatScope = rememberCoroutineScope()
     var initialScrollDone by remember(story.id) { mutableStateOf(false) }
     var loadingOlder by remember(story.id) { mutableStateOf(false) }
+    var pagingError by remember(story.id) { mutableStateOf("") }
+    suspend fun loadOlderSafely(before: Long) {
+        if (loadingOlder) return
+        loadingOlder = true
+        pagingError = ""
+        try {
+            onLoadOlder(before)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            pagingError = error.message ?: "No se pudieron cargar los mensajes anteriores."
+        } finally {
+            loadingOlder = false
+        }
+    }
     LaunchedEffect(story.id, messages.lastOrNull()?.id) {
         if (messages.isNotEmpty()) {
             if (!initialScrollDone) {
@@ -2020,10 +2035,7 @@ private fun StoryChatScreen(
     LaunchedEffect(listState.firstVisibleItemIndex, hasOlderMessages, initialScrollDone) {
         if (initialScrollDone && hasOlderMessages && !loadingOlder && listState.firstVisibleItemIndex <= 1) {
             val before = messages.firstOrNull()?.sequence
-            if (before != null) {
-                loadingOlder = true
-                try { onLoadOlder(before) } finally { loadingOlder = false }
-            }
+            if (before != null) loadOlderSafely(before)
         }
     }
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -2040,6 +2052,7 @@ private fun StoryChatScreen(
             TextButton(
                 onClick = {
                     chatScope.launch {
+                    try {
                     val transcript = onLoadAllMessages().joinToString("\n\n") { message ->
                         val kind = ChatSegmentKind.fromKey(message.segmentKind)
                         val speaker = when (kind) {
@@ -2053,6 +2066,11 @@ private fun StoryChatScreen(
                         "$speaker$interrupted:\n${message.text}"
                     }
                     copyToClipboard("Chat", transcript)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        Toast.makeText(context, error.message ?: "No se pudo exportar el historial completo.", Toast.LENGTH_LONG).show()
+                    }
                     }
                 },
                 enabled = messages.isNotEmpty()
@@ -2240,13 +2258,13 @@ private fun StoryChatScreen(
                         TextButton(
                             onClick = {
                                 val before = messages.firstOrNull()?.sequence
-                                if (before != null && !loadingOlder) chatScope.launch {
-                                    loadingOlder = true
-                                    try { onLoadOlder(before) } finally { loadingOlder = false }
-                                }
+                                if (before != null && !loadingOlder) chatScope.launch { loadOlderSafely(before) }
                             },
                             enabled = !loadingOlder
                         ) { Text(if (loadingOlder) "Cargando mensajes anteriores…" else "Cargar 30 mensajes anteriores") }
+                        if (pagingError.isNotBlank()) {
+                            Text(pagingError, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                        }
                     }
                 }
                 items(messages, key = { it.id }) { message ->
