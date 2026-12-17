@@ -155,6 +155,7 @@ class MainActivity : FragmentActivity() {
     var openingStoryId by remember { mutableStateOf<String?>(null) }
     var storyToDelete by remember { mutableStateOf<Story?>(null) }
     var messages by remember { mutableStateOf(emptyList<ChatMessage>()) }
+    var hasOlderMessages by remember { mutableStateOf(false) }
     var undoMessages by remember { mutableStateOf<List<ChatMessage>?>(null) }
     var undoStoryMemory by remember { mutableStateOf<StoryMemory?>(null) }
     var segmentedMemory by remember { mutableStateOf(SegmentedStoryMemory()) }
@@ -560,17 +561,22 @@ class MainActivity : FragmentActivity() {
         invalidateMemoryUpdate: Boolean = false
     ): List<ChatMessage> {
         val saved = story?.let {
-            messagePersistenceQueue.execute(it.id) {
-                vault.writeArchivedMessages(
+            val (persisted, page) = messagePersistenceQueue.execute(it.id) {
+                val fullHistory = vault.writeArchivedMessages(
                     storyId = it.id,
                     messages = updated,
                     invalidateMemoryUpdate = invalidateMemoryUpdate
                 )
-            }.also { persisted ->
-                messageCounts[it.id] = persisted.size
+                fullHistory to vault.readLatestMessagePage(it.id)
             }
-        } ?: updated
-        messages = saved
+            messageCounts[it.id] = page.totalCount
+            messages = page.messages
+            hasOlderMessages = page.hasOlder
+            persisted
+        } ?: updated.also {
+            messages = it.takeLast(MessageArchiveLayout.DEFAULT_PAGE_SIZE)
+            hasOlderMessages = it.size > messages.size
+        }
         return saved
     }
 
@@ -596,14 +602,12 @@ class MainActivity : FragmentActivity() {
     suspend fun persistDurably(updated: List<ChatMessage>, story: Story): List<ChatMessage> =
         persist(updated, story)
 
-    fun deleteMessage(index: Int, includeFollowing: Boolean) {
+    fun deleteMessage(messageId: String, includeFollowing: Boolean) {
         val story = activeStory ?: return
         if (historyMutationInProgress || busy || orchestratorActive) {
             notice = "Espera a que termine la generación antes de modificar el historial."
             return
         }
-        if (index !in messages.indices) return
-        val previousMessages = messages
         val previousStoryMemory = storyMemory
         val previousSegmentedMemory = segmentedMemory
         val previousNarrativeMemory = narrativeMemory
@@ -612,6 +616,12 @@ class MainActivity : FragmentActivity() {
         notice = "Reconstruyendo memoria y guardando el historial de forma segura…"
         scope.launch {
             try {
+                val previousMessages = withContext(Dispatchers.IO) { vault.readMessages(story.id) }
+                val index = previousMessages.indexOfFirst { it.id == messageId }
+                if (index < 0) {
+                    notice = "El mensaje ya no está disponible en el historial."
+                    return@launch
+                }
                 val (updated, rebuilt) = withContext(Dispatchers.Default) {
                     // Keep list filtering and all memory reconstruction off the UI thread.
                     val updated = if (includeFollowing) previousMessages.take(index)
@@ -631,8 +641,8 @@ class MainActivity : FragmentActivity() {
                     }
                     updated to HistoryMemorySnapshot(resetStory, resetSegmented, resetNarrative, resetPersonality)
                 }
-                val mutation = messagePersistenceQueue.execute(story.id) {
-                    vault.commitHistoryMutation(
+                val (mutation, latestPage) = messagePersistenceQueue.execute(story.id) {
+                    val result = vault.commitHistoryMutation(
                         storyId = story.id,
                         messages = updated,
                         storyMemory = rebuilt.story,
@@ -640,6 +650,7 @@ class MainActivity : FragmentActivity() {
                         narrativeMemory = rebuilt.narrative,
                         personalityMemory = rebuilt.personality
                     )
+                    result to vault.readLatestMessagePage(story.id)
                 }
                 val saved = mutation.messages
                 suppressAutoOpening = true
@@ -647,8 +658,9 @@ class MainActivity : FragmentActivity() {
                 segmentedMemory = rebuilt.segmented
                 narrativeMemory = rebuilt.narrative
                 personalityMemory = rebuilt.personality
-                messages = saved
-                messageCounts[story.id] = saved.size
+                messages = latestPage.messages
+                hasOlderMessages = latestPage.hasOlder
+                messageCounts[story.id] = latestPage.totalCount
                 undoMessages = previousMessages
                 undoStoryMemory = previousStoryMemory
                 undoSegmentedMemory = previousSegmentedMemory
@@ -683,8 +695,8 @@ class MainActivity : FragmentActivity() {
         notice = "Restaurando historial y memorias…"
         scope.launch {
             try {
-                val mutation = messagePersistenceQueue.execute(story.id) {
-                    vault.commitHistoryMutation(
+                val (mutation, latestPage) = messagePersistenceQueue.execute(story.id) {
+                    val result = vault.commitHistoryMutation(
                         storyId = story.id,
                         messages = previousMessages,
                         storyMemory = restored.story,
@@ -692,14 +704,16 @@ class MainActivity : FragmentActivity() {
                         narrativeMemory = restored.narrative,
                         personalityMemory = restored.personality
                     )
+                    result to vault.readLatestMessagePage(story.id)
                 }
                 val saved = mutation.messages
                 storyMemory = restored.story
                 segmentedMemory = restored.segmented
                 narrativeMemory = restored.narrative
                 personalityMemory = restored.personality
-                messages = saved
-                messageCounts[story.id] = saved.size
+                messages = latestPage.messages
+                hasOlderMessages = latestPage.hasOlder
+                messageCounts[story.id] = latestPage.totalCount
                 undoMessages = null
                 undoStoryMemory = null
                 undoSegmentedMemory = null
@@ -746,7 +760,7 @@ class MainActivity : FragmentActivity() {
         undoSegmentedMemory = null
         undoNarrativeMemory = null
         undoPersonalityMemory = null
-        val updated = if (addUserMessage) sourceMessages + ChatMessage(role = "user", text = promptText) else sourceMessages
+        var updated = sourceMessages
         // Reserve the turn synchronously, then perform every blocking persistence
         // operation on the per-story queue before the Narrator can start.
         busy = true
@@ -757,13 +771,17 @@ class MainActivity : FragmentActivity() {
             var narratorPhase = false
             var continueRecoveryAfterTurn = false
             try {
+                // The UI holds only the latest page. Every new turn reconstructs its
+                // canonical full history from the encrypted archive before mutation.
+                val fullHistory = withContext(Dispatchers.IO) { vault.readMessages(story.id) }
+                updated = if (addUserMessage) fullHistory + ChatMessage(role = "user", text = promptText) else fullHistory
                 // Persist even when the local Narrator has not been loaded yet.
                 // A failed commit aborts this turn and never reports a false save.
                 persist(updated, story)
                 if (addUserMessage && promptText.isNotBlank()) {
                     val updatedNarrative = narrativeMemory.learnFromPlayerText(
                         promptText,
-                        sourceMessages.takeLast(8).joinToString("\n") { it.text }
+                        fullHistory.takeLast(8).joinToString("\n") { it.text }
                     )
                     val updatedPersonality = personalityMemory.applyParentheticalText(promptText, updatedNarrative)
                     messagePersistenceQueue.execute(story.id) {
@@ -1403,6 +1421,17 @@ class MainActivity : FragmentActivity() {
         StoryChatScreen(
             story = currentStory,
             messages = messages,
+            hasOlderMessages = hasOlderMessages,
+            onLoadOlder = { beforeSequence ->
+                val olderPage = withContext(Dispatchers.IO) {
+                    vault.readMessagePageBefore(currentStory.id, beforeSequence)
+                }
+                messages = olderPage.messages + messages
+                hasOlderMessages = olderPage.hasOlder
+            },
+            onLoadAllMessages = {
+                withContext(Dispatchers.IO) { vault.readMessages(currentStory.id) }
+            },
             busy = busy,
             notice = notice,
             diagnosticReport = diagnosticReport,
@@ -1564,14 +1593,23 @@ class MainActivity : FragmentActivity() {
             },
             canUndo = undoMessages != null,
             onUndo = { undoDelete() },
-            onDeleteMessage = { index, includeFollowing -> deleteMessage(index, includeFollowing) },
+            onDeleteMessage = { messageId, includeFollowing -> deleteMessage(messageId, includeFollowing) },
             onRegenerate = {
-                if (!historyMutationInProgress) {
-                    val lastUserIndex = messages.indexOfLast { it.role == "user" }
-                    if (lastUserIndex >= 0) {
-                        val base = messages.take(lastUserIndex + 1)
-                        generateReply(currentStory, base, base.last().text, false)
-                    } else notice = "Todavía no hay un mensaje que regenerar."
+                if (!historyMutationInProgress && !busy) {
+                    scope.launch {
+                        try {
+                            val fullHistory = withContext(Dispatchers.IO) { vault.readMessages(currentStory.id) }
+                            val lastUserIndex = fullHistory.indexOfLast { it.role == "user" }
+                            if (lastUserIndex >= 0) {
+                                val base = fullHistory.take(lastUserIndex + 1)
+                                generateReply(currentStory, base, base.last().text, false)
+                            } else notice = "Todavía no hay un mensaje que regenerar."
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            notice = error.message ?: "No se pudo recuperar el historial para regenerar."
+                        }
+                    }
                 }
             }
         )
@@ -1802,11 +1840,12 @@ class MainActivity : FragmentActivity() {
                             notice = "Abriendo historial cifrado…"
                             scope.launch {
                                 try {
-                                    val savedMessages = withContext(Dispatchers.IO) {
-                                        vault.readMessages(story.id)
+                                    val latestPage = withContext(Dispatchers.IO) {
+                                        vault.readLatestMessagePage(story.id)
                                     }
                                     activeStory = story
-                                    messages = savedMessages
+                                    messages = latestPage.messages
+                                    hasOlderMessages = latestPage.hasOlder
                                     diagnosticReport = vault.readDiagnosticReport(story.id)
                                     activityLog = vault.readActivityLog(story.id)
                                     undoMessages = null
@@ -1902,6 +1941,9 @@ class MainActivity : FragmentActivity() {
 private fun StoryChatScreen(
     story: Story,
     messages: List<ChatMessage>,
+    hasOlderMessages: Boolean,
+    onLoadOlder: suspend (Long) -> Unit,
+    onLoadAllMessages: suspend () -> List<ChatMessage>,
     busy: Boolean,
     notice: String,
     diagnosticReport: String,
@@ -1935,9 +1977,9 @@ private fun StoryChatScreen(
     onRegenerate: () -> Unit,
     canUndo: Boolean,
     onUndo: () -> Unit,
-    onDeleteMessage: (Int, Boolean) -> Unit
+    onDeleteMessage: (String, Boolean) -> Unit
 ) {
-    var deleteTarget by remember(story.id) { mutableStateOf<Pair<Int, ChatMessage>?>(null) }
+    var deleteTarget by remember(story.id) { mutableStateOf<Pair<String, ChatMessage>?>(null) }
     var draft by remember(story.id) { mutableStateOf("") }
     var diagnosticsDialogOpen by remember(story.id) { mutableStateOf(false) }
     var narratorSettingsExpanded by remember(story.id) { mutableStateOf(false) }
@@ -1962,8 +2004,27 @@ private fun StoryChatScreen(
         Toast.makeText(context, "$label copiado.", Toast.LENGTH_SHORT).show()
     }
     val listState = rememberLazyListState()
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+    val chatScope = rememberCoroutineScope()
+    var initialScrollDone by remember(story.id) { mutableStateOf(false) }
+    var loadingOlder by remember(story.id) { mutableStateOf(false) }
+    LaunchedEffect(story.id, messages.lastOrNull()?.id) {
+        if (messages.isNotEmpty()) {
+            if (!initialScrollDone) {
+                listState.scrollToItem(messages.lastIndex)
+                initialScrollDone = true
+            } else {
+                listState.animateScrollToItem(messages.lastIndex)
+            }
+        }
+    }
+    LaunchedEffect(listState.firstVisibleItemIndex, hasOlderMessages, initialScrollDone) {
+        if (initialScrollDone && hasOlderMessages && !loadingOlder && listState.firstVisibleItemIndex <= 1) {
+            val before = messages.firstOrNull()?.sequence
+            if (before != null) {
+                loadingOlder = true
+                try { onLoadOlder(before) } finally { loadingOlder = false }
+            }
+        }
     }
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(
@@ -1978,7 +2039,8 @@ private fun StoryChatScreen(
             TextButton(onClick = { characterStudioOpen = true }, enabled = !busy) { Text("Personajes") }
             TextButton(
                 onClick = {
-                    val transcript = messages.joinToString("\n\n") { message ->
+                    chatScope.launch {
+                    val transcript = onLoadAllMessages().joinToString("\n\n") { message ->
                         val kind = ChatSegmentKind.fromKey(message.segmentKind)
                         val speaker = when (kind) {
                             ChatSegmentKind.PLAYER -> "TÚ"
@@ -1991,6 +2053,7 @@ private fun StoryChatScreen(
                         "$speaker$interrupted:\n${message.text}"
                     }
                     copyToClipboard("Chat", transcript)
+                    }
                 },
                 enabled = messages.isNotEmpty()
             ) { Text("Copiar chat") }
@@ -2172,8 +2235,21 @@ private fun StoryChatScreen(
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (hasOlderMessages) {
+                    item(key = "older-message-page") {
+                        TextButton(
+                            onClick = {
+                                val before = messages.firstOrNull()?.sequence
+                                if (before != null && !loadingOlder) chatScope.launch {
+                                    loadingOlder = true
+                                    try { onLoadOlder(before) } finally { loadingOlder = false }
+                                }
+                            },
+                            enabled = !loadingOlder
+                        ) { Text(if (loadingOlder) "Cargando mensajes anteriores…" else "Cargar 30 mensajes anteriores") }
+                    }
+                }
                 items(messages, key = { it.id }) { message ->
-                    val messageIndex = messages.indexOfFirst { it.id == message.id }
                     val isUser = message.role == "user"
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
                         verticalAlignment = Alignment.Top) {
@@ -2232,7 +2308,7 @@ private fun StoryChatScreen(
                             }
                         }
                         TextButton(
-                            onClick = { deleteTarget = messageIndex to message },
+                            onClick = { deleteTarget = message.id to message },
                             enabled = !busy,
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
                         ) { Text("⋮") }
@@ -2396,7 +2472,7 @@ private fun StoryChatScreen(
             }
         )
     }
-    deleteTarget?.let { (index, message) ->
+    deleteTarget?.let { (messageId, message) ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
             title = { Text("Eliminar mensaje") },
@@ -2404,11 +2480,11 @@ private fun StoryChatScreen(
             confirmButton = {
                 Column {
                     TextButton(onClick = {
-                        onDeleteMessage(index, false)
+                        onDeleteMessage(messageId, false)
                         deleteTarget = null
                     }) { Text("Solo este mensaje") }
                     TextButton(onClick = {
-                        onDeleteMessage(index, true)
+                        onDeleteMessage(messageId, true)
                         deleteTarget = null
                     }) { Text("Este y los posteriores") }
                 }
