@@ -910,7 +910,7 @@ class MainActivity : FragmentActivity() {
                     memoryBeforeTurn,
                     memoryArchiveForTurn,
                     sceneLookupText,
-                    maxChars = 1800,
+                    maxChars = NarratorKnowledgeContextBuilder.DEFAULT_MAX_CHARS,
                     priorityCharacterNames = priorityCharacterNames
                 )
                 val selectedMemoryBlocks = narratorKnowledge.selectedMemoryBlocks
@@ -1114,7 +1114,7 @@ class MainActivity : FragmentActivity() {
                     append("Formato Narrador: chat estructurado con 1 mensaje system y ${chatMessages.size} mensajes user/assistant; historial incluido=${structuredHistoryChars} caracteres; roles preservados.\n")
                     append("Limpieza de contexto: frases repetidas del historial assistant eliminadas=${removedRepeatedAssistantSentences}; mensajes históricos conservados=${chatHistory.size}/${NarratorHistoryContextBuilder.DEFAULT_MAX_MESSAGES}; presupuesto de historial=${NarratorHistoryContextBuilder.DEFAULT_MAX_CHARS} caracteres.\n")
                     append("Trasfondo dinámico: ${if (story.characterBackground.isBlank()) "sin trasfondo inicial" else "trasfondo inicial aportado"}; hechos acumulados=${storyMemory.protagonistBackground.length} caracteres; incógnitas=${storyMemory.protagonistBackgroundUnknowns.size}; hipótesis=${storyMemory.protagonistBackgroundHypotheses.size}; activación por pista=${backgroundClueTrigger}.\n")
-                    append("Memoria segmentada: bloques almacenados=${memoryArchiveForTurn.blocks.size}; caracteres recuperados=${selectedMemoryBlocks.length}; selección semántica local, presupuesto orientativo=${SegmentedStoryMemory.DEFAULT_CONTEXT_CHARS} caracteres.\n")
+                    append("Memoria segmentada: bloques almacenados=${memoryArchiveForTurn.blocks.size}; caracteres recuperados=${selectedMemoryBlocks.length}; selección semántica local, presupuesto aplicado=${NarratorKnowledgeContextBuilder.DEFAULT_MAX_CHARS} caracteres.\n")
                     append("Identidad NPC: nombres priorizados=${priorityCharacterNames.joinToString().ifBlank { "ninguno" }}; catálogo=${characterCatalogContext.length} caracteres; memoria individual recuperada=${selectedMemoryBlocks.length} caracteres.\n")
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, plainAnswer, 8)}; por sección=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre secciones (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
