@@ -500,3 +500,11 @@ The user wants the Orchestrator to keep story memories current in the background
 - Added JVM tests for chunk boundaries, page ordering, manifest validation, append behavior, failed manifest publication and corruption fail-closed behavior. CI #961 / run `49995528375` passed JVM tests, Android debug APK build and artifact upload. Artifact `17088802369`, 31,028,119 bytes, SHA-256 `56c143c501de1a4a636359138c781c4433c143dbdcca3328f9e4fd045ca0bd87`.
 - This is a storage foundation only: VaultStore still reads/writes the legacy single encrypted history value, and MainActivity still loads the full conversation. No user-visible pagination or legacy migration is claimed yet. Do not distribute this APK as a pagination release.
 - Next: integrate archive migration into VaultStore with restart-safe legacy verification; route every write/mutation/delete through the manifest contract; then add bounded UI pages, scroll-anchor preservation, full-history export and bounded Narrator context. Keep all disk work off the UI thread and preserve Orchestrator recovery semantics.
+
+
+### Alpha82 · Persistence sequencing foundation
+
+- The archive migration is now wired into VaultStore with an encrypted manifest/chunk source of truth, legacy migration on first access, stable sequence repair and atomic compatibility-blob publication during the staged cutover.
+- Normal MainActivity writes still use the legacy path; do not switch readers or delete the compatibility blob until every writer and mutation path is routed through the archive.
+- Added the per-story persistence queue foundation in `PerStoryPersistenceQueue`: each story's blocking storage operations run on an IO dispatcher under a story-scoped mutex; separate stories remain independent; failures propagate and release the lock. Unit tests cover same-story ordering, cross-story concurrency, failure recovery and invalid IDs.
+- Next: connect the queue to the initial player-message save and durable completed/partial-turn writes, then migrate edit/undo/regenerate and all other writers. Preserve the rule that generation starts only after the player's message is safely committed, and the next turn cannot overtake a pending write. UI pagination remains pending.

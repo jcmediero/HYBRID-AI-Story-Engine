@@ -275,3 +275,6 @@ Add a new ADR for decisions that materially affect architecture, data integrity,
 **Acceptance tests:** Legacy multi-turn migration; interrupted migration retry; empty and partial final pages; exact-boundary appends; duplicate/out-of-order sequence repair; page prepend ordering and scroll-anchor preservation; append crash safety; full-history iterator equivalence; delete/undo across page boundaries; story deletion cleanup; and proof that Narrator prompt context remains bounded regardless of archive length.
 
 **Implementation note (Alpha82):** The archive format, manifest invariants, bounded chunk layout and failure-safe chunk publication are being implemented as a staged foundation. VaultStore migration, append-path integration and the paged chat UI remain pending; this ADR must not be marked implemented until those layers and the acceptance tests are complete.
+
+
+**Implementation note (Alpha82, persistence sequencing):** VaultStore now contains the encrypted archive migration and dual-publication compatibility path. A tested per-story IO serialization primitive has been added as a foundation, but MainActivity's normal writer paths and the paged UI are not yet migrated. Keep ADR-022 in design/implementation-pending status until all writer/mutation/read paths and acceptance tests are complete.
