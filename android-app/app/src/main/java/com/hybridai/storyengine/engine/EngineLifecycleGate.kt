@@ -23,7 +23,7 @@ internal class EngineLifecycleGate {
     fun closeOnce(block: () -> Unit) {
         if (!closed.compareAndSet(false, true)) return
         pendingClose = block
-        if (lock.tryLock()) {
+        if (!lock.isHeldByCurrentThread && lock.tryLock()) {
             try {
                 releaseIfClosing()
             } finally {
