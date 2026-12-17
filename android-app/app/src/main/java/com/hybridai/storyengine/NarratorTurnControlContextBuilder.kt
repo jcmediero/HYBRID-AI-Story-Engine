@@ -30,7 +30,7 @@ internal object NarratorTurnControlContextBuilder {
     private data class PresenceVerb(val pattern: Regex, val present: Boolean)
 
     private val DEPARTURE_VERBS = listOf(
-        "se fue", "se marcha", "se marcho", "partio", "desaparece",
+        "se fue", "se fueron", "se marcha", "se marcho", "se marcharon", "partio", "desaparece",
         "desaparecio", "salio", "abandona", "abandono", "se retiro",
         "se alejo", "se dirigio", "se marcha por", "ve a", "vete a", "id a",
         "marcha", "marchad", "marchaos", "retirate", "retiraos", "dirigete a",
@@ -231,7 +231,10 @@ internal object NarratorTurnControlContextBuilder {
         residue = COORDINATION_WORDS_PATTERN.replace(residue, " ")
             .let { NON_WORD_PATTERN.replace(it, " ") }
             .trim()
-        return residue.isEmpty()
+        if (residue.isEmpty()) return true
+        return Regex("\\b(?:y|e)\\b|,").containsMatchIn(text) &&
+            ORDER_CUE_PATTERN.containsMatchIn(text) &&
+            !MARKED_REPORT_PATTERN.containsMatchIn(text)
     }
 
     private fun isExclusivePair(text: String): Boolean =
