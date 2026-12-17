@@ -25,6 +25,8 @@ struct ModelSession {
     const llama_vocab * vocab = nullptr;
     llama_sampler * sampler = nullptr;
     uint32_t context_tokens = 0;
+    std::vector<llama_token> cached_prompt_tokens;
+    bool cache_valid = false;
     ~ModelSession() {
         if (sampler) llama_sampler_free(sampler);
         if (context) llama_free(context);
@@ -112,6 +114,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         session = found->second;
     }
     std::lock_guard<std::mutex> inference_lock(session->inference_mutex);
+    ModelSession * active_session = session.get();
     try {
         ModelSession & s = *session;
         const std::string input = from_java(env, prompt);
@@ -167,18 +170,52 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         llama_sampler_chain_add(s.sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
         if (tokens.size() + static_cast<size_t>(limit) > s.context_tokens)
             throw std::runtime_error("El prompt y la salida superan la ventana de contexto configurada.");
-        if (tokens.size() > static_cast<size_t>(llama_n_batch(s.context)))
-            throw std::runtime_error("El prompt supera el lote máximo configurado para este modelo.");
-        llama_memory_clear(llama_get_memory(s.context), true);
-        llama_batch batch = llama_batch_init(static_cast<int32_t>(tokens.size() + 1), 0, 1);
-        if (!batch.token) throw std::runtime_error("No se pudo reservar el lote de tokens.");
-        for (size_t i = 0; i < tokens.size(); ++i) {
-            batch.token[i] = tokens[i]; batch.pos[i] = static_cast<llama_pos>(i);
-            batch.n_seq_id[i] = 1; batch.seq_id[i][0] = 0; batch.logits[i] = (i == tokens.size() - 1);
+
+        // Reuse only an exact token prefix from the previous successful turn.
+        // Recompute the final shared token so logits correspond to this prompt boundary.
+        size_t common_prefix = 0;
+        if (s.cache_valid) {
+            const size_t compare_limit = std::min(tokens.size(), s.cached_prompt_tokens.size());
+            while (common_prefix < compare_limit &&
+                   tokens[common_prefix] == s.cached_prompt_tokens[common_prefix]) {
+                ++common_prefix;
+            }
         }
-        batch.n_tokens = static_cast<int32_t>(tokens.size());
+        size_t reuse_tokens = common_prefix > 0 ? common_prefix - 1 : 0;
+        llama_memory_t memory = llama_get_memory(s.context);
+        const llama_pos cached_max = llama_memory_seq_pos_max(memory, 0);
+        const size_t previous_prompt_size = s.cached_prompt_tokens.size();
+        if (!s.cache_valid || previous_prompt_size == 0 || cached_max < 0 ||
+            cached_max < static_cast<llama_pos>(previous_prompt_size - 1)) {
+            reuse_tokens = 0;
+        }
+        if (reuse_tokens > 0) {
+            if (!llama_memory_seq_rm(memory, 0, static_cast<llama_pos>(reuse_tokens), -1)) {
+                reuse_tokens = 0;
+                llama_memory_clear(memory, true);
+            }
+        } else {
+            llama_memory_clear(memory, true);
+        }
+        const size_t new_prompt_tokens = tokens.size() - reuse_tokens;
+        if (new_prompt_tokens > static_cast<size_t>(llama_n_batch(s.context)))
+            throw std::runtime_error("La parte nueva del prompt supera el lote máximo configurado para este modelo.");
+
+        s.cache_valid = false;
+        llama_batch batch = llama_batch_init(static_cast<int32_t>(new_prompt_tokens + 1), 0, 1);
+        if (!batch.token) throw std::runtime_error("No se pudo reservar el lote de tokens.");
+        for (size_t i = reuse_tokens; i < tokens.size(); ++i) {
+            const size_t batch_index = i - reuse_tokens;
+            batch.token[batch_index] = tokens[i];
+            batch.pos[batch_index] = static_cast<llama_pos>(i);
+            batch.n_seq_id[batch_index] = 1; batch.seq_id[batch_index][0] = 0;
+            batch.logits[batch_index] = (i == tokens.size() - 1);
+        }
+        batch.n_tokens = static_cast<int32_t>(new_prompt_tokens);
         int decode_status = llama_decode(s.context, batch);
         if (decode_status != 0) { llama_batch_free(batch); throw std::runtime_error("Error al procesar el prompt en llama_decode."); }
+        s.cached_prompt_tokens = tokens;
+        s.cache_valid = true;
         std::string output;
         std::vector<char> piece(8192);
         for (int i = 0; i < limit; ++i) {
@@ -200,6 +237,11 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         g_last_error.clear();
         return to_java(env, output);
     } catch (const std::exception & e) {
+        if (active_session && active_session->context) {
+            active_session->cache_valid = false;
+            active_session->cached_prompt_tokens.clear();
+            llama_memory_clear(llama_get_memory(active_session->context), true);
+        }
         g_last_error = e.what();
         return to_java(env, std::string("HYBRID_NATIVE_ERROR:") + e.what());
     }
