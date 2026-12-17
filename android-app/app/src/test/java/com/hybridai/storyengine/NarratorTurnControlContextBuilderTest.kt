@@ -39,6 +39,37 @@ class NarratorTurnControlContextBuilderTest {
     }
 
 
+
+    @Test
+    fun directNpcAddressRecognizesUnpunctuatedReportAndBiographyRequests() {
+        val report = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Murray y Belfish informadme"
+        )
+        val biography = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Murray hablame de ti"
+        )
+
+        assertTrue(report.contains("INTERLOCUTORES DIRECTOS: Murray, Belfish"))
+        assertTrue(biography.contains("INTERLOCUTORES DIRECTOS: Murray"))
+    }
+
+    @Test
+    fun directCombatOrderWithoutCommaAddressesTheNamedNpc() {
+        val gudran = com.hybridai.storyengine.data.StoryCharacter(id = "gudran", name = "Gudran")
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters + gudran,
+            history = emptyList(),
+            currentAction = "Gudran ataca a Azazel"
+        )
+
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Gudran"))
+        assertTrue(context.contains("FIDELIDAD A LAS ÓRDENES"))
+    }
+
     @Test
     fun coordinatedNpcAddressWithoutCommaSelectsEveryNamedCharacter() {
         val context = NarratorTurnControlContextBuilder.build(
