@@ -328,11 +328,11 @@ class VaultStore(context: Context) {
         )
     }
 
-    private fun ensureMessageArchiveLocked(storyId: String): List<ChatMessage> {
+    private fun ensureMessageArchiveLocked(storyId: String) {
         messageArchive.manifest(storyId)?.let {
             // A published manifest is authoritative. Corruption must fail closed;
             // never fall back to an old blob or silently report an empty history.
-            return messageArchive.readAll(storyId) ?: emptyList()
+            return
         }
 
         val legacy = preferences.getString("messages_$storyId", null)
@@ -340,7 +340,7 @@ class VaultStore(context: Context) {
             check(messageArchive.replace(storyId, emptyList())) {
                 "No se pudo inicializar el archivo del historial."
             }
-            return emptyList()
+            return
         }
 
         val array = JSONArray(decrypt(legacy))
@@ -389,14 +389,13 @@ class VaultStore(context: Context) {
         )) {
             "No se pudo confirmar la migración del historial. El historial antiguo se conserva."
         }
-        return messageArchive.readAll(storyId) ?: emptyList()
     }
 
     /** Latest bounded page. Invoke from Dispatchers.IO; migrates legacy data on first access. */
     fun readLatestMessagePage(storyId: String, limit: Int = MessageArchiveLayout.DEFAULT_PAGE_SIZE): MessageArchivePage =
         synchronized(memoryUpdateLock) {
             ensureMessageArchiveLocked(storyId)
-            messageArchive.readLatestPage(storyId, limit)
+        messageArchive.readLatestPage(storyId, limit)
                 ?: MessageArchivePage(emptyList(), false, null, 0)
         }
 
@@ -413,7 +412,10 @@ class VaultStore(context: Context) {
 
     /** Full-history iterator for export and Orchestrator recovery. Invoke from Dispatchers.IO. */
     fun readAllArchivedMessages(storyId: String): List<ChatMessage> =
-        synchronized(memoryUpdateLock) { ensureMessageArchiveLocked(storyId) }
+        synchronized(memoryUpdateLock) {
+            ensureMessageArchiveLocked(storyId)
+            messageArchive.readAll(storyId) ?: emptyList()
+        }
 
     /**
      * Canonical archive writer for callers already running on Dispatchers.IO.
@@ -425,7 +427,8 @@ class VaultStore(context: Context) {
         messages: List<ChatMessage>,
         invalidateMemoryUpdate: Boolean = false
     ): List<ChatMessage> = synchronized(memoryUpdateLock) {
-        val existing = ensureMessageArchiveLocked(storyId)
+        ensureMessageArchiveLocked(storyId)
+        val existing = messageArchive.readAll(storyId) ?: emptyList()
         val knownSequences = existing.associate { it.id to it.sequence }
         var next = maxOf(
             preferences.getLong("message_sequence_counter_$storyId", 0L),
