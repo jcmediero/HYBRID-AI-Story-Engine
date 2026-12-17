@@ -38,6 +38,7 @@ import com.hybridai.storyengine.data.Story
 import com.hybridai.storyengine.data.StoryCharacter
 import com.hybridai.storyengine.data.StoryCharacterCatalog
 import com.hybridai.storyengine.data.VaultStore
+import com.hybridai.storyengine.data.PerStoryPersistenceQueue
 import com.hybridai.storyengine.data.ActivityLogEntry
 import com.hybridai.storyengine.data.MemoryUpdateWriteResult
 import com.hybridai.storyengine.data.shouldContinueAfterMemoryCommit
@@ -122,6 +123,7 @@ class MainActivity : FragmentActivity() {
     val repository = remember(context) { ModelRepository(context.contentResolver, context.filesDir) }
     val engine = remember(context.applicationContext) { EngineRuntime.get(context.applicationContext) }
     val scope = rememberCoroutineScope()
+    val messagePersistenceQueue = remember(vault) { PerStoryPersistenceQueue() }
 
     var stories by remember { mutableStateOf(vault.readStories()) }
     val messageCounts = remember { mutableStateMapOf<String, Int>() }
@@ -551,17 +553,19 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    fun persist(
+    suspend fun persist(
         updated: List<ChatMessage>,
         story: Story? = activeStory,
         invalidateMemoryUpdate: Boolean = false
     ): List<ChatMessage> {
         val saved = story?.let {
-            (if (invalidateMemoryUpdate) {
-                vault.writeMessagesAndInvalidateMemoryUpdate(it.id, updated)
-            } else {
-                vault.writeMessages(it.id, updated)
-            }).also { persisted ->
+            messagePersistenceQueue.execute(it.id) {
+                vault.writeArchivedMessages(
+                    storyId = it.id,
+                    messages = updated,
+                    invalidateMemoryUpdate = invalidateMemoryUpdate
+                )
+            }.also { persisted ->
                 messageCounts[it.id] = persisted.size
             }
         } ?: updated
@@ -569,14 +573,8 @@ class MainActivity : FragmentActivity() {
         return saved
     }
 
-    suspend fun persistDurably(updated: List<ChatMessage>, story: Story): List<ChatMessage> {
-        val saved = withContext(Dispatchers.IO) {
-            vault.writeMessagesDurably(story.id, updated)
-        }
-        messageCounts[story.id] = saved.size
-        messages = saved
-        return saved
-    }
+    suspend fun persistDurably(updated: List<ChatMessage>, story: Story): List<ChatMessage> =
+        persist(updated, story)
 
     fun deleteMessage(index: Int, includeFollowing: Boolean) {
         val story = activeStory ?: return
@@ -729,55 +727,62 @@ class MainActivity : FragmentActivity() {
         undoNarrativeMemory = null
         undoPersonalityMemory = null
         val updated = if (addUserMessage) sourceMessages + ChatMessage(role = "user", text = promptText) else sourceMessages
-        // Persist the user's contribution even when no local Narrator has been loaded yet.
-        // This keeps chat history usable during initial model setup and across app restarts.
-        persist(updated, story)
-        if (addUserMessage && promptText.isNotBlank()) {
-            narrativeMemory = narrativeMemory.learnFromPlayerText(
-                promptText,
-                sourceMessages.takeLast(8).joinToString("\n") { it.text }
-            )
-            vault.writeNarrativeMemory(story.id, narrativeMemory)
-            personalityMemory = personalityMemory.applyParentheticalText(promptText, narrativeMemory)
-            vault.writePersonalityMemory(story.id, personalityMemory)
-        }
-        val identityContinuity = narrativeMemory.toPromptText()
-        val personalityContinuity = personalityMemory.toPromptText()
-        if (!narratorLoaded) {
-            notice = "Mensaje guardado. Carga el Narrador integrado para recibir respuestas. El Orquestador puede cargarse después."
-            return
-        }
+        // Reserve the turn synchronously, then perform every blocking persistence
+        // operation on the per-story queue before the Narrator can start.
+        busy = true
         generationScope.launch {
-            busy = true
             diagnosticReport = ""
-            recordActivity(story.id, "Narrador iniciado", if (isOpening) "Apertura de historia" else if (isContinuation) "Continuación" else "Nueva intervención")
-            val continuityTrigger = shouldUpdateContinuity(promptText, storyMemory)
-            val backgroundClueTrigger = !isOpening && !isContinuation &&
-                Regex("""(?iu)\b(recuerdo|recordé|recordaba|pasado|antes|infancia|niñez|familia|madre|padre|hermana|hermano|nací|crecí|vivía|trabajaba|origen|cuando era|de pequeño|de pequeña)\b""")
-                    .containsMatchIn(promptText)
-            val pendingMemoryUpdate = vault.readMemoryUpdatePending(story.id)
-            val playerTurnCount = updated.count { it.role == "user" }
-            val scheduledMemoryReviewDue = !isOpening && !isContinuation && promptText.isNotBlank() &&
-                NarrativeDiscoveryPhase.shouldReviewMemory(playerTurnCount)
-            if (scheduledMemoryReviewDue && !orchestratorLoaded) {
-                // Preserve early discovery events for a later Orchestrator connection.
-                activityPersistenceScope.launch { vault.beginMemoryUpdate(story.id) }
-            }
-            val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation &&
-                (pendingMemoryUpdate || continuityTrigger || backgroundClueTrigger || scheduledMemoryReviewDue)
-            val orchestratorSkipReason = when {
-                !orchestratorLoaded -> "modelo no cargado"
-                isOpening -> "apertura inicial"
-                isContinuation -> "continuación manual"
-                !pendingMemoryUpdate && !continuityTrigger && !backgroundClueTrigger && !scheduledMemoryReviewDue -> "el turno no requiere actualizar la continuidad"
-                else -> ""
-            }
-            notice = if (shouldRunOrchestrator) "El Orquestador está revisando un cambio importante…" else "El Narrador está preparando la escena…"
             streamingText = ""
-            streamingStatus = "Iniciando motor nativo…"
+            streamingStatus = "Guardando conversación…"
             var narratorPhase = false
             var continueRecoveryAfterTurn = false
             try {
+                // Persist even when the local Narrator has not been loaded yet.
+                // A failed commit aborts this turn and never reports a false save.
+                persist(updated, story)
+                if (addUserMessage && promptText.isNotBlank()) {
+                    val updatedNarrative = narrativeMemory.learnFromPlayerText(
+                        promptText,
+                        sourceMessages.takeLast(8).joinToString("\n") { it.text }
+                    )
+                    val updatedPersonality = personalityMemory.applyParentheticalText(promptText, updatedNarrative)
+                    messagePersistenceQueue.execute(story.id) {
+                        vault.writeNarrativeMemory(story.id, updatedNarrative)
+                        vault.writePersonalityMemory(story.id, updatedPersonality)
+                    }
+                    narrativeMemory = updatedNarrative
+                    personalityMemory = updatedPersonality
+                }
+                if (!narratorLoaded) {
+                    notice = "Mensaje guardado. Carga el Narrador integrado para recibir respuestas. El Orquestador puede cargarse después."
+                    return@launch
+                }
+                val identityContinuity = narrativeMemory.toPromptText()
+                val personalityContinuity = personalityMemory.toPromptText()
+                recordActivity(story.id, "Narrador iniciado", if (isOpening) "Apertura de historia" else if (isContinuation) "Continuación" else "Nueva intervención")
+                val continuityTrigger = shouldUpdateContinuity(promptText, storyMemory)
+                val backgroundClueTrigger = !isOpening && !isContinuation &&
+                    Regex("""(?iu)\b(recuerdo|recordé|recordaba|pasado|antes|infancia|niñez|familia|madre|padre|hermana|hermano|nací|crecí|vivía|trabajaba|origen|cuando era|de pequeño|de pequeña)\b""")
+                        .containsMatchIn(promptText)
+                val pendingMemoryUpdate = withContext(Dispatchers.IO) { vault.readMemoryUpdatePending(story.id) }
+                val playerTurnCount = updated.count { it.role == "user" }
+                val scheduledMemoryReviewDue = !isOpening && !isContinuation && promptText.isNotBlank() &&
+                    NarrativeDiscoveryPhase.shouldReviewMemory(playerTurnCount)
+                if (scheduledMemoryReviewDue && !orchestratorLoaded) {
+                    // Preserve early discovery events for a later Orchestrator connection.
+                    activityPersistenceScope.launch { vault.beginMemoryUpdate(story.id) }
+                }
+                val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation &&
+                    (pendingMemoryUpdate || continuityTrigger || backgroundClueTrigger || scheduledMemoryReviewDue)
+                val orchestratorSkipReason = when {
+                    !orchestratorLoaded -> "modelo no cargado"
+                    isOpening -> "apertura inicial"
+                    isContinuation -> "continuación manual"
+                    !pendingMemoryUpdate && !continuityTrigger && !backgroundClueTrigger && !scheduledMemoryReviewDue -> "el turno no requiere actualizar la continuidad"
+                    else -> ""
+                }
+                notice = if (shouldRunOrchestrator) "El Orquestador está revisando un cambio importante…" else "El Narrador está preparando la escena…"
+                streamingStatus = "Iniciando motor nativo…"
                 val recentMessages = updated.takeLast(10)
                 val duplicateRecentMessages = recentMessages
                     .groupBy { "${it.role}:${it.text.trim().replace(Regex("""\s+"""), " ")}" }
@@ -1527,7 +1532,6 @@ class MainActivity : FragmentActivity() {
                     val lastUserIndex = messages.indexOfLast { it.role == "user" }
                     if (lastUserIndex >= 0) {
                         val base = messages.take(lastUserIndex + 1)
-                        persist(base)
                         generateReply(currentStory, base, base.last().text, false)
                     } else notice = "Todavía no hay un mensaje que regenerar."
                 }
