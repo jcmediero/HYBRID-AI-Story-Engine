@@ -717,20 +717,14 @@ class VaultStore(context: Context) {
         narrativeMemory: NarrativeMemory,
         personalityMemory: CharacterPersonalityMemory
     ): HistoryMutationResult = synchronized(memoryUpdateLock) {
-        val encoded = preferences.getString("messages_$storyId", null)
-        val existing = encoded?.let { runCatching { JSONArray(decrypt(it)) }.getOrNull() }
-        val knownSequences = mutableMapOf<String, Long>()
-        if (existing != null) {
-            for (index in 0 until existing.length()) {
-                val item = existing.getJSONObject(index)
-                val id = item.optString("id")
-                val sequence = item.optLong("sequence", 0L)
-                if (id.isNotBlank() && sequence > 0L) knownSequences[id] = sequence
-            }
-        }
+        // This method is called from Dispatchers.IO. The archive manifest and all
+        // derived memory documents are published in one final SharedPreferences commit.
+        ensureMessageArchiveLocked(storyId)
+        val existing = messageArchive.readAll(storyId) ?: emptyList()
+        val knownSequences = existing.associate { it.id to it.sequence }
         var next = maxOf(
             preferences.getLong("message_sequence_counter_$storyId", 0L),
-            knownSequences.values.maxOrNull() ?: 0L,
+            existing.maxOfOrNull { it.sequence } ?: 0L,
             messages.maxOfOrNull { it.sequence } ?: 0L
         )
         val usedSequences = mutableSetOf<Long>()
@@ -749,50 +743,25 @@ class VaultStore(context: Context) {
             }
             message.copy(sequence = sequence)
         }
-        val messageArray = JSONArray()
-        assigned.forEach { message ->
-            messageArray.put(JSONObject()
-                .put("id", message.id)
-                .put("role", message.role)
-                .put("text", message.text)
-                .put("timestamp", message.timestamp)
-                .put("isIncomplete", message.isIncomplete)
-                .put("segmentKind", message.segmentKind)
-                .put("speakerName", message.speakerName)
-                .put("speakerId", message.speakerId)
-                .put("sequence", message.sequence))
-        }
         val generation = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId)).first.generation
-        val encodedMessages = encrypt(messageArray.toString())
-        val encodedStoryMemory = encrypt(storyMemory.toJson())
-        val encodedSegmentedMemory = encrypt(segmentedMemory.toJson())
-        val encodedNarrativeMemory = encrypt(narrativeMemory.toJson())
-        val encodedPersonalityMemory = encrypt(personalityMemory.toJson())
-        fun applyTransaction(editor: android.content.SharedPreferences.Editor) {
-            editor.putString("messages_$storyId", encodedMessages)
-                .putLong("message_sequence_counter_$storyId", maxOf(next, assigned.maxOfOrNull { it.sequence } ?: 0L))
-                .putInt("message_sequence_schema_$storyId", 1)
-                .putLong("memory_update_generation_$storyId", generation)
-                .putBoolean("memory_update_pending_$storyId", true)
-                .putLong("orchestrator_recovery_cursor_$storyId", 0L)
-                .putBoolean("opening_suppressed_$storyId", true)
-                .putString("story_memory_$storyId", encodedStoryMemory)
-                .putString("segmented_memory_$storyId", encodedSegmentedMemory)
-                .putString("narrative_memory_$storyId", encodedNarrativeMemory)
-                .putString("personality_memory_$storyId", encodedPersonalityMemory)
-        }
-        val editor = preferences.edit()
-        applyTransaction(editor)
-        val persisted = editor.commit()
-        if (!persisted) {
-            // commit() updates the in-memory map even if disk I/O fails. Retry the
-            // exact same complete transaction asynchronously so UI and VaultStore
-            // remain aligned without ever scheduling a partial set of keys.
-            val retryEditor = preferences.edit()
-            // Populate every key before enqueueing the durable retry.
-            applyTransaction(retryEditor)
-            retryEditor.apply()
-        }
+        val metadata = mapOf<String, Any>(
+            "message_sequence_counter_$storyId" to maxOf(next, assigned.maxOfOrNull { it.sequence } ?: 0L),
+            "message_sequence_schema_$storyId" to 1,
+            "memory_update_generation_$storyId" to generation,
+            "memory_update_pending_$storyId" to true,
+            "orchestrator_recovery_cursor_$storyId" to 0L,
+            "opening_suppressed_$storyId" to true,
+            "story_memory_$storyId" to encrypt(storyMemory.toJson()),
+            "segmented_memory_$storyId" to encrypt(segmentedMemory.toJson()),
+            "narrative_memory_$storyId" to encrypt(narrativeMemory.toJson()),
+            "personality_memory_$storyId" to encrypt(personalityMemory.toJson())
+        )
+        val persisted = messageArchive.replace(
+            storyId = storyId,
+            messages = assigned,
+            extraValues = metadata,
+            removeLegacyKeyAfterCommit = true
+        )
         HistoryMutationResult(assigned, persisted)
     }
 
