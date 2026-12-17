@@ -167,7 +167,7 @@ class VaultStore(context: Context) {
         // Retain a monotonically increasing tombstone generation so a late task
         // from a deleted story can never match a newly created story with the same ID.
         val invalidatedGeneration = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId)).first.generation
-        preferences.edit()
+        val editor = preferences.edit()
             .putLong("memory_update_generation_$storyId", invalidatedGeneration)
             .remove("messages_$storyId")
             .remove("messages_manifest_$storyId")
