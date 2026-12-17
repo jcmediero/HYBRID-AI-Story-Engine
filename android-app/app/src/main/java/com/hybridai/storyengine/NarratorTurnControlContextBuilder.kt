@@ -35,7 +35,7 @@ internal object NarratorTurnControlContextBuilder {
         "abandona", "abandono", "se retira", "se retiran", "se retiro", "se aleja", "se alejo",
         "se dirige", "se dirigio", "se marcha por", "ve a la", "ve al", "ve hacia", "ve hasta", "vete a", "id a", "marcha",
         "marchad", "marchen", "marchaos", "retirate", "retiren", "retiraos", "dirigete a",
-        "acude a", "guiad a", "guia a"
+        "acude a", "guiad a", "guia a", "guiara a", "guiaras a"
     ).map { PresenceVerb(Regex("(?<![\\p{L}\\p{N}])${Regex.escape(it)}(?![\\p{L}\\p{N}])"), false) }
 
     private val ARRIVAL_VERBS = listOf(
