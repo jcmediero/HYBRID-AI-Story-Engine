@@ -40,7 +40,7 @@ internal object NarratorTurnControlContextBuilder {
                 }
             } else {
                 characters.forEach { character ->
-                    val event = latestPresenceEvent(normalized, character.names())
+                    val event = latestPresenceEvent(normalized, character.names(), characters.flatMap { it.names() })
                     if (event != null) presence[character.id] = event
                 }
             }
@@ -119,7 +119,7 @@ internal object NarratorTurnControlContextBuilder {
     }
 
     /** Returns true for an entrance and false for a departure, if either is explicit. */
-    private fun latestPresenceEvent(text: String, names: List<String>): Boolean? {
+    private fun latestPresenceEvent(text: String, names: List<String>, allNames: List<String>): Boolean? {
         data class Event(val position: Int, val present: Boolean)
         val events = mutableListOf<Event>()
         val departure = listOf(
@@ -130,7 +130,7 @@ internal object NarratorTurnControlContextBuilder {
         val arrival = listOf(
             "aparece", "aparecio", "entro", "entra", "llego", "llega",
             "regresa", "regreso", "volvio", "vuelve", "se acerco",
-            "se unio", "acudio"
+            "se unio", "acudio", "acompaname", "acompanadme", "ven", "venid", "unete"
         )
         names.forEach { rawName ->
             val name = Regex.escape(normalize(rawName))
@@ -141,12 +141,27 @@ internal object NarratorTurnControlContextBuilder {
                     val after = text.substring(nameMatch.range.last + 1, minOf(text.length, nameMatch.range.last + 101))
                     val before = text.substring(maxOf(0, nameMatch.range.first - 100), nameMatch.range.first)
                     val afterMatch = verbRegex.find(after)
-                    if (afterMatch != null && !after.substring(maxOf(0, afterMatch.range.first - 8), afterMatch.range.first).trim().endsWith("no")) {
-                        events += Event(nameMatch.range.first + afterMatch.range.first, isPresent)
+                    if (afterMatch != null) {
+                        val between = after.substring(0, afterMatch.range.first)
+                        val anotherCharacter = allNames.any { other ->
+                            normalize(other) != normalize(rawName) && containsName(between, other)
+                        }
+                        val reportedAction = Regex("\\b(?:dijo que|informa que|afirma que|explica que|cuenta que|pregunta si|vio como|escucho que)\\b")
+                            .containsMatchIn(between)
+                        if (!anotherCharacter && !reportedAction &&
+                            !between.trim().endsWith("no") && !between.trim().endsWith("nunca")) {
+                            events += Event(nameMatch.range.first + afterMatch.range.first, isPresent)
+                        }
                     }
                     val beforeMatch = verbRegex.findAll(before).lastOrNull()
-                    if (beforeMatch != null && !before.substring(maxOf(0, beforeMatch.range.first - 8), beforeMatch.range.first).trim().endsWith("no")) {
-                        events += Event(nameMatch.range.first - (before.length - beforeMatch.range.first), isPresent)
+                    if (beforeMatch != null) {
+                        val between = before.substring(beforeMatch.range.last + 1)
+                        val anotherCharacter = allNames.any { other ->
+                            normalize(other) != normalize(rawName) && containsName(between, other)
+                        }
+                        if (!anotherCharacter && !between.contains("no ") && !between.contains("nunca ")) {
+                            events += Event(nameMatch.range.first - (before.length - beforeMatch.range.first), isPresent)
+                        }
                     }
                 }
             }
