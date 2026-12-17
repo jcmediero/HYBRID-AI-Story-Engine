@@ -8,7 +8,7 @@ import java.util.UUID
 /** Minimal atomic key/value contract so archive failure semantics can be JVM-tested. */
 internal interface MessageArchiveStorage {
     fun getString(key: String): String?
-    fun commit(updates: Map<String, String>, removals: Set<String> = emptySet()): Boolean
+    fun commit(updates: Map<String, Any>, removals: Set<String> = emptySet()): Boolean
     fun keysWithPrefix(prefix: String): Set<String>
 }
 
@@ -17,9 +17,19 @@ internal class SharedPreferencesMessageArchiveStorage(
 ) : MessageArchiveStorage {
     override fun getString(key: String): String? = preferences.getString(key, null)
 
-    override fun commit(updates: Map<String, String>, removals: Set<String>): Boolean {
+    override fun commit(updates: Map<String, Any>, removals: Set<String>): Boolean {
         val editor = preferences.edit()
-        updates.forEach { (key, value) -> editor.putString(key, value) }
+        updates.forEach { (key, value) ->
+            when (value) {
+                is String -> editor.putString(key, value)
+                is Long -> editor.putLong(key, value)
+                is Int -> editor.putInt(key, value)
+                is Boolean -> editor.putBoolean(key, value)
+                else -> throw IllegalArgumentException(
+                    "Unsupported archive metadata type for key '$key': ${value::class.java.simpleName}"
+                )
+            }
+        }
         removals.forEach(editor::remove)
         return editor.commit()
     }
@@ -100,7 +110,7 @@ internal class EncryptedMessageArchiveStore(
     fun replace(
         storyId: String,
         messages: List<ChatMessage>,
-        extraValues: Map<String, String> = emptyMap(),
+        extraValues: Map<String, Any> = emptyMap(),
         extraRemovals: Set<String> = emptySet(),
         removeLegacyKeyAfterCommit: Boolean = true
     ): Boolean {
@@ -141,7 +151,7 @@ internal class EncryptedMessageArchiveStore(
     fun append(
         storyId: String,
         appended: List<ChatMessage>,
-        extraValues: Map<String, String> = emptyMap(),
+        extraValues: Map<String, Any> = emptyMap(),
         extraRemovals: Set<String> = emptySet()
     ): Boolean {
         if (appended.isEmpty()) {

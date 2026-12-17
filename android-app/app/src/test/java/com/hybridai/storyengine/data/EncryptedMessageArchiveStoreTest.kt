@@ -9,13 +9,13 @@ import org.junit.Test
 
 class EncryptedMessageArchiveStoreTest {
     private class MemoryStorage : MessageArchiveStorage {
-        val values = linkedMapOf<String, String>()
+        val values = linkedMapOf<String, Any>()
         var commitCount = 0
         var failOnCommitNumber: Int? = null
 
-        override fun getString(key: String): String? = values[key]
+        override fun getString(key: String): String? = values[key] as? String
 
-        override fun commit(updates: Map<String, String>, removals: Set<String>): Boolean {
+        override fun commit(updates: Map<String, Any>, removals: Set<String>): Boolean {
             commitCount += 1
             if (failOnCommitNumber == commitCount) return false
             removals.forEach(values::remove)
@@ -154,4 +154,26 @@ class EncryptedMessageArchiveStoreTest {
             archive.append("story", listOf(message(5L)))
         }
     }
+
+    @Test
+    fun replacePublishesTypedMetadataAtomicallyWithManifest() {
+        val storage = MemoryStorage()
+        val archive = store(storage)
+
+        assertTrue(archive.replace(
+            storyId = "typed",
+            messages = (1L..2L).map(::message),
+            extraValues = mapOf(
+                "message_sequence_counter_typed" to 2L,
+                "message_sequence_schema_typed" to 1,
+                "memory_update_pending_typed" to true
+            )
+        ))
+
+        assertEquals(2L, storage.values["message_sequence_counter_typed"])
+        assertEquals(1, storage.values["message_sequence_schema_typed"])
+        assertEquals(true, storage.values["memory_update_pending_typed"])
+        assertEquals(2, archive.manifest("typed")!!.messageCount)
+    }
+
 }
