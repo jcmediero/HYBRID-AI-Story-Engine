@@ -9,11 +9,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class EngineLifecycleGateTest {
     @Test
-    fun closeWaitsForActiveNativeOperationBeforeReleasingHandle() {
+    fun closeDefersHandleReleaseUntilActiveNativeOperationExits() {
         val gate = EngineLifecycleGate()
         val operationStarted = CountDownLatch(1)
         val finishOperation = CountDownLatch(1)
-        val closeFinished = CountDownLatch(1)
+        val closeReturned = CountDownLatch(1)
         val handleReleased = AtomicBoolean(false)
 
         val operation = Thread {
@@ -25,19 +25,15 @@ class EngineLifecycleGateTest {
         operation.start()
         assertTrue(operationStarted.await(5, TimeUnit.SECONDS))
 
-        val closer = Thread {
-            gate.closeOnce { handleReleased.set(true) }
-            closeFinished.countDown()
-        }
-        closer.start()
+        gate.closeOnce { handleReleased.set(true) }
+        closeReturned.countDown()
+        assertTrue(closeReturned.await(100, TimeUnit.MILLISECONDS))
+        assertFalse("native handle must remain alive during JNI use", handleReleased.get())
 
-        assertFalse(closeFinished.await(100, TimeUnit.MILLISECONDS))
-        assertFalse(handleReleased.get())
         finishOperation.countDown()
-        assertTrue(closeFinished.await(5, TimeUnit.SECONDS))
         operation.join(5000)
-        closer.join(5000)
-        assertTrue(handleReleased.get())
+        assertFalse(operation.isAlive)
+        assertTrue("deferred cleanup must run after JNI returns", handleReleased.get())
     }
 
     @Test
