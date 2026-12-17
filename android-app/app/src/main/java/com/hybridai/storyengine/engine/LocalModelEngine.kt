@@ -3,8 +3,6 @@ package com.hybridai.storyengine.engine
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 interface LocalModelEngine {
@@ -32,13 +30,14 @@ class NativeLlamaEngine(
 ) : LocalModelEngine, AutoCloseable {
     private val modelsDir = File(context.filesDir, "models").canonicalFile.apply { mkdirs() }
     private val handles = mutableMapOf<EngineRole, Long>()
-    private val mutex = Mutex()
+    private val lifecycleGate = EngineLifecycleGate()
+    @Volatile private var loadedRoles: Set<EngineRole> = emptySet()
 
     override val isReady: Boolean
-        get() = handles[EngineRole.ORCHESTRATOR] != null && handles[EngineRole.NARRATOR] != null
+        get() = EngineRole.ORCHESTRATOR in loadedRoles && EngineRole.NARRATOR in loadedRoles
 
     suspend fun loadModel(role: EngineRole, fileName: String): Result<Unit> = withContext(Dispatchers.IO) {
-        mutex.withLock { runCatching {
+        lifecycleGate.withOpenSession { runCatching {
             require(fileName.matches(Regex("[A-Za-z0-9._-]+\\.gguf", RegexOption.IGNORE_CASE))) {
                 "Nombre de modelo no válido. Usa un archivo .gguf local."
             }
@@ -55,12 +54,13 @@ class NativeLlamaEngine(
             )
             check(handle != 0L) { bridge.nativeLastError().ifBlank { "No se pudo cargar el modelo nativo." } }
             handles[role] = handle
+            loadedRoles = handles.keys.toSet()
         } }
     }
 
     override suspend fun generate(prompt: String, role: EngineRole): String = withContext(Dispatchers.IO) {
         require(prompt.isNotBlank()) { "El prompt está vacío." }
-        mutex.withLock {
+        lifecycleGate.withOpenSession {
             val handle = handles[role] ?: error("No hay un modelo cargado para el rol $role.")
             val temperature = if (role == EngineRole.ORCHESTRATOR) 0.2f else 0.85f
             val result = bridge.nativeGenerate(handle, prompt, config.maxTokens.coerceIn(1, 4096), temperature)
@@ -71,15 +71,21 @@ class NativeLlamaEngine(
         }
     }
 
-    suspend fun unloadModel(role: EngineRole) = withContext(Dispatchers.IO) { mutex.withLock { unloadModelInternal(role) } }
+    suspend fun unloadModel(role: EngineRole) = withContext(Dispatchers.IO) {
+        lifecycleGate.withOpenSession { unloadModelInternal(role) }
+    }
 
     private fun unloadModelInternal(role: EngineRole) {
         handles.remove(role)?.let(bridge::nativeUnloadModel)
+        loadedRoles = handles.keys.toSet()
     }
 
     override fun close() {
-        // close() is called during owner teardown; all active operations must be cancelled first.
-        handles.values.toList().forEach(bridge::nativeUnloadModel)
-        handles.clear()
+        // Wait for active JNI work before releasing its native model handle.
+        lifecycleGate.closeOnce {
+            handles.values.toList().forEach(bridge::nativeUnloadModel)
+            handles.clear()
+            loadedRoles = emptySet()
+        }
     }
 }
