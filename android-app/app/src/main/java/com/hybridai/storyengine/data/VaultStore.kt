@@ -730,7 +730,9 @@ class VaultStore(context: Context) {
         // This method is called from Dispatchers.IO. The archive manifest and all
         // derived memory documents are published in one final SharedPreferences commit.
         ensureMessageArchiveLocked(storyId)
-        val existing = messageArchive.readAll(storyId) ?: emptyList()
+        val existing = checkNotNull(messageArchive.readAll(storyId)) {
+            "El manifiesto del historial desapareció antes de reconstruir la memoria."
+        }
         val knownSequences = existing.associate { it.id to it.sequence }
         var next = maxOf(
             preferences.getLong("message_sequence_counter_$storyId", 0L),
