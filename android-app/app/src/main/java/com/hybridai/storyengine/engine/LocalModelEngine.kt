@@ -5,6 +5,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
+class GenerationCancelledException(val partialText: String) : Exception("Generación detenida.")
+
 interface LocalModelEngine {
     val isReady: Boolean
     suspend fun generate(prompt: String, role: EngineRole): String
@@ -63,11 +65,24 @@ class NativeLlamaEngine(
         lifecycleGate.withOpenSession {
             val handle = handles[role] ?: error("No hay un modelo cargado para el rol $role.")
             val temperature = if (role == EngineRole.ORCHESTRATOR) 0.2f else 0.85f
+            bridge.nativeResetCancellation(handle)
             val result = bridge.nativeGenerate(handle, prompt, config.maxTokens.coerceIn(1, 4096), temperature)
+            if (result.startsWith("HYBRID_CANCELLED:")) {
+                throw GenerationCancelledException(result.removePrefix("HYBRID_CANCELLED:"))
+            }
             check(!result.startsWith("HYBRID_NATIVE_ERROR:")) {
                 result.removePrefix("HYBRID_NATIVE_ERROR:").trim()
             }
             result
+        }
+    }
+
+    /** Requests cooperative cancellation for each currently loaded model session. */
+    fun cancelGeneration() {
+        runCatching {
+            lifecycleGate.withOpenSession {
+                handles.values.toList().forEach(bridge::nativeCancelGeneration)
+            }
         }
     }
 

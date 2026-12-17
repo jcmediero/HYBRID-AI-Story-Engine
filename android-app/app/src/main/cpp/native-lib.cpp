@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -27,12 +28,17 @@ struct ModelSession {
     uint32_t context_tokens = 0;
     std::vector<llama_token> cached_prompt_tokens;
     bool cache_valid = false;
+    std::atomic<bool> cancel_requested{false};
     ~ModelSession() {
         if (sampler) llama_sampler_free(sampler);
         if (context) llama_free(context);
         if (model) llama_model_free(model);
     }
 };
+bool hybrid_abort_callback(void * user_data) {
+    auto * session = static_cast<ModelSession *>(user_data);
+    return session && session->cancel_requested.load(std::memory_order_relaxed);
+}
 std::unordered_map<jlong, std::shared_ptr<ModelSession>> g_sessions;
 jlong g_next_handle = 1;
 bool g_backend_initialized = false;
@@ -77,6 +83,8 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
         context_params.n_batch = std::min<uint32_t>(context_params.n_ctx, 2048);
         context_params.n_threads = std::clamp(static_cast<int>(thread_count), 1, 16);
         context_params.n_threads_batch = context_params.n_threads;
+        context_params.abort_callback = hybrid_abort_callback;
+        context_params.abort_callback_data = session.get();
         session->context = llama_init_from_model(session->model, context_params);
         if (!session->context) throw std::runtime_error("No se pudo crear el contexto de inferencia.");
         session->context_tokens = llama_n_ctx(session->context);
@@ -213,12 +221,22 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         }
         batch.n_tokens = static_cast<int32_t>(new_prompt_tokens);
         int decode_status = llama_decode(s.context, batch);
+        if (decode_status == 2 || s.cancel_requested.load(std::memory_order_relaxed)) {
+            llama_batch_free(batch);
+            llama_memory_clear(memory, true);
+            s.cache_valid = false;
+            s.cached_prompt_tokens.clear();
+            g_last_error.clear();
+            return to_java(env, "HYBRID_CANCELLED:");
+        }
         if (decode_status != 0) { llama_batch_free(batch); throw std::runtime_error("Error al procesar el prompt en llama_decode."); }
         s.cached_prompt_tokens = tokens;
         s.cache_valid = true;
         std::string output;
         std::vector<char> piece(8192);
+        bool cancelled = false;
         for (int i = 0; i < limit; ++i) {
+            if (s.cancel_requested.load(std::memory_order_relaxed)) { cancelled = true; break; }
             const llama_token token = llama_sampler_sample(s.sampler, s.context, -1);
             if (llama_vocab_is_eog(s.vocab, token)) break;
             const int n_piece = llama_token_to_piece(s.vocab, token, piece.data(), static_cast<int32_t>(piece.size()), 0, true);
@@ -227,12 +245,24 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             batch.token[0] = token; batch.pos[0] = static_cast<llama_pos>(tokens.size() + i);
             batch.n_seq_id[0] = 1; batch.seq_id[0][0] = 0; batch.logits[0] = true; batch.n_tokens = 1;
             decode_status = llama_decode(s.context, batch);
+            if (decode_status == 2 || s.cancel_requested.load(std::memory_order_relaxed)) {
+                cancelled = true;
+                break;
+            }
             if (decode_status != 0) {
                 llama_batch_free(batch);
                 throw std::runtime_error("llama_decode falló durante la generación (código " + std::to_string(decode_status) + ").");
             }
         }
         llama_batch_free(batch);
+        cancelled = cancelled || s.cancel_requested.load(std::memory_order_relaxed);
+        if (cancelled) {
+            llama_memory_clear(memory, true);
+            s.cache_valid = false;
+            s.cached_prompt_tokens.clear();
+            g_last_error.clear();
+            return to_java(env, std::string("HYBRID_CANCELLED:") + output);
+        }
         if (output.empty()) throw std::runtime_error("El modelo terminó sin generar texto. Revisa la plantilla GGUF y el formato de conversación.");
         g_last_error.clear();
         return to_java(env, output);
@@ -249,10 +279,49 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeResetCancellation(JNIEnv *, jobject, jlong handle) {
+#ifdef HYBRID_WITH_LLAMA_CPP
+    std::shared_ptr<ModelSession> session;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        const auto found = g_sessions.find(handle);
+        if (found != g_sessions.end()) session = found->second;
+    }
+    if (session) session->cancel_requested.store(false, std::memory_order_relaxed);
+#else
+    (void)handle;
+#endif
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeCancelGeneration(JNIEnv *, jobject, jlong handle) {
+#ifdef HYBRID_WITH_LLAMA_CPP
+    std::shared_ptr<ModelSession> session;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        const auto found = g_sessions.find(handle);
+        if (found != g_sessions.end()) session = found->second;
+    }
+    if (session) session->cancel_requested.store(true, std::memory_order_relaxed);
+#else
+    (void)handle;
+#endif
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_hybridai_storyengine_engine_NativeBridge_nativeUnloadModel(JNIEnv *, jobject, jlong handle) {
 #ifdef HYBRID_WITH_LLAMA_CPP
-    std::lock_guard<std::mutex> lock(g_mutex);
-    g_sessions.erase(handle);
+    std::shared_ptr<ModelSession> retired_session;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        const auto found = g_sessions.find(handle);
+        if (found != g_sessions.end()) {
+            retired_session = std::move(found->second);
+            g_sessions.erase(found);
+        }
+    }
+    // Potentially expensive llama.cpp destruction must not hold the global registry lock.
+    retired_session.reset();
 #else
     (void)handle;
 #endif
