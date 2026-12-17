@@ -397,6 +397,16 @@ class VaultStore(context: Context) {
         }
     }
 
+    /**
+     * Cheap count for the story list. Reads the manifest when available; for an
+     * unmigrated story it counts the legacy JSON without migrating or loading messages.
+     */
+    internal fun readMessageCount(storyId: String): Int = synchronized(memoryUpdateLock) {
+        messageArchive.manifest(storyId)?.let { return@synchronized it.messageCount }
+        val legacy = preferences.getString("messages_$storyId", null) ?: return@synchronized 0
+        JSONArray(decrypt(legacy)).length()
+    }
+
     /** Latest bounded page. Invoke from Dispatchers.IO; migrates legacy data on first access. */
     internal fun readLatestMessagePage(storyId: String, limit: Int = MessageArchiveLayout.DEFAULT_PAGE_SIZE): MessageArchivePage =
         synchronized(memoryUpdateLock) {
@@ -502,69 +512,13 @@ class VaultStore(context: Context) {
         assigned
     }
 
-    fun readMessages(storyId: String): List<ChatMessage> = synchronized(memoryUpdateLock) {
-        val encoded = preferences.getString("messages_$storyId", null) ?: return@synchronized emptyList()
-        runCatching {
-            val array = JSONArray(decrypt(encoded))
-            var repairedMissingIds = false
-            val raw = (0 until array.length()).map { index ->
-                val item = array.getJSONObject(index)
-                val storedId = item.optString("id")
-                if (storedId.isBlank()) repairedMissingIds = true
-                ChatMessage(
-                    id = storedId.ifBlank { UUID.randomUUID().toString() },
-                    role = item.optString("role", "assistant"),
-                    text = item.optString("text", ""),
-                    timestamp = item.optLong("timestamp", System.currentTimeMillis()),
-                    isIncomplete = item.optBoolean("isIncomplete", false),
-                    segmentKind = item.optString("segmentKind", if (item.optString("role", "assistant") == "user") ChatSegmentKind.PLAYER.key else ChatSegmentKind.NARRATION.key),
-                    speakerName = item.optString("speakerName", ""),
-                    speakerId = item.optString("speakerId", ""),
-                    sequence = item.optLong("sequence", 0L)
-                )
-            }
-            val schema = preferences.getInt("message_sequence_schema_$storyId", 0)
-            val counter = preferences.getLong("message_sequence_counter_$storyId", 0L)
-            val sequenceRepair = MessageSequenceRepair.repair(
-                messages = raw,
-                schemaVersion = schema,
-                storedCounter = counter,
-                repairedMissingIds = repairedMissingIds
-            )
-            val migrated = sequenceRepair.messages
-            val nextCounter = sequenceRepair.nextCounter
-            val historyIdentityChanged = sequenceRepair.identityChanged
-            if (historyIdentityChanged || nextCounter != counter) {
-                val serialized = JSONArray()
-                migrated.forEach { message ->
-                    serialized.put(JSONObject()
-                        .put("id", message.id)
-                        .put("role", message.role)
-                        .put("text", message.text)
-                        .put("timestamp", message.timestamp)
-                        .put("isIncomplete", message.isIncomplete)
-                        .put("segmentKind", message.segmentKind)
-                        .put("speakerName", message.speakerName)
-                        .put("speakerId", message.speakerId)
-                        .put("sequence", message.sequence))
-                }
-                val editor = preferences.edit()
-                    .putString("messages_$storyId", encrypt(serialized.toString()))
-                    .putLong("message_sequence_counter_$storyId", nextCounter)
-                    .putInt("message_sequence_schema_$storyId", 1)
-                if (historyIdentityChanged) {
-                    // A migration or identity repair invalidates any in-flight
-                    // Orchestrator result and schedules canonical replay.
-                    val (nextState, _) = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId))
-                    editor.putLong("memory_update_generation_$storyId", nextState.generation)
-                        .putBoolean("memory_update_pending_$storyId", true)
-                        .putLong("orchestrator_recovery_cursor_$storyId", 0L)
-                }
-                editor.apply()
-            }
-            migrated
-        }.getOrElse { emptyList() }
-    }
+    /**
+     * Canonical full-history read. Call from Dispatchers.IO: first access may migrate
+     * the legacy encrypted blob, and archive corruption must propagate rather than
+     * masquerade as an empty conversation.
+     */
+    fun readMessages(storyId: String): List<ChatMessage> =
+        readAllArchivedMessages(storyId)
 
     /**
      * Assign stable monotonic sequence numbers to new messages while preserving

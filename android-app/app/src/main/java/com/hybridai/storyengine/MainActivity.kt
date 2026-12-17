@@ -152,6 +152,7 @@ class MainActivity : FragmentActivity() {
     var orchestratorLoaded by remember { mutableStateOf(false) }
     var narratorLoaded by remember { mutableStateOf(false) }
     var activeStory by remember { mutableStateOf<Story?>(null) }
+    var openingStoryId by remember { mutableStateOf<String?>(null) }
     var storyToDelete by remember { mutableStateOf<Story?>(null) }
     var messages by remember { mutableStateOf(emptyList<ChatMessage>()) }
     var undoMessages by remember { mutableStateOf<List<ChatMessage>?>(null) }
@@ -219,7 +220,7 @@ class MainActivity : FragmentActivity() {
     LaunchedEffect(stories) {
         val countsBeforeLoad = messageCounts.toMap()
         val loadedCounts = withContext(Dispatchers.IO) {
-            stories.associate { story -> story.id to vault.readMessages(story.id).size }
+            stories.associate { story -> story.id to vault.readMessageCount(story.id) }
         }
         // Preserve counts changed by persist() or deletion while I/O was running.
         loadedCounts.forEach { (storyId, count) ->
@@ -1796,29 +1797,45 @@ class MainActivity : FragmentActivity() {
             Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Card(
                     onClick = {
-                        val savedMessages = vault.readMessages(story.id)
-                        activeStory = story
-                        messages = savedMessages
-                        diagnosticReport = vault.readDiagnosticReport(story.id)
-                        activityLog = vault.readActivityLog(story.id)
-                        undoMessages = null
-                        undoStoryMemory = null
-                        undoNarrativeMemory = null
-                        undoPersonalityMemory = null
-                        suppressAutoOpening = vault.readOpeningSuppressed(story.id)
-                        val knowledge = vault.readStoryKnowledgeSnapshot(story)
-                        storyMemory = knowledge.storyMemory
-                        if (storyMemory.protagonistBackground.isNotBlank()) {
-                            vault.writeStoryMemory(story.id, storyMemory)
+                        if (openingStoryId == null) {
+                            openingStoryId = story.id
+                            notice = "Abriendo historial cifrado…"
+                            scope.launch {
+                                try {
+                                    val savedMessages = withContext(Dispatchers.IO) {
+                                        vault.readMessages(story.id)
+                                    }
+                                    activeStory = story
+                                    messages = savedMessages
+                                    diagnosticReport = vault.readDiagnosticReport(story.id)
+                                    activityLog = vault.readActivityLog(story.id)
+                                    undoMessages = null
+                                    undoStoryMemory = null
+                                    undoNarrativeMemory = null
+                                    undoPersonalityMemory = null
+                                    suppressAutoOpening = vault.readOpeningSuppressed(story.id)
+                                    val knowledge = vault.readStoryKnowledgeSnapshot(story)
+                                    storyMemory = knowledge.storyMemory
+                                    if (storyMemory.protagonistBackground.isNotBlank()) {
+                                        vault.writeStoryMemory(story.id, storyMemory)
+                                    }
+                                    segmentedMemory = knowledge.segmentedMemory.also {
+                                        vault.writeSegmentedStoryMemory(story.id, it)
+                                    }
+                                    undoSegmentedMemory = null
+                                    narrativeMemory = knowledge.narrativeMemory
+                                    personalityMemory = knowledge.personalityMemory
+                                    undoPersonalityMemory = null
+                                    if (orchestratorLoaded) resumePendingMemoryRecovery(story)
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (error: Exception) {
+                                    notice = error.message ?: "No se pudo abrir el historial. Los datos se conservan."
+                                } finally {
+                                    openingStoryId = null
+                                }
+                            }
                         }
-                        segmentedMemory = knowledge.segmentedMemory.also {
-                            vault.writeSegmentedStoryMemory(story.id, it)
-                        }
-                        undoSegmentedMemory = null
-                        narrativeMemory = knowledge.narrativeMemory
-                        personalityMemory = knowledge.personalityMemory
-                        undoPersonalityMemory = null
-                        if (orchestratorLoaded) resumePendingMemoryRecovery(story)
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
