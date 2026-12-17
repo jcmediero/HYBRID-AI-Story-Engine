@@ -399,8 +399,9 @@ class VaultStore(context: Context) {
     internal fun readLatestMessagePage(storyId: String, limit: Int = MessageArchiveLayout.DEFAULT_PAGE_SIZE): MessageArchivePage =
         synchronized(memoryUpdateLock) {
             ensureMessageArchiveLocked(storyId)
-            messageArchive.readLatestPage(storyId, limit)
-                ?: MessageArchivePage(emptyList(), false, null, 0)
+            checkNotNull(messageArchive.readLatestPage(storyId, limit)) {
+                "El manifiesto del historial desapareció durante la lectura."
+            }
         }
 
     /** Immediately preceding bounded page. Invoke from Dispatchers.IO. */
@@ -410,15 +411,18 @@ class VaultStore(context: Context) {
         limit: Int = MessageArchiveLayout.DEFAULT_PAGE_SIZE
     ): MessageArchivePage = synchronized(memoryUpdateLock) {
         ensureMessageArchiveLocked(storyId)
-        messageArchive.readPageBefore(storyId, beforeSequence, limit)
-            ?: MessageArchivePage(emptyList(), false, null, 0)
+        checkNotNull(messageArchive.readPageBefore(storyId, beforeSequence, limit)) {
+            "El manifiesto del historial desapareció durante la lectura."
+        }
     }
 
     /** Full-history iterator for export and Orchestrator recovery. Invoke from Dispatchers.IO. */
     internal fun readAllArchivedMessages(storyId: String): List<ChatMessage> =
         synchronized(memoryUpdateLock) {
             ensureMessageArchiveLocked(storyId)
-            messageArchive.readAll(storyId) ?: emptyList()
+            checkNotNull(messageArchive.readAll(storyId)) {
+                "El manifiesto del historial desapareció durante la lectura."
+            }
         }
 
     /**
@@ -432,7 +436,9 @@ class VaultStore(context: Context) {
         invalidateMemoryUpdate: Boolean = false
     ): List<ChatMessage> = synchronized(memoryUpdateLock) {
         ensureMessageArchiveLocked(storyId)
-        val existing = messageArchive.readAll(storyId) ?: emptyList()
+        val existing = checkNotNull(messageArchive.readAll(storyId)) {
+            "El manifiesto del historial desapareció antes de guardar."
+        }
         val knownSequences = existing.associate { it.id to it.sequence }
         var next = maxOf(
             preferences.getLong("message_sequence_counter_$storyId", 0L),
