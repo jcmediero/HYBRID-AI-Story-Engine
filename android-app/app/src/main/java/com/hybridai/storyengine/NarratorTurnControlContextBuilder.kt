@@ -272,7 +272,7 @@ internal object NarratorTurnControlContextBuilder {
                 "(?<![\\p{L}\\p{N}])$escaped(?![\\p{L}\\p{N}])\\s*[,!:]"
             ),
             directVerb = Regex(
-                "(?<![\\p{L}\\p{N}])$escaped(?![\\p{L}\\p{N}])\\s+(?:responde|responded|respondeis|responded|dime|dame|decid|di|informa|informe|reporta|reporte|habla|hablad|necesito|quiero|acompaname|acompanadme|ven|venid|guia|guiad|vigila|vigilad|explica|explicame|cuentame|contesta|contestad|ahora(?:\\s+(?:tu|vosotros|vosotras|ustedes))?)\\b"
+                "(?<![\\p{L}\\p{N}])$escaped(?![\\p{L}\\p{N}])\\s+(?:responde|responded|respondeis|responded|dime|dame|decid|di|informa|informe|reporta|reporte|habla|hablad|necesito|quiero|acompaname|acompanadme|ven|venid|guia|guiad|vigila|vigilad|explica|explicame|cuentame|contesta|contestad|ahora\\s+(?:tu|vosotros|vosotras|ustedes))\\b"
             ),
             explicitReference = Regex(
                 "\\b(?:me dirijo a|pregunto a|hablo con|le digo a|digo a|ordeno a)\\s+$escaped(?![\\p{L}\\p{N}])"
