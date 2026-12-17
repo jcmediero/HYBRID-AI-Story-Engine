@@ -134,15 +134,16 @@ class NarratorTurnControlContextBuilderTest {
     }
 
     @Test
-    fun everyTurnProtectsPlayerSovereigntyAndAllowsNpcAutonomy() {
+    fun permanentNarratorContractsAreNotDuplicatedInEveryTurnContext() {
         val context = NarratorTurnControlContextBuilder.build(
             characters = characters,
             history = emptyList(),
             currentAction = "Observo la sala"
         )
-        assertTrue(context.contains("SOBERANÍA DEL PROTAGONISTA"))
-        assertTrue(context.contains("nunca completes ni decidas sus palabras"))
-        assertTrue(context.contains("AUTONOMÍA DEL MUNDO"))
-        assertTrue(context.contains("los NPC tomen iniciativas coherentes"))
+        assertFalse(context.contains("SOBERANÍA DEL PROTAGONISTA"))
+        assertFalse(context.contains("AUTONOMÍA DEL MUNDO"))
+        val permanentRules = NarratorCoreRules.toPromptText()
+        assertTrue(permanentRules.contains("el protagonista pertenece exclusivamente al jugador"))
+        assertTrue(permanentRules.contains("los personajes del mundo no son marionetas"))
     }
 }
