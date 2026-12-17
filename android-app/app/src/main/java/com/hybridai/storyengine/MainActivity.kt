@@ -1422,6 +1422,7 @@ class MainActivity : FragmentActivity() {
             story = currentStory,
             messages = messages,
             hasOlderMessages = hasOlderMessages,
+            canLoadOlder = !busy && !historyMutationInProgress,
             onLoadOlder = { beforeSequence ->
                 val olderPage = withContext(Dispatchers.IO) {
                     vault.readMessagePageBefore(currentStory.id, beforeSequence)
@@ -1942,6 +1943,7 @@ private fun StoryChatScreen(
     story: Story,
     messages: List<ChatMessage>,
     hasOlderMessages: Boolean,
+    canLoadOlder: Boolean,
     onLoadOlder: suspend (Long) -> Unit,
     onLoadAllMessages: suspend () -> List<ChatMessage>,
     busy: Boolean,
@@ -2009,7 +2011,7 @@ private fun StoryChatScreen(
     var loadingOlder by remember(story.id) { mutableStateOf(false) }
     var pagingError by remember(story.id) { mutableStateOf("") }
     suspend fun loadOlderSafely(before: Long) {
-        if (loadingOlder) return
+        if (loadingOlder || !canLoadOlder) return
         loadingOlder = true
         pagingError = ""
         try {
@@ -2032,8 +2034,8 @@ private fun StoryChatScreen(
             }
         }
     }
-    LaunchedEffect(listState.firstVisibleItemIndex, hasOlderMessages, initialScrollDone) {
-        if (initialScrollDone && hasOlderMessages && !loadingOlder && listState.firstVisibleItemIndex <= 1) {
+    LaunchedEffect(listState.firstVisibleItemIndex, hasOlderMessages, initialScrollDone, canLoadOlder) {
+        if (initialScrollDone && hasOlderMessages && canLoadOlder && !loadingOlder && listState.firstVisibleItemIndex <= 1) {
             val before = messages.firstOrNull()?.sequence
             if (before != null) loadOlderSafely(before)
         }
