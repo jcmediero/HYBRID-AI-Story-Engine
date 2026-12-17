@@ -52,6 +52,7 @@ import com.hybridai.storyengine.data.OrchestratorPromptBudgeter
 import com.hybridai.storyengine.data.OrchestratorMemoryMerger
 import com.hybridai.storyengine.data.OrchestratorPromptInstructions
 import com.hybridai.storyengine.data.NarratorKnowledgeContextBuilder
+import com.hybridai.storyengine.data.CharacterCatalogContextBuilder
 import com.hybridai.storyengine.data.StorylinePromptBuilder
 import com.hybridai.storyengine.data.OrchestratorRecoveryEligibility
 import com.hybridai.storyengine.data.RecoveryMessage
