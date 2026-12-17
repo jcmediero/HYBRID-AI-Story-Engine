@@ -8,12 +8,14 @@ internal data class NarratorKnowledgeContext(
 )
 
 internal object NarratorKnowledgeContextBuilder {
+    const val DEFAULT_MAX_CHARS = 1800
+
     fun build(
         story: Story,
         memory: StoryMemory,
         archive: SegmentedStoryMemory,
         sceneText: String,
-        maxChars: Int = 1800,
+        maxChars: Int = DEFAULT_MAX_CHARS,
         priorityCharacterNames: List<String> = emptyList()
     ): NarratorKnowledgeContext {
         val knownNames = (
