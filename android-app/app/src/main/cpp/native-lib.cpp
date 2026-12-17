@@ -14,7 +14,9 @@
 
 namespace {
 std::mutex g_mutex;
-std::string g_last_error = "llama.cpp no está incluido. Añade el código upstream revisado en app/src/main/cpp/llama.cpp.";
+std::mutex g_model_load_mutex;
+std::mutex g_backend_mutex;
+thread_local std::string g_last_error = "llama.cpp no está incluido. Añade el código upstream revisado en app/src/main/cpp/llama.cpp.";
 #ifdef HYBRID_WITH_LLAMA_CPP
 struct ModelSession {
     std::mutex inference_mutex;
@@ -52,15 +54,17 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
     JNIEnv * env, jobject, jstring model_path, jint context_size, jint thread_count, jint gpu_layers) {
 #ifndef HYBRID_WITH_LLAMA_CPP
     (void)env; (void)model_path; (void)context_size; (void)thread_count; (void)gpu_layers;
-    std::lock_guard<std::mutex> lock(g_mutex);
     g_last_error = "llama.cpp no está integrado en este paquete. No se ha cargado ningún modelo.";
     return 0;
 #else
-    std::lock_guard<std::mutex> lock(g_mutex);
+    std::lock_guard<std::mutex> load_lock(g_model_load_mutex);
     try {
         const std::string path = from_java(env, model_path);
         if (path.empty()) throw std::runtime_error("Ruta de modelo vacía.");
-        if (!g_backend_initialized) { llama_backend_init(); g_backend_initialized = true; }
+        {
+            std::lock_guard<std::mutex> backend_lock(g_backend_mutex);
+            if (!g_backend_initialized) { llama_backend_init(); g_backend_initialized = true; }
+        }
         auto session = std::make_shared<ModelSession>();
         auto model_params = llama_model_default_params();
         model_params.n_gpu_layers = std::max(0, static_cast<int>(gpu_layers));
@@ -76,8 +80,12 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
         session->context_tokens = llama_n_ctx(session->context);
         session->vocab = llama_model_get_vocab(session->model);
         // The sampler is created per generation so each role can use its own temperature.
-        const jlong handle = g_next_handle++;
-        g_sessions.emplace(handle, std::move(session));
+        jlong handle;
+        {
+            std::lock_guard<std::mutex> sessions_lock(g_mutex);
+            handle = g_next_handle++;
+            g_sessions.emplace(handle, std::move(session));
+        }
         g_last_error.clear();
         return handle;
     } catch (const std::exception & e) {
@@ -189,16 +197,10 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         }
         llama_batch_free(batch);
         if (output.empty()) throw std::runtime_error("El modelo terminó sin generar texto. Revisa la plantilla GGUF y el formato de conversación.");
-        {
-            std::lock_guard<std::mutex> lock(g_mutex);
-            g_last_error.clear();
-        }
+        g_last_error.clear();
         return to_java(env, output);
     } catch (const std::exception & e) {
-        {
-            std::lock_guard<std::mutex> lock(g_mutex);
-            g_last_error = e.what();
-        }
+        g_last_error = e.what();
         return to_java(env, std::string("HYBRID_NATIVE_ERROR:") + e.what());
     }
 #endif
@@ -216,6 +218,5 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeUnloadModel(JNIEnv *, jo
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_hybridai_storyengine_engine_NativeBridge_nativeLastError(JNIEnv * env, jobject) {
-    std::lock_guard<std::mutex> lock(g_mutex);
     return to_java(env, g_last_error);
 }
