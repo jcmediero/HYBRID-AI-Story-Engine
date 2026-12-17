@@ -816,7 +816,19 @@ class MainActivity : FragmentActivity() {
                     NarrativeDiscoveryPhase.shouldReviewMemory(playerTurnCount)
                 if (scheduledMemoryReviewDue && !orchestratorLoaded) {
                     // Preserve early discovery events for a later Orchestrator connection.
-                    activityPersistenceScope.launch { vault.beginMemoryUpdate(story.id) }
+                    activityPersistenceScope.launch {
+                        try {
+                            messagePersistenceQueue.execute(story.id) {
+                                vault.beginMemoryUpdate(story.id)
+                            }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            if (activeStory?.id == story.id) {
+                                notice = error.message ?: "No se pudo programar la actualización de memoria."
+                            }
+                        }
+                    }
                 }
                 val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation &&
                     (pendingMemoryUpdate || continuityTrigger || backgroundClueTrigger || scheduledMemoryReviewDue)
