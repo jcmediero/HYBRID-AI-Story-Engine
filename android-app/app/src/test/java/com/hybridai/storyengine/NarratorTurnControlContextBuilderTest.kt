@@ -88,7 +88,7 @@ class NarratorTurnControlContextBuilderTest {
 
     @Test
     fun coordinatedMarchOrderSendsEveryNamedNpcOutOfTheScene() {
-        val command = "Murray y Belfish, marchad inmediatamente."
+        val command = "Murray y Belfish, destruid la resistencia fronteriza, podéis llevaros 8000 soldados, marchad inmediatamente."
         val context = NarratorTurnControlContextBuilder.build(
             characters = characters,
             history = listOf(ChatMessage(role = "user", text = command)),
