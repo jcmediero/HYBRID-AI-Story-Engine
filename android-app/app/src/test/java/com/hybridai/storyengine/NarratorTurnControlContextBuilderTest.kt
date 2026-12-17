@@ -132,4 +132,17 @@ class NarratorTurnControlContextBuilderTest {
         )
         assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray"))
     }
+
+    @Test
+    fun everyTurnProtectsPlayerSovereigntyAndAllowsNpcAutonomy() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Observo la sala"
+        )
+        assertTrue(context.contains("SOBERANÍA DEL PROTAGONISTA"))
+        assertTrue(context.contains("nunca completes ni decidas sus palabras"))
+        assertTrue(context.contains("AUTONOMÍA DEL MUNDO"))
+        assertTrue(context.contains("los NPC tomen iniciativas coherentes"))
+    }
 }
