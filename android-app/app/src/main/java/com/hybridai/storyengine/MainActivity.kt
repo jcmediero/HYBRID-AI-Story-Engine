@@ -367,8 +367,9 @@ class MainActivity : FragmentActivity() {
                         message.toOrchestratorTranscript()
                     }.takeLast(600)
                 val sceneText = (pendingHistory + "\n" + recentHistory).takeLast(5000)
+                val catalogAwareSceneText = StoryCharacterCatalog.includeCanonicalNamesForMentionedAliases(story, sceneText)
                 val relevantBlocks = previousArchive.selectForScene(
-                    sceneText,
+                    catalogAwareSceneText,
                     (
                         listOf(story.characterName) +
                             previousMemory.characters.map { it.substringBefore(":").trim() } +
@@ -1208,8 +1209,9 @@ class MainActivity : FragmentActivity() {
                                 }
                                 message.toOrchestratorTranscript(excerpt)
                             }.takeLast(600)
+                        val catalogAwareSceneText = StoryCharacterCatalog.includeCanonicalNamesForMentionedAliases(story, sceneLookupText)
                         val orchestratorBlocks = memoryArchiveForTurn.selectForScene(
-                            sceneLookupText,
+                            catalogAwareSceneText,
                             (
                                 memoryBeforeTurn.characters.map { it.substringBefore(":").trim() } +
                                     story.characters.flatMap { listOf(it.name) + it.aliases }
