@@ -146,6 +146,23 @@ class EncryptedMessageArchiveStoreTest {
     }
 
     @Test
+    fun appendCommitsCompatibilityMetadataWithTheNewManifest() {
+        val storage = MemoryStorage()
+        val archive = store(storage)
+        assertTrue(archive.replace("story", (1L..3L).map(::message)))
+        val compatibilityBlob = "cipher:legacy-history"
+
+        assertTrue(archive.append(
+            storyId = "story",
+            appended = listOf(message(4L)),
+            extraValues = mapOf("messages_story" to compatibilityBlob)
+        ))
+
+        assertEquals(compatibilityBlob, storage.getString("messages_story"))
+        assertEquals(4, archive.manifest("story")!!.messageCount)
+    }
+
+    @Test
     fun appendRejectsNonMonotonicSequenceValues() {
         val archive = store(MemoryStorage())
         assertTrue(archive.replace("story", (1L..5L).map(::message)))

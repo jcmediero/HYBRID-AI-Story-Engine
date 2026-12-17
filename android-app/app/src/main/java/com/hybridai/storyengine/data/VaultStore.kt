@@ -462,9 +462,25 @@ class VaultStore(context: Context) {
             message.copy(sequence = sequence)
         }
         val nextCounter = maxOf(next, assigned.maxOfOrNull { it.sequence } ?: 0L)
+        // Keep legacy readers coherent during the staged cutover. Publish the
+        // complete compatibility blob in the same manifest commit as the archive.
+        val legacyArray = JSONArray()
+        assigned.forEach { message ->
+            legacyArray.put(JSONObject()
+                .put("id", message.id)
+                .put("role", message.role)
+                .put("text", message.text)
+                .put("timestamp", message.timestamp)
+                .put("isIncomplete", message.isIncomplete)
+                .put("segmentKind", message.segmentKind)
+                .put("speakerName", message.speakerName)
+                .put("speakerId", message.speakerId)
+                .put("sequence", message.sequence))
+        }
         val metadata = mutableMapOf<String, Any>(
             "message_sequence_counter_$storyId" to nextCounter,
-            "message_sequence_schema_$storyId" to 1
+            "message_sequence_schema_$storyId" to 1,
+            "messages_$storyId" to encrypt(legacyArray.toString())
         )
         if (invalidateMemoryUpdate) {
             val (nextState, _) = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId))
