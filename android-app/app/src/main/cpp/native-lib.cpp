@@ -17,6 +17,7 @@ std::mutex g_mutex;
 std::string g_last_error = "llama.cpp no está incluido. Añade el código upstream revisado en app/src/main/cpp/llama.cpp.";
 #ifdef HYBRID_WITH_LLAMA_CPP
 struct ModelSession {
+    std::mutex inference_mutex;
     llama_model * model = nullptr;
     llama_context * context = nullptr;
     const llama_vocab * vocab = nullptr;
@@ -28,7 +29,7 @@ struct ModelSession {
         if (model) llama_model_free(model);
     }
 };
-std::unordered_map<jlong, std::unique_ptr<ModelSession>> g_sessions;
+std::unordered_map<jlong, std::shared_ptr<ModelSession>> g_sessions;
 jlong g_next_handle = 1;
 bool g_backend_initialized = false;
 #endif
@@ -60,7 +61,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
         const std::string path = from_java(env, model_path);
         if (path.empty()) throw std::runtime_error("Ruta de modelo vacía.");
         if (!g_backend_initialized) { llama_backend_init(); g_backend_initialized = true; }
-        auto session = std::make_unique<ModelSession>();
+        auto session = std::make_shared<ModelSession>();
         auto model_params = llama_model_default_params();
         model_params.n_gpu_layers = std::max(0, static_cast<int>(gpu_layers));
         session->model = llama_model_load_from_file(path.c_str(), model_params);
@@ -92,11 +93,19 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
     (void)handle; (void)prompt; (void)max_tokens; (void)temperature;
     return to_java(env, "HYBRID_NATIVE_ERROR: llama.cpp no está integrado; no se puede generar texto.");
 #else
-    std::lock_guard<std::mutex> lock(g_mutex);
-    try {
+    std::shared_ptr<ModelSession> session;
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
         auto found = g_sessions.find(handle);
-        if (found == g_sessions.end()) throw std::runtime_error("Handle de modelo no válido.");
-        ModelSession & s = *found->second;
+        if (found == g_sessions.end()) {
+            g_last_error = "Handle de modelo no válido.";
+            return to_java(env, "HYBRID_NATIVE_ERROR:Handle de modelo no válido.");
+        }
+        session = found->second;
+    }
+    std::lock_guard<std::mutex> inference_lock(session->inference_mutex);
+    try {
+        ModelSession & s = *session;
         const std::string input = from_java(env, prompt);
         if (input.empty()) throw std::runtime_error("El prompt está vacío.");
 
@@ -180,10 +189,17 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         }
         llama_batch_free(batch);
         if (output.empty()) throw std::runtime_error("El modelo terminó sin generar texto. Revisa la plantilla GGUF y el formato de conversación.");
-        g_last_error.clear();
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_last_error.clear();
+        }
         return to_java(env, output);
     } catch (const std::exception & e) {
-        g_last_error = e.what(); return to_java(env, std::string("HYBRID_NATIVE_ERROR:") + e.what());
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_last_error = e.what();
+        }
+        return to_java(env, std::string("HYBRID_NATIVE_ERROR:") + e.what());
     }
 #endif
 }
