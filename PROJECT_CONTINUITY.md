@@ -534,3 +534,13 @@ The user wants the Orchestrator to keep story memories current in the background
 - Último commit de código: `619cbd80a1c93f91802fcc572ce6b85a1dd6169d`.
 - Último CI exitoso conocido: #980, commit `3ad590142473513979344114945d4053266f5c69`. No hay todavía un run ni status asociado a los commits posteriores `f82e1804` y `619cbd80`; no declarar esas modificaciones probadas.
 - `main` no se ha modificado ni fusionado.
+
+### Catálogo explícito de personajes y contexto del Narrador (en validación)
+- Auditoría confirmó que `Story.characters` se usaba para resolver IDs de hablantes, pero no se inyectaba directamente en el contexto del Narrador; `identityContinuity` procedía de `NarrativeMemory`, una fuente distinta.
+- Añadido `CharacterCatalogContextBuilder`: siempre entrega un reparto compacto y añade descripción/trasfondo solo de personajes nombrados en la acción actual o escena inmediatamente anterior, con presupuesto máximo de 1.800 caracteres.
+- El catálogo (nombres y alias) ahora participa en la selección de memoria segmentada para Narrador y Orquestador.
+- Los alias mencionados se resuelven al nombre canónico antes de filtrar bloques privados por `owner/knownBy`, manteniendo las reglas de confidencialidad de memoria por personaje.
+- Añadidas pruebas para fichas relevantes, alias, límite de contexto y recuperación de memoria de personaje/secreto mediante el catálogo.
+- Commits de implementación: `0f45490`, `8bd123d`, `17a2076`, `6c633d4`, `15189e8`, `5d1b783`, `cded5e2`, `07c990b`, `b563099`.
+- CI de la última revisión: run #50134629639 en cola; no declarar el cambio validado hasta completar JVM tests y APK.
+- Este cambio no modifica KV cache, cuantización, backend, hilos, tamaño de contexto ni perfil térmico.
