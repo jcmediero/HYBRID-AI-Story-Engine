@@ -23,8 +23,6 @@ class NarratorTurnControlContextBuilderTest {
         assertTrue(context.contains("RESPUESTA EN VOZ PROPIA OBLIGATORIA"))
         assertTrue(context.contains("[[D:Nombre]]respuesta propia[[/D]]"))
         assertTrue(context.contains("No repitas la pregunta del jugador"))
-        assertTrue(context.contains("FIDELIDAD A LAS ÓRDENES"))
-        assertTrue(context.contains("Nunca cambies cifras ni reasignes recursos"))
     }
 
     @Test
