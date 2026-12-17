@@ -30,10 +30,11 @@ internal object NarratorTurnControlContextBuilder {
     private data class PresenceVerb(val pattern: Regex, val present: Boolean)
 
     private val DEPARTURE_VERBS = listOf(
-        "se fue", "se fueron", "se marcha", "se marcho", "se marcharon", "partio", "desaparece",
-        "desaparecio", "salio", "abandona", "abandono", "se retiro",
-        "se alejo", "se dirigio", "se marcha por", "ve a", "vete a", "id a",
-        "marcha", "marchad", "marchaos", "retirate", "retiraos", "dirigete a",
+        "se va", "se van", "se fue", "se fueron", "se marcha", "se marcho", "se marchan",
+        "se marcharon", "parte", "partio", "desaparece", "desaparecio", "sale", "salio",
+        "abandona", "abandono", "se retira", "se retiran", "se retiro", "se aleja", "se alejo",
+        "se dirige", "se dirigio", "se marcha por", "ve a", "vete a", "id a", "marcha",
+        "marchad", "marchen", "marchaos", "retirate", "retiren", "retiraos", "dirigete a",
         "acude a", "guiad a", "guia a"
     ).map { PresenceVerb(Regex("(?<![\\p{L}\\p{N}])${Regex.escape(it)}(?![\\p{L}\\p{N}])"), false) }
 
