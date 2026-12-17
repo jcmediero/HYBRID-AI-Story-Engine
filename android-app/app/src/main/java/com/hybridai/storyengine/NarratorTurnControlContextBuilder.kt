@@ -27,8 +27,9 @@ internal object NarratorTurnControlContextBuilder {
             .filter { it.role == "user" }
             .map { it.text }
             .toMutableList()
-        if (rawCurrentInput.isNotBlank() && playerTexts.lastOrNull() != rawCurrentInput) {
-            playerTexts += rawCurrentInput
+        val effectiveCurrentText = rawCurrentInput.ifBlank { currentAction }
+        if (effectiveCurrentText.isNotBlank() && playerTexts.lastOrNull() != effectiveCurrentText) {
+            playerTexts += effectiveCurrentText
         }
 
         val presence = linkedMapOf<String, Boolean>()
