@@ -81,6 +81,45 @@ class NarratorKnowledgeContextBuilderTest {
         assertTrue(context.selectedMemoryBlocks.contains("Secreto de la corte"))
     }
 
+
+    @Test
+    fun explicitlyAddressedNpcProfilesArePrioritizedForNarrator() {
+        val story = Story(
+            title = "Historia",
+            premise = "Fantasía",
+            characters = listOf(
+                StoryCharacterCatalog.create("story-1", "Murray")!!,
+                StoryCharacterCatalog.create("story-1", "Belfish")!!
+            )
+        )
+        val archive = SegmentedStoryMemory()
+            .upsert(StoryMemoryBlock(
+                id = "world", category = "world", title = "Historia del reino",
+                content = "Historia general del reino. " + "W".repeat(1200), importance = 5
+            ))
+            .upsert(StoryMemoryBlock(
+                id = "murray", category = "character", owner = "Murray",
+                title = "Ficha de Murray", content = "Murray es un general pragmático. " + "M".repeat(900)
+            ))
+            .upsert(StoryMemoryBlock(
+                id = "belfish", category = "character", owner = "Belfish",
+                title = "Ficha de Belfish", content = "Belfish es una ogra de dos cabezas. " + "B".repeat(900)
+            ))
+
+        val context = NarratorKnowledgeContextBuilder.build(
+            story,
+            StoryMemory(),
+            archive,
+            "Murray y Belfish, informadme.",
+            maxChars = 1800,
+            priorityCharacterNames = listOf("Murray", "Belfish")
+        )
+
+        assertTrue(context.selectedMemoryBlocks.contains("Ficha de Murray"))
+        assertTrue(context.selectedMemoryBlocks.contains("Ficha de Belfish"))
+        assertTrue(!context.selectedMemoryBlocks.contains("Historia del reino"))
+    }
+
     @Test
     fun emptyArchiveUsesLegacyContinuityAndDoesNotInventKnowledge() {
         val story = Story(title = "Historia", premise = "Fantasía")
