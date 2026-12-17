@@ -81,7 +81,8 @@ data class SegmentedStoryMemory(
     fun selectForScene(
         sceneText: String,
         knownCharacterNames: List<String> = emptyList(),
-        maxChars: Int = DEFAULT_CONTEXT_CHARS
+        maxChars: Int = DEFAULT_CONTEXT_CHARS,
+        priorityCharacterNames: List<String> = emptyList()
     ): String {
         if (blocks.isEmpty()) return ""
         val queryTokens = tokenize(sceneText)
@@ -101,7 +102,9 @@ data class SegmentedStoryMemory(
         val mentionedOwners = candidateOwners
             .filter { owner -> mentionsPhrase(owner) }
             .map { it.lowercase() }
-            .toSet()
+            .toSet() + priorityCharacterNames.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
+        val priorityOwners = priorityCharacterNames.map { it.trim().lowercase() }
+            .filter { it.isNotBlank() }.toSet()
         // World facts remain shared. Private relationship/secret blocks require an
         // explicit character mention and a matching knownBy entry.
         val eligibleBlocks = blocks.filter { block ->
@@ -139,8 +142,14 @@ data class SegmentedStoryMemory(
             val namedCharacter = knownCharacterNames.any { name ->
                 name.isNotBlank() && mentionsPhrase(name) && block.owner.equals(name, true)
             }
+            val priorityCharacter = block.category == "character" &&
+                block.owner.trim().lowercase() in priorityOwners
             val categoryBoost = when (block.category) {
-                "character" -> if (namedCharacter) 12 else 0
+                "character" -> when {
+                    priorityCharacter -> 50
+                    namedCharacter -> 12
+                    else -> 0
+                }
                 "world" -> 2
                 "protagonist" -> if (hasProtagonistCue) 5 else 1
                 "event", "chronology" -> 3
@@ -158,13 +167,24 @@ data class SegmentedStoryMemory(
 
         val selected = mutableListOf<StoryMemoryBlock>()
         var chars = 0
-        for ((block, score) in ranked) {
+        var priorityProfilesAdded = 0
+        for ((originalBlock, score) in ranked) {
             if (score <= 0) continue
+            val isPriorityProfile = originalBlock.category == "character" &&
+                originalBlock.owner.trim().lowercase() in priorityOwners
+            // Keep each directly addressed NPC's own profile near the front and
+            // bounded, so one oversized biography cannot crowd out another speaker.
+            val block = if (isPriorityProfile && priorityProfilesAdded < MAX_PRIORITY_CHARACTER_PROFILES) {
+                originalBlock.copy(content = originalBlock.content.take(MAX_PRIORITY_PROFILE_CHARS))
+            } else {
+                originalBlock
+            }
             // A large, less relevant block must not hide a later compact block
             // that still fits the soft budget.
             if (selected.isNotEmpty() && chars + block.content.length > maxChars) continue
             selected += block
             chars += block.content.length
+            if (isPriorityProfile) priorityProfilesAdded++
             if (chars >= maxChars) break
         }
         if (selected.isEmpty()) {
@@ -265,6 +285,8 @@ data class SegmentedStoryMemory(
     companion object {
         const val DEFAULT_CONTEXT_CHARS = 2200
         private const val MAX_SEARCHABLE_CONTENT_CHARS = 12000
+        private const val MAX_PRIORITY_CHARACTER_PROFILES = 3
+        private const val MAX_PRIORITY_PROFILE_CHARS = 700
         private const val MAX_BLOCKS = 500
 
         private fun tokenize(value: String): Set<String> =
