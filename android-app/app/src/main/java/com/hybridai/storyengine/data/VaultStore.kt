@@ -167,9 +167,10 @@ class VaultStore(context: Context) {
         // Retain a monotonically increasing tombstone generation so a late task
         // from a deleted story can never match a newly created story with the same ID.
         val invalidatedGeneration = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId)).first.generation
-        preferences.edit()
+        val editor = preferences.edit()
             .putLong("memory_update_generation_$storyId", invalidatedGeneration)
             .remove("messages_$storyId")
+            .remove("messages_manifest_$storyId")
             .remove("story_memory_$storyId")
             .remove("segmented_memory_$storyId")
             .remove("narrative_memory_$storyId")
@@ -181,7 +182,12 @@ class VaultStore(context: Context) {
             .remove("message_sequence_counter_$storyId")
             .remove("message_sequence_schema_$storyId")
             .remove("opening_suppressed_$storyId")
-            .apply()
+        preferences.all.keys
+            .filter { it.startsWith("messages_chunk_${storyId}_") }
+            .forEach(editor::remove)
+        check(editor.commit()) {
+            "No se pudo confirmar la eliminación duradera de la historia."
+        }
     }
 
     /** Legacy boolean remains readable while generation metadata is introduced. */
@@ -314,69 +320,205 @@ class VaultStore(context: Context) {
         preferences.edit().putBoolean("opening_suppressed_$storyId", suppressed).apply()
     }
 
-    fun readMessages(storyId: String): List<ChatMessage> = synchronized(memoryUpdateLock) {
-        val encoded = preferences.getString("messages_$storyId", null) ?: return@synchronized emptyList()
-        runCatching {
-            val array = JSONArray(decrypt(encoded))
-            var repairedMissingIds = false
-            val raw = (0 until array.length()).map { index ->
-                val item = array.getJSONObject(index)
-                val storedId = item.optString("id")
-                if (storedId.isBlank()) repairedMissingIds = true
-                ChatMessage(
-                    id = storedId.ifBlank { UUID.randomUUID().toString() },
-                    role = item.optString("role", "assistant"),
-                    text = item.optString("text", ""),
-                    timestamp = item.optLong("timestamp", System.currentTimeMillis()),
-                    isIncomplete = item.optBoolean("isIncomplete", false),
-                    segmentKind = item.optString("segmentKind", if (item.optString("role", "assistant") == "user") ChatSegmentKind.PLAYER.key else ChatSegmentKind.NARRATION.key),
-                    speakerName = item.optString("speakerName", ""),
-                    speakerId = item.optString("speakerId", ""),
-                    sequence = item.optLong("sequence", 0L)
-                )
-            }
-            val schema = preferences.getInt("message_sequence_schema_$storyId", 0)
-            val counter = preferences.getLong("message_sequence_counter_$storyId", 0L)
-            val sequenceRepair = MessageSequenceRepair.repair(
-                messages = raw,
-                schemaVersion = schema,
-                storedCounter = counter,
-                repairedMissingIds = repairedMissingIds
-            )
-            val migrated = sequenceRepair.messages
-            val nextCounter = sequenceRepair.nextCounter
-            val historyIdentityChanged = sequenceRepair.identityChanged
-            if (historyIdentityChanged || nextCounter != counter) {
-                val serialized = JSONArray()
-                migrated.forEach { message ->
-                    serialized.put(JSONObject()
-                        .put("id", message.id)
-                        .put("role", message.role)
-                        .put("text", message.text)
-                        .put("timestamp", message.timestamp)
-                        .put("isIncomplete", message.isIncomplete)
-                        .put("segmentKind", message.segmentKind)
-                        .put("speakerName", message.speakerName)
-                        .put("speakerId", message.speakerId)
-                        .put("sequence", message.sequence))
-                }
-                val editor = preferences.edit()
-                    .putString("messages_$storyId", encrypt(serialized.toString()))
-                    .putLong("message_sequence_counter_$storyId", nextCounter)
-                    .putInt("message_sequence_schema_$storyId", 1)
-                if (historyIdentityChanged) {
-                    // A migration or identity repair invalidates any in-flight
-                    // Orchestrator result and schedules canonical replay.
-                    val (nextState, _) = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId))
-                    editor.putLong("memory_update_generation_$storyId", nextState.generation)
-                        .putBoolean("memory_update_pending_$storyId", true)
-                        .putLong("orchestrator_recovery_cursor_$storyId", 0L)
-                }
-                editor.apply()
-            }
-            migrated
-        }.getOrElse { emptyList() }
+
+    /**
+     * Archive I/O entry points below must be called from Dispatchers.IO.
+     * Migration is idempotent: the legacy blob is retained until every encrypted
+     * chunk has been read back and the manifest plus sequence metadata are committed.
+     */
+    private val messageArchive by lazy {
+        EncryptedMessageArchiveStore(
+            storage = SharedPreferencesMessageArchiveStorage(preferences),
+            encrypt = ::encrypt,
+            decrypt = ::decrypt
+        )
     }
+
+    private fun ensureMessageArchiveLocked(storyId: String) {
+        messageArchive.manifest(storyId)?.let {
+            // A published manifest is authoritative. Corruption must fail closed;
+            // never fall back to an old blob or silently report an empty history.
+            return
+        }
+
+        val legacy = preferences.getString("messages_$storyId", null)
+        if (legacy == null) {
+            check(messageArchive.replace(storyId, emptyList())) {
+                "No se pudo inicializar el archivo del historial."
+            }
+            return
+        }
+
+        val array = JSONArray(decrypt(legacy))
+        var repairedMissingIds = false
+        val raw = (0 until array.length()).map { index ->
+            val item = array.getJSONObject(index)
+            val role = item.optString("role", "assistant")
+            val storedId = item.optString("id")
+            if (storedId.isBlank()) repairedMissingIds = true
+            ChatMessage(
+                id = storedId.ifBlank { UUID.randomUUID().toString() },
+                role = role,
+                text = item.optString("text", ""),
+                timestamp = item.optLong("timestamp", System.currentTimeMillis()),
+                isIncomplete = item.optBoolean("isIncomplete", false),
+                segmentKind = item.optString(
+                    "segmentKind",
+                    if (role == "user") ChatSegmentKind.PLAYER.key else ChatSegmentKind.NARRATION.key
+                ),
+                speakerName = item.optString("speakerName", ""),
+                speakerId = item.optString("speakerId", ""),
+                sequence = item.optLong("sequence", 0L)
+            )
+        }
+        val repair = MessageSequenceRepair.repair(
+            messages = raw,
+            schemaVersion = preferences.getInt("message_sequence_schema_$storyId", 0),
+            storedCounter = preferences.getLong("message_sequence_counter_$storyId", 0L),
+            repairedMissingIds = repairedMissingIds
+        )
+        val metadata = mutableMapOf<String, Any>(
+            "message_sequence_counter_$storyId" to repair.nextCounter,
+            "message_sequence_schema_$storyId" to 1
+        )
+        if (repair.identityChanged) {
+            val (nextState, _) = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId))
+            metadata["memory_update_generation_$storyId"] = nextState.generation
+            metadata["memory_update_pending_$storyId"] = true
+            metadata["orchestrator_recovery_cursor_$storyId"] = 0L
+        }
+        check(messageArchive.replace(
+            storyId = storyId,
+            messages = repair.messages,
+            extraValues = metadata,
+            removeLegacyKeyAfterCommit = true
+        )) {
+            "No se pudo confirmar la migración del historial. El historial antiguo se conserva."
+        }
+    }
+
+    /**
+     * Cheap count for the story list. Reads the manifest when available; for an
+     * unmigrated story it counts the legacy JSON without migrating or loading messages.
+     */
+    internal fun readMessageCount(storyId: String): Int = synchronized(memoryUpdateLock) {
+        messageArchive.manifest(storyId)?.let { return@synchronized it.messageCount }
+        val legacy = preferences.getString("messages_$storyId", null) ?: return@synchronized 0
+        JSONArray(decrypt(legacy)).length()
+    }
+
+    /** Latest bounded page. Invoke from Dispatchers.IO; migrates legacy data on first access. */
+    internal fun readLatestMessagePage(storyId: String, limit: Int = MessageArchiveLayout.DEFAULT_PAGE_SIZE): MessageArchivePage =
+        synchronized(memoryUpdateLock) {
+            ensureMessageArchiveLocked(storyId)
+            checkNotNull(messageArchive.readLatestPage(storyId, limit)) {
+                "El manifiesto del historial desapareció durante la lectura."
+            }
+        }
+
+    /** Immediately preceding bounded page. Invoke from Dispatchers.IO. */
+    internal fun readMessagePageBefore(
+        storyId: String,
+        beforeSequence: Long,
+        limit: Int = MessageArchiveLayout.DEFAULT_PAGE_SIZE
+    ): MessageArchivePage = synchronized(memoryUpdateLock) {
+        ensureMessageArchiveLocked(storyId)
+        checkNotNull(messageArchive.readPageBefore(storyId, beforeSequence, limit)) {
+            "El manifiesto del historial desapareció durante la lectura."
+        }
+    }
+
+    /** Full-history iterator for export and Orchestrator recovery. Invoke from Dispatchers.IO. */
+    internal fun readAllArchivedMessages(storyId: String): List<ChatMessage> =
+        synchronized(memoryUpdateLock) {
+            ensureMessageArchiveLocked(storyId)
+            checkNotNull(messageArchive.readAll(storyId)) {
+                "El manifiesto del historial desapareció durante la lectura."
+            }
+        }
+
+    /**
+     * Canonical archive writer for callers already running on Dispatchers.IO.
+     * Preserves stable IDs/sequences, appends only a true suffix, and rewrites the
+     * archive for edits, undo, regeneration or any non-prefix history mutation.
+     */
+    internal fun writeArchivedMessages(
+        storyId: String,
+        messages: List<ChatMessage>,
+        invalidateMemoryUpdate: Boolean = false
+    ): List<ChatMessage> = synchronized(memoryUpdateLock) {
+        ensureMessageArchiveLocked(storyId)
+        val existing = checkNotNull(messageArchive.readAll(storyId)) {
+            "El manifiesto del historial desapareció antes de guardar."
+        }
+        val knownSequences = existing.associate { it.id to it.sequence }
+        var next = maxOf(
+            preferences.getLong("message_sequence_counter_$storyId", 0L),
+            existing.maxOfOrNull { it.sequence } ?: 0L,
+            messages.maxOfOrNull { it.sequence } ?: 0L
+        )
+        val usedSequences = mutableSetOf<Long>()
+        val assigned = messages.map { message ->
+            val stable = knownSequences[message.id] ?: message.sequence.takeIf { it > 0L }
+            val sequence = if (stable != null && usedSequences.add(stable)) {
+                stable
+            } else {
+                check(next < Long.MAX_VALUE) { "Se agotó la secuencia de mensajes de esta historia." }
+                next += 1L
+                while (!usedSequences.add(next)) {
+                    check(next < Long.MAX_VALUE) { "Se agotó la secuencia de mensajes de esta historia." }
+                    next += 1L
+                }
+                next
+            }
+            message.copy(sequence = sequence)
+        }
+        val nextCounter = maxOf(next, assigned.maxOfOrNull { it.sequence } ?: 0L)
+        // Keep legacy readers coherent during the staged cutover. Publish the
+        // complete compatibility blob in the same manifest commit as the archive.
+        val legacyArray = JSONArray()
+        assigned.forEach { message ->
+            legacyArray.put(JSONObject()
+                .put("id", message.id)
+                .put("role", message.role)
+                .put("text", message.text)
+                .put("timestamp", message.timestamp)
+                .put("isIncomplete", message.isIncomplete)
+                .put("segmentKind", message.segmentKind)
+                .put("speakerName", message.speakerName)
+                .put("speakerId", message.speakerId)
+                .put("sequence", message.sequence))
+        }
+        val metadata = mutableMapOf<String, Any>(
+            "message_sequence_counter_$storyId" to nextCounter,
+            "message_sequence_schema_$storyId" to 1,
+            "messages_$storyId" to encrypt(legacyArray.toString())
+        )
+        if (invalidateMemoryUpdate) {
+            val (nextState, _) = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId))
+            metadata["memory_update_generation_$storyId"] = nextState.generation
+            metadata["memory_update_pending_$storyId"] = true
+            metadata["orchestrator_recovery_cursor_$storyId"] = 0L
+        }
+
+        val isAppend = assigned.size > existing.size &&
+            assigned.take(existing.size) == existing
+        val saved = if (isAppend) {
+            messageArchive.append(storyId, assigned.drop(existing.size), extraValues = metadata)
+        } else {
+            messageArchive.replace(storyId, assigned, extraValues = metadata)
+        }
+        check(saved) { "No se pudo confirmar el archivo cifrado del historial." }
+        assigned
+    }
+
+    /**
+     * Canonical full-history read. Call from Dispatchers.IO: first access may migrate
+     * the legacy encrypted blob, and archive corruption must propagate rather than
+     * masquerade as an empty conversation.
+     */
+    fun readMessages(storyId: String): List<ChatMessage> =
+        readAllArchivedMessages(storyId)
 
     /**
      * Assign stable monotonic sequence numbers to new messages while preserving
@@ -557,20 +699,16 @@ class VaultStore(context: Context) {
         narrativeMemory: NarrativeMemory,
         personalityMemory: CharacterPersonalityMemory
     ): HistoryMutationResult = synchronized(memoryUpdateLock) {
-        val encoded = preferences.getString("messages_$storyId", null)
-        val existing = encoded?.let { runCatching { JSONArray(decrypt(it)) }.getOrNull() }
-        val knownSequences = mutableMapOf<String, Long>()
-        if (existing != null) {
-            for (index in 0 until existing.length()) {
-                val item = existing.getJSONObject(index)
-                val id = item.optString("id")
-                val sequence = item.optLong("sequence", 0L)
-                if (id.isNotBlank() && sequence > 0L) knownSequences[id] = sequence
-            }
+        // This method is called from Dispatchers.IO. The archive manifest and all
+        // derived memory documents are published in one final SharedPreferences commit.
+        ensureMessageArchiveLocked(storyId)
+        val existing = checkNotNull(messageArchive.readAll(storyId)) {
+            "El manifiesto del historial desapareció antes de reconstruir la memoria."
         }
+        val knownSequences = existing.associate { it.id to it.sequence }
         var next = maxOf(
             preferences.getLong("message_sequence_counter_$storyId", 0L),
-            knownSequences.values.maxOrNull() ?: 0L,
+            existing.maxOfOrNull { it.sequence } ?: 0L,
             messages.maxOfOrNull { it.sequence } ?: 0L
         )
         val usedSequences = mutableSetOf<Long>()
@@ -589,9 +727,10 @@ class VaultStore(context: Context) {
             }
             message.copy(sequence = sequence)
         }
-        val messageArray = JSONArray()
+        val generation = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId)).first.generation
+        val legacyArray = JSONArray()
         assigned.forEach { message ->
-            messageArray.put(JSONObject()
+            legacyArray.put(JSONObject()
                 .put("id", message.id)
                 .put("role", message.role)
                 .put("text", message.text)
@@ -602,37 +741,27 @@ class VaultStore(context: Context) {
                 .put("speakerId", message.speakerId)
                 .put("sequence", message.sequence))
         }
-        val generation = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId)).first.generation
-        val encodedMessages = encrypt(messageArray.toString())
-        val encodedStoryMemory = encrypt(storyMemory.toJson())
-        val encodedSegmentedMemory = encrypt(segmentedMemory.toJson())
-        val encodedNarrativeMemory = encrypt(narrativeMemory.toJson())
-        val encodedPersonalityMemory = encrypt(personalityMemory.toJson())
-        fun applyTransaction(editor: android.content.SharedPreferences.Editor) {
-            editor.putString("messages_$storyId", encodedMessages)
-                .putLong("message_sequence_counter_$storyId", maxOf(next, assigned.maxOfOrNull { it.sequence } ?: 0L))
-                .putInt("message_sequence_schema_$storyId", 1)
-                .putLong("memory_update_generation_$storyId", generation)
-                .putBoolean("memory_update_pending_$storyId", true)
-                .putLong("orchestrator_recovery_cursor_$storyId", 0L)
-                .putBoolean("opening_suppressed_$storyId", true)
-                .putString("story_memory_$storyId", encodedStoryMemory)
-                .putString("segmented_memory_$storyId", encodedSegmentedMemory)
-                .putString("narrative_memory_$storyId", encodedNarrativeMemory)
-                .putString("personality_memory_$storyId", encodedPersonalityMemory)
-        }
-        val editor = preferences.edit()
-        applyTransaction(editor)
-        val persisted = editor.commit()
-        if (!persisted) {
-            // commit() updates the in-memory map even if disk I/O fails. Retry the
-            // exact same complete transaction asynchronously so UI and VaultStore
-            // remain aligned without ever scheduling a partial set of keys.
-            val retryEditor = preferences.edit()
-            // Populate every key before enqueueing the durable retry.
-            applyTransaction(retryEditor)
-            retryEditor.apply()
-        }
+        val metadata = mapOf<String, Any>(
+            "message_sequence_counter_$storyId" to maxOf(next, assigned.maxOfOrNull { it.sequence } ?: 0L),
+            "message_sequence_schema_$storyId" to 1,
+            // Keep the legacy reader coherent until all UI and recovery call sites
+            // have moved to the archive APIs. This is removed by the final cutover.
+            "messages_$storyId" to encrypt(legacyArray.toString()),
+            "memory_update_generation_$storyId" to generation,
+            "memory_update_pending_$storyId" to true,
+            "orchestrator_recovery_cursor_$storyId" to 0L,
+            "opening_suppressed_$storyId" to true,
+            "story_memory_$storyId" to encrypt(storyMemory.toJson()),
+            "segmented_memory_$storyId" to encrypt(segmentedMemory.toJson()),
+            "narrative_memory_$storyId" to encrypt(narrativeMemory.toJson()),
+            "personality_memory_$storyId" to encrypt(personalityMemory.toJson())
+        )
+        val persisted = messageArchive.replace(
+            storyId = storyId,
+            messages = assigned,
+            extraValues = metadata,
+            removeLegacyKeyAfterCommit = false
+        )
         HistoryMutationResult(assigned, persisted)
     }
 

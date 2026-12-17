@@ -273,3 +273,14 @@ Add a new ADR for decisions that materially affect architecture, data integrity,
 **Performance guardrails:** No model calls, no prompt expansion, no inference work during page loading. Decryption and serialization run off the main thread. Loading one older page must be bounded by that page's size. Keep the 30-message UI default and page size independently configurable in future without changing the underlying archive format.
 
 **Acceptance tests:** Legacy multi-turn migration; interrupted migration retry; empty and partial final pages; exact-boundary appends; duplicate/out-of-order sequence repair; page prepend ordering and scroll-anchor preservation; append crash safety; full-history iterator equivalence; delete/undo across page boundaries; story deletion cleanup; and proof that Narrator prompt context remains bounded regardless of archive length.
+
+## ADR-022 · Encrypted message archive and bounded chat pagination
+
+- **Date:** 2026-12-17
+- **Status:** Proposed; implementation and device acceptance still pending.
+- **Decision:** Replace the unbounded chat UI history with a sequence-addressable encrypted archive. Open the newest 30 messages and load earlier pages on demand, while preserving the complete canonical history for generation, edits, recovery and export.
+- **Context:** Long conversations should remain navigable without retaining every message in the UI. The archive must survive migration, interruption, app restarts and history mutations without losing or duplicating messages.
+- **Alternatives considered:** Keep the entire history in Compose state; slice only the visible UI while retaining a single legacy blob; move immediately to a database-backed streaming store.
+- **Consequences / trade-offs:** Chunked storage and manifest publication add migration, concurrency and recovery complexity. The current implementation reduces UI history retention but still materializes full history for several operations, so it is not constant-memory end to end.
+- **Guardrails:** Preserve the previous committed archive if staging or manifest publication fails; verify staged encrypted chunks before publishing; fail closed on missing/corrupt chunks; serialize per-story writers; keep legacy compatibility until every reader and writer is migrated. Do not merge the experimental branch into `main` without explicit approval.
+- **Acceptance:** Device validation must confirm chronological integrity without duplicates/gaps, older-page loading, append/generation, delete/undo, export, and persistence after force-close/reopen. ADR-022 remains pending until these checks pass.

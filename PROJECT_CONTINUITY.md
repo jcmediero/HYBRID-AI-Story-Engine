@@ -1,7 +1,7 @@
 # HYBRID AI Story Engine · Project continuity
 
 > Living handoff document for future development sessions. Read this file before changing architecture or proposing a release.
-> Last updated: 2026-12-16. Update this document when a material decision, validated test, branch, release, or blocker changes.
+> Last updated: 2026-12-17. Update this document when a material decision, validated test, branch, release, or blocker changes.
 
 ## 1. Product vision
 
@@ -491,3 +491,56 @@ The user wants the Orchestrator to keep story memories current in the background
 - Legacy migration must be restart-safe: validate/repair sequence IDs, write chunks, verify count and decryptability, publish manifest only after verification, retain legacy data until commit is confirmed.
 - Narrator receives bounded recent chat plus selected memory retrieval; Orchestrator recovery and history edits iterate all archive pages off the UI thread. Every original message remains available and unchanged.
 - Required acceptance tests include interrupted migration retry, page boundary ordering, append safety, full-history equivalence, delete/undo across chunks, story deletion cleanup and scroll-anchor preservation.
+
+## Alpha82 · Encrypted chat archive and bounded UI pagination (CI validated, device acceptance pending)
+
+- Branch: `experiment/alpha95-encrypted-chat-pagination`; current implementation commit: `3ad590142473513979344114945d4053266f5c69`. Draft PR #101 targets Alpha81 branch `experiment/alpha94-chat-ui-rotation`; `main` remains untouched.
+- Archive layout: versioned manifest, ordered encrypted chunks, 30-message pages, sequence watermark and strict chunk/manifest validation. VaultStore migrates the legacy encrypted history on first access, repairs missing/non-monotonic sequence metadata, verifies staged chunks and publishes the manifest last. Corrupt/missing archive data fails closed rather than appearing as an empty conversation.
+- Storage uses AES-GCM supplied by VaultStore, fresh encryption per write, immutable chunk staging, read-back verification and manifest-last publication. Failed staging/publication leaves the previous committed manifest/chunks readable. The legacy encrypted compatibility blob remains synchronized during this staged cutover; do not remove it until all legacy readers/writers are retired.
+- `PerStoryPersistenceQueue` serializes blocking persistence work per story on IO, preserves FIFO ordering, allows independent stories to proceed concurrently, and closes a story's queue after successful deletion so late writes cannot recreate its archive. The initial player message is committed before Narrator generation; completed/partial turns and delete/undo history mutations use the archive path. Async recovery markers are routed through the same queue.
+- UI opens the latest 30 messages. Reaching the top loads the preceding page and prepends it chronologically using stable message keys. Page reads are paused during generation/history mutation. Export, regeneration, deletion/undo and Orchestrator recovery still materialize full history on IO when required. This is a staged UI-memory reduction, not yet streaming/constant-memory processing for every operation.
+- CI #978 / run `50005238082` passed JVM tests, Android debug APK build and artifact upload for predecessor commit `46b7288cba12f4a9a171a351c7ab2f9e90bba095`.
+- CI #980 / run `50006499006` passed on current commit `3ad590142473513979344114945d4053266f5c69`: JVM regression tests, `:app:assembleDebug`, persistent signing configuration and artifact upload. Artifact `17093812350`, 31,103,223 bytes, SHA-256 `2d1e22b9fa8b50c937c0caf6530a0b4724288baa45755a9e96a8958b6708aa35`. Persistent signing secrets were confirmed configured in CI logs. Downloaded and inspected the APK: 31,103,083 bytes, SHA-256 `225aa9223bd65e907fe344aac3c5635637ad5dc22d8cd27a3391ebe157a392dd`; extracted APK v2 signer certificate SHA-256 `e1866a3b102f7cac2b9bb5651281d5f206ceaee17b529f27531e90b9a5ede829`, matching the established update-signing identity. APK v2 signing block and ARM64 native libraries were present.
+- CI success is not device acceptance. Test on the Samsung S24 Ultra with a conversation exceeding 90 messages: open newest 30; load multiple older pages without duplicates/order errors or scroll jumps; send/continue/regenerate after paging; delete and undo a message from an older page; export the complete conversation; rotate; force-close/reopen; verify history survives. Also assess Narrator response, latency, thermal behavior and repeated-generation stability.
+- Known follow-ups after device acceptance: provide a retry affordance for older-page read errors; preserve scroll anchor after deleting an older message; avoid full-history materialization in append/recovery/export where safely possible; retire legacy compatibility only after every reader and writer is migrated.
+- ADR-022 remains pending until device acceptance. Do not merge PR #101 or PR #99 without the user's explicit approval. `main` remains untouched.
+
+## Alpha82 · informe de validación en dispositivo y auditoría (2026-12-17)
+
+### Resultado comunicado por el usuario en Samsung S24 Ultra
+- **OK:** instalación y apertura; carga inicial de los últimos 30 mensajes; carga automática de mensajes anteriores; botón Continuar; borrar/deshacer; exportación del historial completo.
+- **Pendiente:** comprobar el historial completo sin duplicados ni huecos; generación normal del Narrador; persistencia tras cerrar y volver a abrir.
+- La carga de páginas anteriores queda validada visualmente, pero no equivale por sí sola a validar la integridad global ni la persistencia.
+
+### Hallazgos de la prueba narrativa
+- Historial total: 63 mensajes; el prompt incluyó 8 mensajes previos y la última intervención separada.
+- Presupuesto efectivo del historial conversacional del Narrador: 1.400 caracteres; el contexto de diagnóstico ESCENA_RECIENTE se limita a 1.200 caracteres.
+- El usuario observó NPC que no responden a preguntas/órdenes directas, reutilización de respuestas, escenas antiguas que reaparecen después de un cambio de ubicación y finales genéricos repetidos.
+- Auditoría: 5 frases completas coincidentes, 44 grupos de ocho palabras compartidos con narraciones anteriores y novedad léxica aproximada del 0%.
+- Esto demuestra una regresión de calidad/continuidad, pero no identifica todavía una causa única. No modificar KV cache, cuantización, backend, hilos ni parámetros térmicos durante esta investigación.
+
+### Hallazgos del Orquestador
+- Modelo Qwen3-1.7B-Q4_K_M; 320 tokens generados; 12,62 tokens/s; 28,849 s; finalización LIMIT.
+- El código impone un máximo de 320 tokens al rol ORCHESTRATOR, aunque ModelConfig permita 576. La validación estricta exige un objeto JSON completo con varios campos y listas.
+- El estado queda pendiente si el modelo alcanza el límite. Investigar suficiencia del presupuesto de salida y opciones de lote/prompt antes de elevar el límite; mantener la ejecución asíncrona y la protección térmica.
+
+### Auditoría de persistencia
+- Se detectó que delete/undo actualizaban el estado visible aunque `commitHistoryMutation` devolviera `persisted=false`, y el aviso afirmaba que había un reintento programado sin que existiera un reintento real.
+- Corregido en commit `619cbd80a1c93f91802fcc572ce6b85a1dd6169d`: ambos caminos ahora exigen commit confirmado antes de publicar el nuevo estado en UI; el fallo conserva el estado anterior y se comunica como error.
+- El registro `DECISIONS.md` había quedado truncado por una escritura defectuosa que introdujo `[object Object]`. Restaurado desde la rama base y añadido ADR-022 como propuesta pendiente en commit `f82e1804e63649defeced1832bfb3f5aa1bb5424`.
+
+### Estado de rama y CI
+- Rama: `experiment/alpha95-encrypted-chat-pagination`; PR #101 sigue en borrador y no apunta a `main`.
+- Último commit de código: `619cbd80a1c93f91802fcc572ce6b85a1dd6169d`.
+- Último CI exitoso conocido: #980, commit `3ad590142473513979344114945d4053266f5c69`. No hay todavía un run ni status asociado a los commits posteriores `f82e1804` y `619cbd80`; no declarar esas modificaciones probadas.
+- `main` no se ha modificado ni fusionado.
+
+### Catálogo explícito de personajes y contexto del Narrador (en validación)
+- Auditoría confirmó que `Story.characters` se usaba para resolver IDs de hablantes, pero no se inyectaba directamente en el contexto del Narrador; `identityContinuity` procedía de `NarrativeMemory`, una fuente distinta.
+- Añadido `CharacterCatalogContextBuilder`: siempre entrega un reparto compacto y añade descripción/trasfondo solo de personajes nombrados en la acción actual o escena inmediatamente anterior, con presupuesto máximo de 1.800 caracteres.
+- El catálogo (nombres y alias) ahora participa en la selección de memoria segmentada para Narrador y Orquestador.
+- Los alias mencionados se resuelven al nombre canónico antes de filtrar bloques privados por `owner/knownBy`, manteniendo las reglas de confidencialidad de memoria por personaje.
+- Añadidas pruebas para fichas relevantes, alias, límite de contexto y recuperación de memoria de personaje/secreto mediante el catálogo.
+- Commits de implementación: `0f45490`, `8bd123d`, `17a2076`, `6c633d4`, `15189e8`, `5d1b783`, `cded5e2`, `07c990b`, `b563099`.
+- CI de la última revisión: run #50134629639 en cola; no declarar el cambio validado hasta completar JVM tests y APK.
+- Este cambio no modifica KV cache, cuantización, backend, hilos, tamaño de contexto ni perfil térmico.

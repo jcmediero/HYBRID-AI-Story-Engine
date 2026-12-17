@@ -102,6 +102,24 @@ internal object StoryCharacterCatalog {
                 character.aliases.any { normalizeName(it) == key }
         }?.id
     }
+
+    /**
+     * Adds canonical names for catalog aliases explicitly mentioned in the scene.
+     * Scene-memory authorization uses canonical owner/knownBy names, so this lets
+     * an alias resolve to the same character without weakening private-memory rules.
+     */
+    fun includeCanonicalNamesForMentionedAliases(story: Story, sceneText: String): String {
+        val normalizedText = normalizeName(sceneText)
+        val resolved = story.characters.filter { character ->
+            character.aliases.any { alias ->
+                val key = normalizeName(alias)
+                key.isNotBlank() && Regex(
+                    "(?<![\\p{L}\\p{N}])" + Regex.escape(key) + "(?![\\p{L}\\p{N}])"
+                ).containsMatchIn(normalizedText)
+            }
+        }.map { it.name }.distinct()
+        return if (resolved.isEmpty()) sceneText else sceneText + "\n" + resolved.joinToString(" ")
+    }
 }
 
 
