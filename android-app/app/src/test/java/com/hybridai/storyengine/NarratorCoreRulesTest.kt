@@ -7,7 +7,7 @@ class NarratorCoreRulesTest {
     @Test
     fun narratorMustPreservePlayerAgencyAndCanonicalNames() {
         val prompt = NarratorCoreRules.toPromptText()
-        assertTrue(prompt.contains("NÚCLEO v5"))
+        assertTrue(prompt.contains("NÚCLEO v6"))
         assertTrue(prompt.contains("No atribuyas al protagonista ninguna acción"))
         assertTrue(prompt.contains("nombres propios exactamente como figuran en la ficha"))
         assertTrue(prompt.contains("nunca los autocorrijas ni alternes variantes"))
