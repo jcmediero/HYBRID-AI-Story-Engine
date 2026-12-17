@@ -2,6 +2,14 @@ name: Build private Android APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'android-app/**'
+      - 'tools/bootstrap_llama_cpp.sh'
+      - 'tools/bootstrap_llama_cpp.ps1'
+      - 'tools/patch_llama_android_i8mm.py'
+      - '.github/workflows/android-apk.yml'
   push:
     paths:
       - 'android-app/**'

@@ -1,0 +1,148 @@
+package com.hybridai.storyengine
+
+import com.hybridai.storyengine.data.ChatMessage
+import com.hybridai.storyengine.data.StoryCharacter
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NarratorTurnControlContextBuilderTest {
+    private val murray = StoryCharacter(id = "murray", name = "Murray")
+    private val belfish = StoryCharacter(id = "belfish", name = "Belfish")
+    private val liana = StoryCharacter(id = "liana", name = "Liana")
+    private val characters = listOf(murray, belfish, liana)
+
+    @Test
+    fun directAddressPrioritizesTheNamedNpcResponse() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Murray, dame tu informe"
+        )
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray"))
+    }
+
+    @Test
+    fun coordinatedVocativeSelectsEveryAddressedNpc() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Murray y Belfish, vuestro informe sobre la frontera"
+        )
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray, Belfish"))
+    }
+
+    @Test
+    fun mereNarrativeMentionDoesNotForceAnNpcToSpeak() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Murray aparece ante mí"
+        )
+        assertFalse(context.contains("INTERLOCUTORES DIRECTOS"))
+    }
+
+    @Test
+    fun playerAuthoredDepartureKeepsNpcOutOfScene() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = "Liana desaparece por el pasillo.")),
+            currentAction = "Murray, dame tu informe"
+        )
+        assertTrue(context.contains("FUERA DE ESCENA"))
+        assertTrue(context.contains("Liana"))
+    }
+
+    @Test
+    fun explicitReturnOverridesEarlierDeparture() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = listOf(
+                ChatMessage(role = "user", text = "Liana desaparece por el pasillo."),
+                ChatMessage(role = "user", text = "Liana vuelve a la sala del trono.")
+            ),
+            currentAction = "Liana, acompáñame"
+        )
+        assertFalse(context.contains("FUERA DE ESCENA"))
+    }
+
+    @Test
+    fun explicitOnlyUsSceneMarksOtherCatalogCharactersAbsent() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Estamos solos, solo nosotros, Liana y yo.",
+            rawCurrentInput = "Estamos solos, solo nosotros, Liana y yo."
+        )
+        assertTrue(context.contains("FUERA DE ESCENA"))
+        assertTrue(context.contains("Murray"))
+        assertTrue(context.contains("Belfish"))
+        assertTrue(context.contains("ÚNICOS PERSONAJES"))
+        assertTrue(context.contains("Liana"))
+    }
+
+    @Test
+    fun reportedDepartureOfAnotherCharacterDoesNotMarkSpeakerAbsent() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = "Liana informa que Murray desapareció.")),
+            currentAction = "Murray, responde"
+        )
+        assertFalse(context.contains("FUERA DE ESCENA"))
+    }
+
+    @Test
+    fun reportedDepartureDoesNotRemoveTheReportedCharacterFromScene() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = "Murray informa que Liana desapareció.")),
+            currentAction = "Liana, responde"
+        )
+        assertFalse(context.contains("FUERA DE ESCENA"))
+    }
+
+    @Test
+    fun currentPlayerActionCanExplicitlyBringBackAnAbsentCharacter() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = "Liana desaparece por el pasillo.")),
+            currentAction = "Liana, acompáñame de nuevo a la sala del trono"
+        )
+        assertFalse(context.contains("FUERA DE ESCENA"))
+    }
+
+    @Test
+    fun continuationAddsNoReplayDirective() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "",
+            isContinuation = true
+        )
+        assertTrue(context.contains("CONTINUACIÓN SIN NUEVA ACCIÓN"))
+    }
+
+    @Test
+    fun aliasCanBeUsedToAddressCanonicalCharacter() {
+        val captain = StoryCharacter(id = "captain", name = "Murray", aliases = listOf("Capitán"))
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = listOf(captain),
+            history = emptyList(),
+            currentAction = "Capitán, responde"
+        )
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray"))
+    }
+
+    @Test
+    fun everyTurnProtectsPlayerSovereigntyAndAllowsNpcAutonomy() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Observo la sala"
+        )
+        assertTrue(context.contains("SOBERANÍA DEL PROTAGONISTA"))
+        assertTrue(context.contains("nunca completes ni decidas sus palabras"))
+        assertTrue(context.contains("AUTONOMÍA DEL MUNDO"))
+        assertTrue(context.contains("los NPC tomen iniciativas coherentes"))
+    }
+}

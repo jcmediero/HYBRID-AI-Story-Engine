@@ -7,7 +7,7 @@ class NarratorCoreRulesTest {
     @Test
     fun narratorMustPreservePlayerAgencyAndCanonicalNames() {
         val prompt = NarratorCoreRules.toPromptText()
-        assertTrue(prompt.contains("NÚCLEO v5"))
+        assertTrue(prompt.contains("NÚCLEO v7"))
         assertTrue(prompt.contains("No atribuyas al protagonista ninguna acción"))
         assertTrue(prompt.contains("nombres propios exactamente como figuran en la ficha"))
         assertTrue(prompt.contains("nunca los autocorrijas ni alternes variantes"))
@@ -39,4 +39,16 @@ class NarratorCoreRulesTest {
         assertTrue(prompt.contains("No repitas frases, advertencias o evasivas ya utilizadas"))
     }
 
+
+    @Test
+    fun narratorMustGiveNpcsAutonomyWithoutTakingPlayerAgency() {
+        val prompt = NarratorCoreRules.toPromptText()
+        assertTrue(prompt.contains("los personajes del mundo no son marionetas"))
+        assertTrue(prompt.contains("Pueden iniciar conversaciones, tomar iniciativas"))
+        assertTrue(prompt.contains("una desobediencia o giro importante necesita una causa verosímil"))
+        assertTrue(prompt.contains("el mundo y los NPC pueden evolucionar aunque el protagonista no esté presente"))
+        assertTrue(prompt.contains("el protagonista pertenece exclusivamente al jugador"))
+        assertTrue(prompt.contains("deja siempre sin resolver cómo responde el protagonista"))
+        assertTrue(prompt.contains("ni narrar que este cede"))
+    }
 }
