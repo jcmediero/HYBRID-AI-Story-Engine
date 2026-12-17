@@ -55,6 +55,7 @@ internal object NarratorTurnControlContextBuilder {
         "\\b(?:ordeno|ordenad|marchad|marchen|destruye|destruid|destruyan|ataca|atacad|ataquen|defiende|defended|defiendan|vigila|vigilad|vigilen|guia|guiad|guiara|guiaras|ve a la|ve al|ve hacia|ve hasta|vete a|id a|trae|traed|traigan|lleva|llevad|retira|retirad|protege|proteged|refuerza|reforzad|investiga|investigad|comunica|comunicad|convoca|convocad|envia|enviad|asigna|asignad|acompaname|acompanadme)\\b"
     )
     private val COORDINATION_WORDS_PATTERN = Regex("\\b(?:y|e|a|al|oye|escucha|digo)\\b")
+    private val COORDINATED_ADDRESS_CUE_PATTERN = Regex("\\b(?:ahora\\s+(?:tu|vosotros|vosotras|ustedes))\\b")
     private val NON_WORD_PATTERN = Regex("[^\\p{L}\\p{N}]+")
     private val DIACRITICS_PATTERN = Regex("\\p{Mn}+")
     private val WHITESPACE_PATTERN = Regex("\\s+")
@@ -171,6 +172,21 @@ internal object NarratorTurnControlContextBuilder {
             if (residue.isEmpty()) namesInPrefix.forEach { matched += it.character.id }
         }
 
+        COORDINATED_ADDRESS_CUE_PATTERN.findAll(text).forEach { cue ->
+            val start = boundaries.lastOrNull { it <= cue.range.first } ?: 0
+            val prefix = text.substring(start, cue.range.first).trim()
+            val namesInPrefix = characters.filter { prepared ->
+                prepared.names.any { it.boundary.containsMatchIn(prefix) }
+            }
+            if (namesInPrefix.isEmpty()) return@forEach
+            var residue = prefix
+            allNames.forEach { name -> residue = name.boundary.replace(residue, " ") }
+            residue = COORDINATION_WORDS_PATTERN.replace(residue, " ")
+                .let { NON_WORD_PATTERN.replace(it, " ") }
+                .trim()
+            if (residue.isEmpty()) namesInPrefix.forEach { matched += it.character.id }
+        }
+
         return characters.filter { it.character.id in matched }
     }
 
@@ -256,7 +272,7 @@ internal object NarratorTurnControlContextBuilder {
                 "(?<![\\p{L}\\p{N}])$escaped(?![\\p{L}\\p{N}])\\s*[,!:]"
             ),
             directVerb = Regex(
-                "(?<![\\p{L}\\p{N}])$escaped(?![\\p{L}\\p{N}])\\s+(?:responde|responded|respondeis|responded|dime|dame|decid|di|informa|informe|reporta|reporte|habla|hablad|necesito|quiero|acompaname|acompanadme|ven|venid|guia|guiad|vigila|vigilad|explica|explicame|cuentame|contesta|contestad)\\b"
+                "(?<![\\p{L}\\p{N}])$escaped(?![\\p{L}\\p{N}])\\s+(?:responde|responded|respondeis|responded|dime|dame|decid|di|informa|informe|reporta|reporte|habla|hablad|necesito|quiero|acompaname|acompanadme|ven|venid|guia|guiad|vigila|vigilad|explica|explicame|cuentame|contesta|contestad|ahora(?:\\s+(?:tu|vosotros|vosotras|ustedes))?)\\b"
             ),
             explicitReference = Regex(
                 "\\b(?:me dirijo a|pregunto a|hablo con|le digo a|digo a|ordeno a)\\s+$escaped(?![\\p{L}\\p{N}])"
