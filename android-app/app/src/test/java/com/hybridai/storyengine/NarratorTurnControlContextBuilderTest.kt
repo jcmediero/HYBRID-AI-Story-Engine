@@ -38,6 +38,30 @@ class NarratorTurnControlContextBuilderTest {
         assertTrue(context.contains("bloque de diálogo independiente para cada uno"))
     }
 
+
+    @Test
+    fun coordinatedNpcAddressWithoutCommaSelectsEveryNamedCharacter() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Murray y Belfish ahora vosotros"
+        )
+
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray, Belfish"))
+    }
+
+    @Test
+    fun nowYouCueDirectlyAddressesOneNpc() {
+        val bek = com.hybridai.storyengine.data.StoryCharacter(id = "bek", name = "Bek")
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters + bek,
+            history = emptyList(),
+            currentAction = "Bek ahora tú"
+        )
+
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Bek"))
+    }
+
     @Test
     fun mereNarrativeMentionDoesNotForceAnNpcToSpeak() {
         val context = NarratorTurnControlContextBuilder.build(
