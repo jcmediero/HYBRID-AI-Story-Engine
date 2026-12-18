@@ -814,7 +814,6 @@ class MainActivity : FragmentActivity() {
                     notice = "Mensaje guardado. Carga el Narrador integrado para recibir respuestas. El Orquestador puede cargarse después."
                     return@launch
                 }
-                val identityContinuity = narrativeMemory.toPromptText()
                 recordActivity(story.id, "Narrador iniciado", if (isOpening) "Apertura de historia" else if (isContinuation) "Continuación" else "Nueva intervención")
                 val continuityTrigger = shouldUpdateContinuity(promptText, storyMemory)
                 val backgroundClueTrigger = !isOpening && !isContinuation &&
@@ -1039,7 +1038,6 @@ class MainActivity : FragmentActivity() {
                     maxChars = 1800
                 )
                 val combinedIdentityContext = listOf(
-                    identityContinuity.takeIf { narrativeMemory.characters.isNotEmpty() },
                     characterIdentityContext.takeIf { it.isNotBlank() },
                     characterCatalogContext.takeIf { it.isNotBlank() && characterIdentityContext.isBlank() }
                 ).filterNotNull().joinToString("\n\n")
