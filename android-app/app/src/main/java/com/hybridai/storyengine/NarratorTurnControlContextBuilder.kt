@@ -35,14 +35,17 @@ internal object NarratorTurnControlContextBuilder {
         "abandona", "abandono", "se retira", "se retiran", "se retiro", "se aleja", "se alejo",
         "se dirige", "se dirigio", "se marcha por", "ve a la", "ve al", "ve hacia", "ve hasta", "vete a", "id a", "marcha",
         "marchad", "marchen", "marchaos", "retirate", "retiren", "retiraos", "dirigete a", "te marches", "te retires", "marchate", "vete", "sal de", "abandona la sala", "abandona el lugar",
-        "acude a", "guiad a", "guia a", "guiara a", "guiaras a"
+        "acude a", "guiad a", "guia a", "guiara a", "guiaras a",
+        "esta fuera", "esta fuera de escena", "esta ausente", "permanece fuera", "se encuentra fuera", "sigue fuera"
     ).map { PresenceVerb(Regex("(?<![\\p{L}\\p{N}])${Regex.escape(it)}(?![\\p{L}\\p{N}])"), false) }
 
     private val ARRIVAL_VERBS = listOf(
         "aparece", "aparecio", "entro", "entra", "llego", "llega",
         "regresa", "regreso", "volvio", "vuelve", "se acerco",
         "se unio", "acudio", "acompaname", "acompanadme", "ven", "venid", "unete",
-        "lo trae", "la trae", "los trae", "las trae", "lo trajo", "la trajo", "los trajo", "las trajo"
+        "lo trae", "la trae", "los trae", "las trae", "lo trajo", "la trajo", "los trajo", "las trajo",
+        "esta aqui", "esta presente", "permanece aqui", "permanece presente",
+        "se encuentra aqui", "se encuentra presente", "sigue aqui", "continua aqui"
     ).map { PresenceVerb(Regex("(?<![\\p{L}\\p{N}])${Regex.escape(it)}(?![\\p{L}\\p{N}])"), true) }
 
     private val SUMMON_VERB_PATTERN = Regex(
