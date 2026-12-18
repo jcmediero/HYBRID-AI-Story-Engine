@@ -88,13 +88,13 @@ internal fun shouldUpdateContinuity(userText: String, memory: StoryMemory): Bool
 internal fun isTransientPlayerCorrection(instruction: String): Boolean {
     val normalized = normalize(instruction)
     val correctionCue = Regex(
-        """\\b(?:no\\s+(?:era|es|estoy|estaba|siento|sentia|sonaba|suena|transmite|transmitia)|sino|mas\\s+bien|en\\s+realidad|corrijo|correccion|no\\s+interpretes|no\\s+lo\\s+interpretes|me\\s+refiero\\s+a)\\b"""
+        """\b(?:no\s+(?:era|es|estoy|estaba|siento|sentia|sonaba|suena|transmite|transmitia)|sino|mas\s+bien|en\s+realidad|corrijo|correccion|no\s+interpretes|no\s+lo\s+interpretes|me\s+refiero\s+a)\b"""
     )
     val sceneStateCue = Regex(
-        """\\b(?:voz|tono|emocion|sentimiento|rabia|furia|furioso|furiosa|ira|angustia|angustiado|angustiada|miedo|temor|calma|calmado|calmada|sereno|serena|enfado|enfadado|enfadada|irritacion|intencion|postura|gesto|expresion|reaccion|sensacion|deseo)\\b"""
+        """\b(?:voz|tono|emocion|sentimiento|rabia|furia|furioso|furiosa|ira|angustia|angustiado|angustiada|miedo|temor|calma|calmado|calmada|sereno|serena|enfado|enfadado|enfadada|irritacion|intencion|postura|gesto|expresion|reaccion|sensacion|deseo)\b"""
     )
     val durableChangeCue = Regex(
-        """\\b(?:derrot|vencid|matad|muert|salvad|rescatad|capturad|liberad|encontrad|descubiert|revelad|perdid|destruid|roto|quemad|entregad|robado|aceptad|rechazad|prometid|aliad|discutid|reconciliad|casad|terminad|llegad|entrad|salid|viajad|abandonad|cambiado\\s+de\\s+bando|confesad|traicionad|perdonad|sucedid|acontecid)\\b"""
+        """\b(?:derrot|vencid|matad|muert|salvad|rescatad|capturad|liberad|encontrad|descubiert|revelad|perdid|destruid|roto|quemad|entregad|robado|aceptad|rechazad|prometid|aliad|discutid|reconciliad|casad|terminad|llegad|entrad|salid|viajad|abandonad|cambiado\s+de\s+bando|confesad|traicionad|perdonad|sucedid|acontecid)\b"""
     )
     return correctionCue.containsMatchIn(normalized) &&
         sceneStateCue.containsMatchIn(normalized) &&
