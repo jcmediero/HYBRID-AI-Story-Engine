@@ -71,6 +71,43 @@ class NarratorPromptBudgeterTest {
 
 
     @Test
+    fun historyCompactionPreservesTheBeginningAndEndOfEachRetainedMessage() {
+        val history = listOf(
+            "user" to "ORDER_START_" + "a".repeat(100) + "_ORDER_END",
+            "assistant" to "REPLY_START_" + "b".repeat(100) + "_REPLY_END",
+            "user" to "FOLLOWUP_START_" + "c".repeat(100) + "_FOLLOWUP_END",
+            "assistant" to "LAST_START_" + "d".repeat(100) + "_LAST_END"
+        )
+        val parts = NarratorPromptParts(
+            continuity = "",
+            selectedMemoryBlocks = "",
+            identities = "",
+            turnDirective = "KEEP_DIRECTIVE",
+            playerAction = "CURRENT_ACTION"
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            NarratorPromptBudgeter.fit(
+                systemPrompt = "SYSTEM",
+                history = history,
+                parts = parts,
+                maxPromptTokens = 260
+            ) { system, messages -> system.length + messages.sumOf { it.second.length } }
+        }
+
+        assertTrue(result.trimmedSections.contains("historial reciente"))
+        assertTrue(result.history.all { it.second.contains("[…]") })
+        assertTrue(result.history[0].second.startsWith("ORDER_START_"))
+        assertTrue(result.history[0].second.endsWith("_ORDER_END"))
+        assertTrue(result.history[1].second.startsWith("REPLY_START_"))
+        assertTrue(result.history[1].second.endsWith("_REPLY_END"))
+        assertTrue(result.history[2].second.startsWith("FOLLOWUP_START_"))
+        assertTrue(result.history[2].second.endsWith("_FOLLOWUP_END"))
+        assertTrue(result.history[3].second.startsWith("LAST_START_"))
+        assertTrue(result.history[3].second.endsWith("_LAST_END"))
+    }
+
+    @Test
     fun completeTurnRemovalNeverCrossesTheFourMessageFloor() {
         val history = (1..5).map { index ->
             (if (index % 2 == 0) "assistant" else "user") to "ODD_$index " + "x".repeat(90)

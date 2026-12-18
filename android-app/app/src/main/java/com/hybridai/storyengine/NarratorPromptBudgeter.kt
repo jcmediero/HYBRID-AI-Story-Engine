@@ -173,7 +173,17 @@ internal object NarratorPromptBudgeter {
                 (value.length - 80).coerceAtLeast(MIN_RETAINED_HISTORY_CHARS)
             else -> MIN_RETAINED_HISTORY_CHARS
         }
-        return value.take(targetLength.coerceAtLeast(MIN_RETAINED_HISTORY_CHARS))
+        return preserveHistoryEdges(value, targetLength.coerceAtLeast(MIN_RETAINED_HISTORY_CHARS))
+    }
+
+    private fun preserveHistoryEdges(value: String, targetLength: Int): String {
+        if (value.length <= targetLength) return value
+        val marker = "\n[… ]\n".replace(" ", "")
+        if (targetLength <= marker.length) return value.takeLast(targetLength)
+        val retainedChars = targetLength - marker.length
+        val headChars = (retainedChars + 1) / 2
+        val tailChars = retainedChars - headChars
+        return value.take(headChars) + marker + value.takeLast(tailChars)
     }
 
     private fun reduceMemorySection(value: String): String {
