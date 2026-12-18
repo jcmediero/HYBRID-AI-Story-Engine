@@ -15,7 +15,8 @@ class OrchestratorPromptInstructionsTest {
             "owner es el sujeto",
             "Meta del jugador",
             "location",
-            "character contiene solo ficha"
+            "character es solo ficha propia",
+            "known_by vacío significa público"
         ).forEach { assertTrue("Missing contract term: $it", prompt.contains(it)) }
     }
 }
