@@ -129,6 +129,7 @@ internal object NarratorTurnControlContextBuilder {
                 .replace(WHITESPACE_PATTERN, " ").trim()
         } ?: currentAction
         val addressed = directlyAddressedCharacters(addressingText, preparedCharacters, allNames)
+            .filter { presence[it.character.id] != false }
         val lines = mutableListOf<String>()
         // Permanent sovereignty and NPC-autonomy contracts already live in
         // NarratorCoreRules. Do not duplicate them in every turn: keep this
