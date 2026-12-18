@@ -147,7 +147,6 @@ internal object NarratorTurnControlContextBuilder {
             continuingPrivateTargets.isNotEmpty() -> continuingPrivateTargets.distinct()
             else -> emptyList()
         }
-        val privateInteraction = privateIntentInCurrentAction || privateRecipients.isNotEmpty()
         val lines = mutableListOf<String>()
         // Permanent sovereignty and NPC-autonomy contracts already live in
         // NarratorCoreRules. Do not duplicate them in every turn: keep this
