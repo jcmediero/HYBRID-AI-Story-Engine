@@ -49,7 +49,7 @@ internal object NarratorTurnControlContextBuilder {
         "\\bsolo nosotros\\b|\\bsolo tu y yo\\b|\\bsolo ella y yo\\b|\\bsolo el y yo\\b"
     )
     private val MARKED_REPORT_PATTERN = Regex(
-        "\\b(?:dijo que|informa que|afirma que|explica que|cuenta que|pregunta si|vio como|escucho que)\\b"
+        "\\b(?:dijo que|informa que|afirma que|explica que|cuenta que|pregunta si|vio como|escucho que|ve a|mira a|observa a|encuentra a|llama a|ordena a|manda a|pide a|habla con)\\b"
     )
     private val ORDER_CUE_PATTERN = Regex(
         "\\b(?:quiero que|necesito que|te ordeno que|os ordeno que|ordeno que|ordeno|ordenad|marchad|marchen|destruye|destruid|destruyan|ataca|atacad|ataquen|defiende|defended|defiendan|vigila|vigilad|vigilen|guia|guiad|guiara|guiaras|ve a la|ve al|ve hacia|ve hasta|vete a|id a|trae|traed|traigan|lleva|llevad|retira|retirad|protege|proteged|refuerza|reforzad|investiga|investigad|comunica|comunicad|convoca|convocad|envia|enviad|asigna|asignad|acompaname|acompanadme)\\b"
