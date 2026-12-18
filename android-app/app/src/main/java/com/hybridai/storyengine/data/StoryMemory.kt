@@ -68,7 +68,7 @@ data class StoryMemory(
                 "facts", "locations", "open_threads", "protagonist_background_unknowns",
                 "protagonist_background_hypotheses", "character_developments", "memory_blocks"
             )
-            require(recognizedKeys.any(json::has)) {
+            require(recognizedKeys.any { json.has(it) }) {
                 "La respuesta no contiene ningún campo de actualización reconocido."
             }
 
