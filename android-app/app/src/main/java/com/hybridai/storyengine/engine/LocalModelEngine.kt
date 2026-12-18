@@ -18,6 +18,11 @@ interface LocalModelEngine {
     val isReady: Boolean
     suspend fun generate(prompt: String, role: EngineRole, onProgress: ((String, String) -> Unit)? = null, shouldContinue: (() -> Boolean)? = null): String
 
+    /** Exact prompt token count after the model's real GGUF chat template, when supported. */
+    suspend fun countPromptTokens(prompt: String, role: EngineRole): Int? = null
+    fun contextWindow(role: EngineRole): Int? = null
+    fun maxGenerationTokens(role: EngineRole): Int? = null
+
     suspend fun generateWithMetrics(
         prompt: String,
         role: EngineRole,
@@ -34,6 +39,16 @@ class GenerationCancelledException(val partialText: String, val diagnostics: Str
 class GenerationLimitException(val partialText: String, val diagnostics: String = "") : Exception("La respuesta alcanzó el límite de generación.")
 
 class EngineGenerationException(message: String, val diagnostics: String) : Exception(message)
+
+class PromptBudgetExceededException(
+    val promptTokens: Int,
+    val maximumPromptTokens: Int,
+    val contextTokens: Int,
+    val reservedOutputTokens: Int
+) : Exception(
+    "El prompt ocupa $promptTokens tokens; el máximo seguro es $maximumPromptTokens " +
+        "para un contexto de $contextTokens, reservando $reservedOutputTokens tokens para la respuesta."
+)
 
 enum class EngineRole { ORCHESTRATOR, NARRATOR }
 
@@ -70,7 +85,35 @@ class NativeLlamaEngine(
 
     fun modelInfo(role: EngineRole): String = modelInfos[role].orEmpty()
     fun isModelLoaded(role: EngineRole): Boolean = role in loadedRoles
+    override fun contextWindow(role: EngineRole): Int {
+        val configured = if (role == EngineRole.NARRATOR) {
+            maxOf(config.contextSize, NARRATOR_CONTEXT_SIZE)
+        } else {
+            config.contextSize
+        }
+        return configured.coerceIn(512, 32768)
+    }
+    override fun maxGenerationTokens(role: EngineRole): Int =
+        (if (role == EngineRole.ORCHESTRATOR) minOf(config.maxTokens, 320) else config.maxTokens)
+            .coerceIn(1, 4096)
+
     private val mutex = Mutex()
+
+    override suspend fun countPromptTokens(prompt: String, role: EngineRole): Int =
+        withContext(Dispatchers.IO) {
+            require(prompt.isNotBlank()) { "El prompt está vacío." }
+            mutex.withLock {
+                val handle = handles[role] ?: error("No hay un modelo cargado para el rol $role.")
+                val count = bridge.nativeCountPromptTokens(handle, prompt)
+                if (count < 0) {
+                    throw EngineGenerationException(
+                        "No se pudo contar el prompt con el tokenizador GGUF. ${bridge.nativeLastError()}",
+                        lastMetrics
+                    )
+                }
+                count
+            }
+        }
 
     companion object {
         private const val NARRATOR_CONTEXT_SIZE = 4096
@@ -200,9 +243,25 @@ class NativeLlamaEngine(
             } else profile.batchThreads
             bridge.nativeSetThreads(handle, generationThreads, batchThreads)
             val temperature = if (role == EngineRole.ORCHESTRATOR) 0.2f else 0.85f
-            val roleMaxTokens = if (role == EngineRole.ORCHESTRATOR) {
-                minOf(config.maxTokens, 320)
-            } else config.maxTokens
+            val roleMaxTokens = maxGenerationTokens(role)
+            // Defensive engine-level guard: callers must reserve the full output
+            // budget before native inference, not merely leave 64 tokens unused.
+            val promptTokens = bridge.nativeCountPromptTokens(handle, prompt)
+            if (promptTokens < 0) {
+                throw EngineGenerationException(
+                    "No se pudo contar el prompt con el tokenizador GGUF. ${bridge.nativeLastError()}",
+                    lastMetrics
+                )
+            }
+            val maximumPromptTokens = (contextWindow(role) - roleMaxTokens - 64).coerceAtLeast(1)
+            if (promptTokens > maximumPromptTokens) {
+                throw PromptBudgetExceededException(
+                    promptTokens = promptTokens,
+                    maximumPromptTokens = maximumPromptTokens,
+                    contextTokens = contextWindow(role),
+                    reservedOutputTokens = roleMaxTokens
+                )
+            }
             if (shouldContinue?.invoke() == false) {
                 lastMetrics = preflightMetricsLabel(role.name, "cancelada antes de inferencia", currentThermalStatus())
                 throw GenerationCancelledException("", lastMetrics)
