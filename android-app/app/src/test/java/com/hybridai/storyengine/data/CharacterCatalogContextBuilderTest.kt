@@ -85,6 +85,7 @@ class CharacterCatalogContextBuilderTest {
         assertTrue(context.contains("General humanoide"))
         assertTrue(context.contains("Ogra de dos cabezas"))
         assertTrue(context.contains("no transfieras biografía"))
+        assertTrue(context.contains("no lo inventes"))
     }
 
     @Test
