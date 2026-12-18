@@ -101,6 +101,26 @@ class CharacterCatalogContextBuilderTest {
         assertTrue(CharacterCatalogContextBuilder.mentionedCanonicalNames(story, "Liam informa.").isEmpty())
     }
 
+    @Test
+    fun canonicalNameMatchingIgnoresMissingSpanishAccents() {
+        val lia = StoryCharacterCatalog.create(
+            "story-1", "Lía", "Exploradora", "Voz breve y directa."
+        )!!
+        val story = Story(title = "Test", premise = "", characters = listOf(lia))
+
+        assertEquals(
+            listOf("Lía"),
+            CharacterCatalogContextBuilder.mentionedCanonicalNames(story, "Lia, informame.")
+        )
+        val context = CharacterCatalogContextBuilder.build(
+            story,
+            "Lia, informame.",
+            maxChars = 600,
+            priorityNames = listOf("Lia")
+        )
+        assertTrue(context.contains("FICHA INDIVIDUAL · Lía"))
+    }
+
     private fun storyWithCharacters(): Story {
         val murray = StoryCharacterCatalog.create(
             "story-1",
