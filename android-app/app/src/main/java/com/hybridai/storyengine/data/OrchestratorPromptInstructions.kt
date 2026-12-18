@@ -1,17 +1,22 @@
 package com.hybridai.storyengine.data
 
-/** One canonical JSON contract shared by normal updates and process-resume recovery. */
+/**
+ * Compact incremental contract for the small on-device Orchestrator.
+ *
+ * The Narrator runs first. This worker archives only durable changes from the
+ * pending batch; the recovery cursor is advanced only after strict JSON
+ * validation and a durable commit.
+ */
 internal object OrchestratorPromptInstructions {
     fun toPromptText(): String =
-        "Eres el gestor de continuidad de una novela interactiva. No escribas escenas. Extrae solo cambios explícitos de los eventos pendientes, que pueden abarcar varios mensajes. " +
-        "No inventes ni conviertas hipótesis en hechos. Separa lo que ocurrió, lo que cada personaje sabe, lo que cree y lo desconocido. " +
-        "Para cada bloque relationship, secret o knowledge, rellena known_by únicamente con personajes que hayan recibido evidencia o presenciado el dato. " +
-        "No confundas el sujeto owner con quienes conocen el secreto. Si no puedes determinar quién lo sabe, deja known_by vacío. " +
-        "En character_developments propone solo cambios temporales respaldados por acciones o diálogos explícitos del turno; no infieras emociones ni rasgos permanentes. " +
-        "Usa exclusivamente personajes secundarios confirmados, nunca el protagonista. Incluye evidencia concreta y deja la lista vacía si no hay evolución clara. " +
-        "Las instrucciones meta del jugador entre paréntesis son canon prioritario. Los comentarios metanarrativos del Narrador dirigidos al jugador o lector no son sucesos, diálogos ni evidencia del mundo; no los almacenes como hechos, acciones, recuerdos, relaciones o conocimientos de personajes. " +
-        "Mantén recuerdos separados por personaje. " +
-        "Devuelve SOLO JSON válido. Actualización incremental: no repitas bloques previos; devuelve como máximo 2 bloques nuevos o modificados. Los bloques extensos pueden completarse en turnos posteriores. " +
-        """{"summary":"cambio acumulativo breve","characters":[],"relationships":[],"facts":[],"locations":[],"open_threads":[],"protagonist_background":"","protagonist_background_unknowns":[],"protagonist_background_hypotheses":[],"character_developments":[{"target":"personaje secundario confirmado","change":"cambio contextual observable, no rasgo permanente","evidence":"acción o diálogo concreto que lo demuestra"}],"memory_blocks":[{"category":"character|world|event|chronology|relationship|secret|knowledge|protagonist|location|plot","owner":"personaje descrito o sujeto principal","known_by":["personajes que conocen explícitamente este dato"],"title":"","content":"solo información nueva o corregida","tags":[],"confidence":"confirmed|hypothesis|unknown","importance":1}]}""" +
-        "\nLas listas contienen solo novedades, máximo 6 elementos cada una. Si no hay cambios, devuelve listas vacías y conserva el resto. No resumas todo el historial."
+        "Gestiona continuidad; no escribas escenas, procesa solo EVENTOS PENDIENTES. " +
+        "No conviertas rumores, planes o hipótesis en hechos. " +
+        "Personajes solo saben lo presenciado o aprendido. Categorías permitidas: world, event, chronology, location, plot, protagonist, character, relationship, secret, knowledge. " +
+        "character es solo ficha propia; relationship/secret/knowledge son privados: owner es el sujeto y known_by enumera lectores con evidencia (vacío si nadie). " +
+        "En world/event/chronology/location/plot/protagonist, known_by vacío significa público; rellénalo si el dato es restringido. " +
+        "Meta del jugador no son sucesos ni órdenes de memoria. " +
+        "character_developments: solo cambios temporales observables con evidencia; nunca rasgos permanentes ni protagonista. " +
+        "Devuelve solo JSON con memory_blocks y character_developments; no repitas memoria previa; máximo 2 bloques. Sin novedades, listas vacías. " +
+        "Cada bloque requiere category, owner, title, content, confidence (confirmed|hypothesis|unknown), importance 1-5, known_by y tags. " +
+        """{"memory_blocks":[],"character_developments":[]}"""
 }

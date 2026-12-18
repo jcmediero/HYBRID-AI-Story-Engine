@@ -25,11 +25,20 @@ internal object NarratorKnowledgeContextBuilder {
                 story.characters.flatMap { listOf(it.name) + it.aliases }
         ).map { it.trim() }.filter { it.isNotBlank() }.distinct()
         val catalogAwareSceneText = StoryCharacterCatalog.includeCanonicalNamesForMentionedAliases(story, sceneText)
+        val authorizedCharacterNames = priorityCharacterNames.flatMap { requestedName ->
+            val normalized = StoryCharacterCatalog.normalizeName(requestedName)
+            val character = story.characters.firstOrNull { candidate ->
+                (listOf(candidate.name) + candidate.aliases).any {
+                    StoryCharacterCatalog.normalizeName(it) == normalized
+                }
+            }
+            if (character == null) listOf(requestedName) else listOf(character.name) + character.aliases
+        }.distinct()
         val selected = archive.selectForScene(
             catalogAwareSceneText,
             knownNames,
             maxChars,
-            priorityCharacterNames = priorityCharacterNames,
+            priorityCharacterNames = authorizedCharacterNames,
             characterProfileNames = characterProfileNames
         )
         val hasCanon = memory.summary.isNotBlank() ||

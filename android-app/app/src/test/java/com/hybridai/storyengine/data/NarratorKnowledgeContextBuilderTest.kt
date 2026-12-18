@@ -1,5 +1,6 @@
 package com.hybridai.storyengine.data
 
+import com.hybridai.storyengine.NarratorTurnControlContextBuilder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -19,7 +20,8 @@ class NarratorKnowledgeContextBuilderTest {
             )
         )
         val context = NarratorKnowledgeContextBuilder.build(
-            story, StoryMemory(), archive, "Ecequiel habla con Liana"
+            story, StoryMemory(), archive, "Ecequiel habla con Liana",
+            priorityCharacterNames = listOf("Ecequiel", "Liana")
         )
         assertTrue(context.selectedMemoryBlocks.contains("Liana es la hermana"))
         assertTrue(context.hasCanonicalContinuity)
@@ -42,6 +44,67 @@ class NarratorKnowledgeContextBuilderTest {
         val context = NarratorKnowledgeContextBuilder.build(story, memory, archive, "El tiempo está despejado.")
         assertEquals("No debe inyectarse el secreto de Lysandra cuando no está presente.", "", context.selectedMemoryBlocks)
         assertTrue("continuity=${context.continuity}", context.continuity.contains("La ciudad está rodeada"))
+    }
+
+    @Test
+    fun playerEstablishedPresentNpcCanAccessOnlyKnowledgeAllowedByKnownBy() {
+        val murray = StoryCharacterCatalog.create("story-1", "Murray")!!
+        val story = Story(title = "Historia", premise = "Fantasía", characters = listOf(murray))
+        val archive = SegmentedStoryMemory()
+            .upsert(StoryMemoryBlock(
+                id = "murray-secret", category = "secret", owner = "Belfish",
+                title = "Secreto conocido por Murray", content = "Murray conoce el plan de Belfish.",
+                knownBy = listOf("Murray")
+            ))
+            .upsert(StoryMemoryBlock(
+                id = "belfish-secret", category = "secret", owner = "Belfish",
+                title = "Secreto exclusivo de Belfish", content = "Belfish oculta otro plan.",
+                knownBy = listOf("Belfish")
+            ))
+
+        // sceneCharacterNames is merged into priorityCharacterNames at the call site in MainActivity.
+        val playerHistory = listOf(ChatMessage(role = "user", text = "Murray aparece ante mí."))
+        val presentNames = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = story.characters,
+            history = playerHistory,
+            currentAction = "La sala queda en silencio."
+        )
+        val context = NarratorKnowledgeContextBuilder.build(
+            story, StoryMemory(), archive, "La sala queda en silencio.",
+            priorityCharacterNames = presentNames,
+            characterProfileNames = emptyList()
+        )
+
+        assertTrue(presentNames.contains("Murray"))
+        assertTrue(context.selectedMemoryBlocks.contains("Secreto conocido por Murray"))
+        assertTrue(!context.selectedMemoryBlocks.contains("Secreto exclusivo de Belfish"))
+
+        val departedHistory = listOf(ChatMessage(role = "user", text = "Murray se marcha de la sala."))
+        val departedNames = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = story.characters,
+            history = departedHistory,
+            currentAction = "El consejo se reúne."
+        )
+        val afterDeparture = NarratorKnowledgeContextBuilder.build(
+            story, StoryMemory(), archive, "El consejo se reúne.",
+            priorityCharacterNames = departedNames,
+            characterProfileNames = emptyList()
+        )
+        assertTrue(departedNames.isEmpty())
+        assertTrue(!afterDeparture.selectedMemoryBlocks.contains("Secreto conocido por Murray"))
+
+        val absentDirectCall = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = story.characters,
+            history = departedHistory,
+            currentAction = "Murray, responde"
+        )
+        val afterAbsentCall = NarratorKnowledgeContextBuilder.build(
+            story, StoryMemory(), archive, "Murray, responde",
+            priorityCharacterNames = absentDirectCall,
+            characterProfileNames = emptyList()
+        )
+        assertTrue(absentDirectCall.isEmpty())
+        assertTrue(!afterAbsentCall.selectedMemoryBlocks.contains("Secreto conocido por Murray"))
     }
 
     @Test
@@ -68,14 +131,15 @@ class NarratorKnowledgeContextBuilderTest {
                     owner = "Liana",
                     title = "Secreto de la corte",
                     content = "Liana conoce la identidad del heredero.",
-                    knownBy = listOf("Liana")
+                    knownBy = listOf("La consejera")
                 )
             )
         val context = NarratorKnowledgeContextBuilder.build(
             story,
             StoryMemory(),
             archive,
-            "Alexander pide a la consejera que revele lo que sabe."
+            "Alexander pide a la consejera que revele lo que sabe.",
+            priorityCharacterNames = listOf("Liana")
         )
         assertTrue(context.selectedMemoryBlocks.contains("Ficha de Liana"))
         assertTrue(context.selectedMemoryBlocks.contains("Secreto de la corte"))

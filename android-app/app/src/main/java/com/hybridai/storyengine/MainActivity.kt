@@ -53,6 +53,7 @@ import com.hybridai.storyengine.data.OrchestratorMemoryMerger
 import com.hybridai.storyengine.data.OrchestratorPromptInstructions
 import com.hybridai.storyengine.data.NarratorKnowledgeContextBuilder
 import com.hybridai.storyengine.data.CharacterCatalogContextBuilder
+import com.hybridai.storyengine.data.CharacterIdentityContextBuilder
 import com.hybridai.storyengine.data.StorylinePromptBuilder
 import com.hybridai.storyengine.data.OrchestratorRecoveryEligibility
 import com.hybridai.storyengine.data.RecoveryMessage
@@ -813,8 +814,6 @@ class MainActivity : FragmentActivity() {
                     notice = "Mensaje guardado. Carga el Narrador integrado para recibir respuestas. El Orquestador puede cargarse después."
                     return@launch
                 }
-                val identityContinuity = narrativeMemory.toPromptText()
-                val personalityContinuity = personalityMemory.toPromptText()
                 recordActivity(story.id, "Narrador iniciado", if (isOpening) "Apertura de historia" else if (isContinuation) "Continuación" else "Nueva intervención")
                 val continuityTrigger = shouldUpdateContinuity(promptText, storyMemory)
                 val backgroundClueTrigger = !isOpening && !isContinuation &&
@@ -901,17 +900,22 @@ class MainActivity : FragmentActivity() {
                 val previousNarratorReply = previousAssistantMessages
                     .lastOrNull { it.role == "assistant" && it.segmentKind != ChatSegmentKind.NARRATOR_ASIDE.key }
                     ?.toNarratorContextText().orEmpty()
-                val previousNpcSpeakers = CharacterCatalogContextBuilder.previousNpcSpeakers(
-                    previousAssistantMessages
-                )
-                val characterSceneText = CharacterCatalogContextBuilder.sceneTextForCharacterSelection(
-                    currentPlayerAction = promptText,
-                    previousSpeakerNames = previousNpcSpeakers
-                )
                 val sceneLookupText = SceneMemoryContextBuilder.build(promptText, previousNarratorReply)
                 val priorityCharacterNames = CharacterCatalogContextBuilder.mentionedCanonicalNames(
                     story,
                     if (addUserMessage || replayExistingUserTurn) promptText else latestPlayerAction
+                )
+                val sceneCharacterNames = NarratorTurnControlContextBuilder.sceneCharacterNames(
+                    characters = story.characters,
+                    history = updated,
+                    currentAction = latestPlayerAction,
+                    rawCurrentInput = if (addUserMessage || replayExistingUserTurn) promptText else ""
+                )
+                // Only player-established or currently addressed characters may influence
+                // catalog selection; prior Narrator dialogue is not presence evidence.
+                val characterSceneText = CharacterCatalogContextBuilder.sceneTextForCharacterSelection(
+                    currentPlayerAction = promptText,
+                    previousSpeakerNames = sceneCharacterNames
                 )
                 val narratorKnowledge = NarratorKnowledgeContextBuilder.build(
                     story,
@@ -919,8 +923,12 @@ class MainActivity : FragmentActivity() {
                     memoryArchiveForTurn,
                     sceneLookupText,
                     maxChars = NarratorKnowledgeContextBuilder.DEFAULT_MAX_CHARS,
-                    priorityCharacterNames = priorityCharacterNames,
-                    characterProfileNames = (priorityCharacterNames + previousNpcSpeakers).distinct()
+                    // Only the protagonist and current-scene NPCs can authorize private memory blocks.
+                    // Mentions alone do not authorize private memories; only the protagonist and current-scene NPCs do.
+                    priorityCharacterNames = (listOf(story.characterName) + sceneCharacterNames).distinct(),
+                    // Character-owned biography is now supplied by CharacterIdentityContextBuilder.
+                    // Keep this selector focused on shared events and authorized private knowledge.
+                    characterProfileNames = emptyList()
                 )
                 val selectedMemoryBlocks = narratorKnowledge.selectedMemoryBlocks
                 val playerInstructions = extractParentheticalInstructions(promptText)
@@ -1021,15 +1029,24 @@ class MainActivity : FragmentActivity() {
                     maxChars = 2200,
                     priorityNames = priorityCharacterNames
                 )
+                val characterIdentityContext = CharacterIdentityContextBuilder.build(
+                    characters = story.characters,
+                    archive = memoryArchiveForTurn,
+                    personality = personalityMemory,
+                    identities = narrativeMemory,
+                    activeCharacterNames = (priorityCharacterNames + sceneCharacterNames).distinct(),
+                    maxChars = 1800
+                )
                 val combinedIdentityContext = listOf(
-                    identityContinuity.takeIf { narrativeMemory.characters.isNotEmpty() },
-                    characterCatalogContext.takeIf { it.isNotBlank() }
+                    characterIdentityContext.takeIf { it.isNotBlank() },
+                    characterCatalogContext.takeIf { it.isNotBlank() && characterIdentityContext.isBlank() }
                 ).filterNotNull().joinToString("\n\n")
                 val turnMessage = buildNarratorTurnMessage(
                     continuity = if (hasCanonicalContinuity) continuity else "",
                     selectedMemoryBlocks = selectedMemoryBlocks,
                     identities = combinedIdentityContext,
-                    personality = if (personalityMemory.hasContent) personalityContinuity else "",
+                    // Personality directives and approved evolution are already projected per NPC in characterIdentityContext.
+                    personality = "",
                     playerInstructions = narratorInstructions,
                     turnDirective = turnDirective,
                     playerAction = latestPlayerAction
@@ -1085,8 +1102,7 @@ class MainActivity : FragmentActivity() {
                 ).filterNotNull().joinToString("\n")
                 if (hasCanonicalContinuity) promptSections["CONTINUIDAD"] = continuity
                 if (selectedMemoryBlocks.isNotBlank()) promptSections["MEMORIA_SEGMENTADA"] = selectedMemoryBlocks
-                if (narrativeMemory.characters.isNotEmpty()) promptSections["IDENTIDADES"] = identityContinuity
-                if (personalityMemory.directives.isNotEmpty()) promptSections["PERSONALIDAD"] = personalityContinuity
+                if (combinedIdentityContext.isNotBlank()) promptSections["IDENTIDADES"] = combinedIdentityContext
                 if (narratorInstructions.isNotEmpty()) {
                     promptSections["INSTRUCCIONES"] = narratorInstructions.joinToString("\n")
                 }

@@ -35,14 +35,17 @@ internal object NarratorTurnControlContextBuilder {
         "abandona", "abandono", "se retira", "se retiran", "se retiro", "se aleja", "se alejo",
         "se dirige", "se dirigio", "se marcha por", "ve a la", "ve al", "ve hacia", "ve hasta", "vete a", "id a", "marcha",
         "marchad", "marchen", "marchaos", "retirate", "retiren", "retiraos", "dirigete a", "te marches", "te retires", "marchate", "vete", "sal de", "abandona la sala", "abandona el lugar",
-        "acude a", "guiad a", "guia a", "guiara a", "guiaras a"
+        "acude a", "guiad a", "guia a", "guiara a", "guiaras a",
+        "esta fuera", "esta fuera de escena", "esta ausente", "permanece fuera", "se encuentra fuera", "sigue fuera"
     ).map { PresenceVerb(Regex("(?<![\\p{L}\\p{N}])${Regex.escape(it)}(?![\\p{L}\\p{N}])"), false) }
 
     private val ARRIVAL_VERBS = listOf(
         "aparece", "aparecio", "entro", "entra", "llego", "llega",
         "regresa", "regreso", "volvio", "vuelve", "se acerco",
         "se unio", "acudio", "acompaname", "acompanadme", "ven", "venid", "unete",
-        "lo trae", "la trae", "los trae", "las trae", "lo trajo", "la trajo", "los trajo", "las trajo"
+        "lo trae", "la trae", "los trae", "las trae", "lo trajo", "la trajo", "los trajo", "las trajo",
+        "esta aqui", "esta presente", "permanece aqui", "permanece presente",
+        "se encuentra aqui", "se encuentra presente", "sigue aqui", "continua aqui"
     ).map { PresenceVerb(Regex("(?<![\\p{L}\\p{N}])${Regex.escape(it)}(?![\\p{L}\\p{N}])"), true) }
 
     private val SUMMON_VERB_PATTERN = Regex(
@@ -129,6 +132,7 @@ internal object NarratorTurnControlContextBuilder {
                 .replace(WHITESPACE_PATTERN, " ").trim()
         } ?: currentAction
         val addressed = directlyAddressedCharacters(addressingText, preparedCharacters, allNames)
+            .filter { presence[it.character.id] != false }
         val lines = mutableListOf<String>()
         // Permanent sovereignty and NPC-autonomy contracts already live in
         // NarratorCoreRules. Do not duplicate them in every turn: keep this
@@ -154,14 +158,85 @@ internal object NarratorTurnControlContextBuilder {
         if (awaitingArrival.isNotEmpty()) {
             lines += "CONVOCATORIA PENDIENTE DEL JUGADOR: ${awaitingArrival.joinToString(", ") { it.character.name }}. La orden solicita traerlos a esta escena; narra que la convocatoria se pone en marcha o un impedimento coherente, pero no finjas que ya han llegado ni les atribuyas diálogo antes de su entrada."
         }
-        if (present.isNotEmpty() && isExclusivePair(normalize(rawCurrentInput.ifBlank { currentAction }))) {
-            lines += "ÚNICOS PERSONAJES DEL REPARTO PRESENTES EN ESTA ESCENA: ${present.joinToString(", ") { it.character.name }}. Respeta esta exclusividad."
+        if (present.isNotEmpty()) {
+            val currentInput = normalize(rawCurrentInput.ifBlank { currentAction })
+            if (isExclusivePair(currentInput)) {
+                lines += "ÚNICOS PERSONAJES DEL REPARTO PRESENTES EN ESTA ESCENA: ${present.joinToString(", ") { it.character.name }}. Respeta esta exclusividad."
+            } else {
+                lines += "PRESENCIA CONFIRMADA POR EL JUGADOR: ${present.joinToString(", ") { it.character.name }}. Están en la escena actual; su presencia no obliga a que hablen."
+            }
         }
 
         if (isContinuation) {
             lines += "CONTINUACIÓN SIN NUEVA ACCIÓN DEL JUGADOR: no reinicies la escena ni repitas la respuesta anterior; añade únicamente un avance nuevo y coherente con el estado actual."
         }
-        return lines.joinToString("\\n")
+        return lines.joinToString("\n")
+    }
+
+    /**
+     * Returns NPCs whose identities should be available for the current scene.
+     * This is deliberately separate from dialogue routing: being present does
+     * not force an NPC to speak. Only player-authored presence events and direct
+     * address establish scene membership; narrator-generated dialogue cannot
+     * make its own earlier, potentially mistaken entrance canonical.
+     */
+    fun sceneCharacterNames(
+        characters: List<StoryCharacter>,
+        history: List<ChatMessage>,
+        currentAction: String,
+        rawCurrentInput: String = ""
+    ): List<String> {
+        if (characters.isEmpty()) return emptyList()
+        val prepared = characters.map { character ->
+            PreparedCharacter(
+                character = character,
+                names = character.names().mapNotNull(::prepareName).distinctBy { it.normalized }
+            )
+        }
+        val allNames = prepared.flatMap { it.names }
+        val playerTexts = history.asSequence()
+            .filter { it.role == "user" }
+            .map { it.text }
+            .toMutableList()
+        val effectiveCurrentText = rawCurrentInput.ifBlank { currentAction }
+        if (effectiveCurrentText.isNotBlank() && playerTexts.lastOrNull() != effectiveCurrentText) {
+            playerTexts += effectiveCurrentText
+        }
+
+        val presence = linkedMapOf<String, Boolean>()
+        val pendingSummons = linkedSetOf<String>()
+        playerTexts.forEach { text ->
+            val normalized = normalize(text)
+            explicitlySummonedCharacterIds(normalized, prepared).forEach { characterId ->
+                presence[characterId] = false
+                pendingSummons += characterId
+            }
+            if (isExclusivePair(normalized)) {
+                prepared.forEach { item ->
+                    val isPresent = item.names.any { it.boundary.containsMatchIn(normalized) }
+                    presence[item.character.id] = isPresent
+                    if (isPresent) pendingSummons.remove(item.character.id)
+                }
+            } else {
+                prepared.forEach { item ->
+                    val event = latestPresenceEvent(normalized, item.names, allNames)
+                    if (event != null) {
+                        presence[item.character.id] = event
+                        if (event) pendingSummons.remove(item.character.id)
+                    }
+                }
+            }
+        }
+
+        val addressingText = rawCurrentInput.takeIf { it.isNotBlank() }?.let {
+            Regex("""\([^()]*\)""").replace(it, " ")
+                .replace(WHITESPACE_PATTERN, " ").trim()
+        } ?: currentAction
+        val directlyAddressed = directlyAddressedCharacters(addressingText, prepared, allNames)
+            .filter { presence[it.character.id] != false }
+        return (directlyAddressed.map { it.character.name } +
+            prepared.filter { presence[it.character.id] == true }.map { it.character.name })
+            .distinct()
     }
 
     /**
@@ -289,10 +364,9 @@ internal object NarratorTurnControlContextBuilder {
                         val reportedByAnother = allNames.any { other ->
                             other.normalized != name.normalized && other.boundary.containsMatchIn(precedingClause)
                         } && MARKED_REPORT_PATTERN.containsMatchIn(precedingClause)
-                        if ((!anotherCharacter || coordinatedGroup || bringsAnotherCharacter) && !reportedAction && !reportedByAnother &&
-                            !between.trim().endsWith("no") && !between.trim().endsWith("nunca")
-                        ) {
-                            events += Event(nameMatch.range.first + afterMatch.range.first, verb.present)
+                        if ((!anotherCharacter || coordinatedGroup || bringsAnotherCharacter) && !reportedAction && !reportedByAnother) {
+                            val negated = endsWithNegation(between)
+                            events += Event(nameMatch.range.first + afterMatch.range.first, if (negated) !verb.present else verb.present)
                         }
                     }
                     val beforeMatch = verb.pattern.findAll(before).lastOrNull()
@@ -302,10 +376,12 @@ internal object NarratorTurnControlContextBuilder {
                             other.normalized != name.normalized && other.boundary.containsMatchIn(between)
                         }
                         val coordinatedGroup = anotherCharacter && containsOnlyCoordinatedNames(between, allNames)
-                        if ((!anotherCharacter || coordinatedGroup) && !between.contains("no ") && !between.contains("nunca ")) {
+                        if (!anotherCharacter || coordinatedGroup) {
+                            val negationPrefix = before.substring(0, beforeMatch.range.first)
+                            val negated = endsWithNegation(negationPrefix)
                             events += Event(
                                 nameMatch.range.first - (before.length - beforeMatch.range.first),
-                                verb.present
+                                if (negated) !verb.present else verb.present
                             )
                         }
                     }
@@ -314,6 +390,9 @@ internal object NarratorTurnControlContextBuilder {
         }
         return events.maxByOrNull { it.position }?.present
     }
+
+    private fun endsWithNegation(text: String): Boolean =
+        Regex("""(?:^|\s)(?:no|nunca|jamas)(?:\s+[\p{L}]+){0,2}$""").containsMatchIn(text.trim())
 
     private fun containsOnlyCoordinatedNames(text: String, allNames: List<NamePattern>): Boolean {
         var residue = text

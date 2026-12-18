@@ -63,25 +63,45 @@ data class StoryMemory(
             val objectText = OrchestratorJsonExtractor.extractSingleObject(raw)
                 ?: error("El Orquestador no devolvió un único objeto JSON completo.")
             val json = JSONObject(objectText)
-            val requiredStrings = listOf("summary", "protagonist_background")
-            val requiredArrays = listOf(
-                "characters", "relationships", "facts", "locations", "open_threads",
-                "protagonist_background_unknowns", "protagonist_background_hypotheses",
-                "character_developments", "memory_blocks"
+            val recognizedKeys = listOf(
+                "summary", "protagonist_background", "characters", "relationships",
+                "facts", "locations", "open_threads", "protagonist_background_unknowns",
+                "protagonist_background_hypotheses", "character_developments", "memory_blocks"
             )
-            require(requiredStrings.all { json.opt(it) is String })
-            require(requiredArrays.all { json.optJSONArray(it) != null })
+            require(recognizedKeys.any { json.has(it) }) {
+                "La respuesta no contiene ningún campo de actualización reconocido."
+            }
+            // These two arrays form the compact Alpha102 contract. Requiring both
+            // prevents a syntactically closed but prematurely truncated object from
+            // being mistaken for a completed no-op and advancing the recovery cursor.
+            require(json.optJSONArray("memory_blocks") != null) {
+                "Falta la lista obligatoria memory_blocks."
+            }
+            require(json.optJSONArray("character_developments") != null) {
+                "Falta la lista obligatoria character_developments."
+            }
+
+            listOf("summary", "protagonist_background").forEach { key ->
+                if (json.has(key)) require(json.opt(key) is String) {
+                    "El campo $key debe ser texto."
+                }
+            }
 
             val simpleStringArrays = listOf(
                 "characters", "relationships", "facts", "locations", "open_threads",
                 "protagonist_background_unknowns", "protagonist_background_hypotheses"
             )
-            require(simpleStringArrays.all { key ->
-                val array = json.getJSONArray(key)
-                (0 until array.length()).all { array.opt(it) is String }
-            }) { "Las listas de continuidad contienen elementos con tipos incorrectos." }
+            simpleStringArrays.forEach { key ->
+                if (json.has(key)) {
+                    val array = json.optJSONArray(key)
+                        ?: error("El campo $key debe ser una lista.")
+                    require((0 until array.length()).all { array.opt(it) is String }) {
+                        "La lista $key contiene elementos con tipos incorrectos."
+                    }
+                }
+            }
 
-            val developments = json.getJSONArray("character_developments")
+            val developments = json.optJSONArray("character_developments") ?: JSONArray()
             require((0 until developments.length()).all { index ->
                 val item = developments.optJSONObject(index) ?: return@all false
                 listOf("target", "change", "evidence").all { item.opt(it) is String } &&
@@ -90,23 +110,39 @@ data class StoryMemory(
                     item.optString("evidence").isNotBlank()
             }) { "La evolución de personajes contiene propuestas incompletas." }
 
-            val blocks = json.getJSONArray("memory_blocks")
+            val blocks = json.optJSONArray("memory_blocks") ?: JSONArray()
+            require(blocks.length() <= 2) {
+                "El Orquestador no puede introducir más de dos bloques por lote."
+            }
+            val allowedCategories = setOf(
+                "world", "event", "chronology", "location", "plot", "protagonist",
+                "character", "relationship", "secret", "knowledge"
+            )
             require((0 until blocks.length()).all { index ->
                 val item = blocks.optJSONObject(index) ?: return@all false
                 val requiredBlockStrings = listOf("category", "owner", "title", "content", "confidence")
+                val category = item.optString("category").trim().lowercase()
+                val owner = item.optString("owner").trim()
+                val confidence = item.optString("confidence").trim()
+                val importance = item.opt("importance") as? Number
                 requiredBlockStrings.all { item.opt(it) is String } &&
+                    category in allowedCategories &&
+                    (category !in setOf("character", "relationship", "secret", "knowledge") || owner.isNotBlank()) &&
                     item.optString("title").isNotBlank() &&
                     item.optString("content").isNotBlank() &&
+                    confidence in setOf("confirmed", "hypothesis", "unknown") &&
                     item.optJSONArray("tags") != null &&
                     item.optJSONArray("known_by") != null &&
-                    item.opt("importance") is Number &&
+                    importance != null &&
+                    importance.toDouble() % 1.0 == 0.0 &&
+                    importance.toInt() in 1..5 &&
                     (0 until item.getJSONArray("tags").length()).all {
                         item.getJSONArray("tags").opt(it) is String
                     } &&
                     (0 until item.getJSONArray("known_by").length()).all {
                         item.getJSONArray("known_by").opt(it) is String
                     }
-            }) { "Los bloques de memoria contienen elementos incompletos o mal formados." }
+            }) { "Los bloques de memoria contienen elementos incompletos, mal clasificados o mal formados." }
 
             fromJson(raw) ?: error("La memoria del Orquestador no se pudo interpretar.")
         }.getOrNull()

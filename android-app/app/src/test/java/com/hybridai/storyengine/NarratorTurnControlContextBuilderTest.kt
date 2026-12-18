@@ -13,6 +13,140 @@ class NarratorTurnControlContextBuilderTest {
     private val characters = listOf(murray, belfish, liana)
 
     @Test
+    fun sceneIdentitySelectionIncludesPlayerEstablishedPresentNpcWithoutForcingDialogue() {
+        val history = listOf(ChatMessage(role = "user", text = "Murray aparece ante mí."))
+        val names = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = history,
+            currentAction = "La sala queda en silencio."
+        )
+        val dialogueContext = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = history,
+            currentAction = "La sala queda en silencio."
+        )
+
+        assertTrue(names.contains("Murray"))
+        assertTrue(dialogueContext.contains("PRESENCIA CONFIRMADA POR EL JUGADOR: Murray"))
+        assertFalse(dialogueContext.contains("INTERLOCUTORES DIRECTOS"))
+    }
+
+    @Test
+    fun sceneIdentitySelectionExcludesNpcExplicitlySentAway() {
+        val history = listOf(ChatMessage(role = "user", text = "Liana se marcha por el pasillo."))
+        val names = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = history,
+            currentAction = "La sala queda en silencio."
+        )
+
+        assertFalse(names.contains("Liana"))
+    }
+
+    @Test
+    fun narratorDialogueAloneDoesNotEstablishNpcPresence() {
+        val unverifiedSpeaker = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "La conversación continúa."
+        )
+        val playerEstablished = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = "Liana aparece ante mí.")),
+            currentAction = "La conversación continúa."
+        )
+        val departed = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = "Liana se marcha por el pasillo.")),
+            currentAction = "La conversación continúa."
+        )
+        val staleAddress = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = "Murray, dame tu informe.")),
+            currentAction = "Camino hacia el bosque."
+        )
+
+        assertFalse(unverifiedSpeaker.contains("Liana"))
+        assertTrue(playerEstablished.contains("Liana"))
+        assertFalse(departed.contains("Liana"))
+        assertFalse(staleAddress.contains("Murray"))
+    }
+
+    @Test
+    fun explicitPresenceAndAbsenceStatementsUpdateSceneMembership() {
+        val present = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = listOf(ChatMessage(
+                role = "user",
+                text = "Murray está presente y Belfish se encuentra aquí."
+            )),
+            currentAction = "La reunión comienza."
+        )
+        val absent = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = listOf(ChatMessage(
+                role = "user",
+                text = "Murray está ausente y Belfish está fuera de escena."
+            )),
+            currentAction = "La reunión comienza."
+        )
+
+        assertTrue(present.contains("Murray"))
+        assertTrue(present.contains("Belfish"))
+        assertFalse(absent.contains("Murray"))
+        assertFalse(absent.contains("Belfish"))
+    }
+
+    @Test
+    fun negatedPresenceAndDepartureStatementsInvertSceneMembership() {
+        val explicitlyNotPresent = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = "Murray aparece ante mí.")),
+            currentAction = "Murray no está aquí."
+        )
+        val explicitlyNotLeaving = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = "Murray se marcha.")),
+            currentAction = "Murray no se marcha."
+        )
+
+        assertFalse(explicitlyNotPresent.contains("Murray"))
+        assertTrue(explicitlyNotLeaving.contains("Murray"))
+    }
+
+    @Test
+    fun directAddressDoesNotReactivateAnNpcExplicitlyOutOfScene() {
+        val history = listOf(ChatMessage(role = "user", text = "Liana se marcha por el pasillo."))
+        val absentCall = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = history,
+            currentAction = "Liana, responde"
+        )
+        val explicitReturn = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = history,
+            currentAction = "Liana, ven conmigo"
+        )
+
+        assertFalse(absentCall.contains("Liana"))
+        assertTrue(explicitReturn.contains("Liana"))
+
+        val absentDialogueContext = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = history,
+            currentAction = "Liana, responde"
+        )
+        val returnedDialogueContext = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = history,
+            currentAction = "Liana, ven conmigo"
+        )
+        assertFalse(absentDialogueContext.contains("INTERLOCUTORES DIRECTOS"))
+        assertTrue(absentDialogueContext.contains("FUERA DE ESCENA"))
+        assertTrue(returnedDialogueContext.contains("INTERLOCUTORES DIRECTOS: Liana"))
+    }
+
+    @Test
     fun directAddressPrioritizesTheNamedNpcResponse() {
         val context = NarratorTurnControlContextBuilder.build(
             characters = characters,
@@ -23,6 +157,8 @@ class NarratorTurnControlContextBuilderTest {
         assertTrue(context.contains("FORMATO DE RESPUESTA OBLIGATORIO"))
         assertTrue(context.contains("[[D:Murray]]respuesta propia de Murray[[/D]]"))
         assertTrue(context.contains("No repitas la pregunta"))
+        assertTrue(context.contains("\n"))
+        assertFalse(context.contains("\\n"))
     }
 
     @Test

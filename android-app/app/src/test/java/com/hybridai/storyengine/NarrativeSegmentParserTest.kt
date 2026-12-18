@@ -119,6 +119,32 @@ class NarrativeSegmentParserTest {
     }
 
     @Test
+    fun malformedSingleBracketAndClosingMarkersNeverLeakIntoVisibleText() {
+        val parts = splitNarrativeSegments(
+            "Murray responde. [/D] [[/D] [D:Belfish]El consejo está dividido."
+        )
+        val visible = parts.joinToString(" ") { it.text }
+
+        assertFalse(visible.contains("[/D]"))
+        assertFalse(visible.contains("[[/D]"))
+        assertFalse(visible.contains("[D:Belfish]"))
+        assertTrue(visible.contains("El consejo está dividido."))
+    }
+
+    @Test
+    fun incompleteSingleBracketSpeakerMarkerAtEndIsRemovedWithoutAffectingEarlierText() {
+        val parts = splitNarrativeSegments("El guardia mira hacia la puerta. [D:Aria")
+        assertEquals(1, parts.size)
+        assertEquals("El guardia mira hacia la puerta.", parts.single().text)
+    }
+
+    @Test
+    fun ordinaryBracketedWordsAreNotTreatedAsProtocolMarkers() {
+        val parts = splitNarrativeSegments("El cartel dice [Día de mercado].")
+        assertTrue(parts.single().text.contains("[Día de mercado]"))
+    }
+
+    @Test
     fun narratorContextKeepsSpeakerAttributionWithoutProtocolMarkers() {
         val dialogue = com.hybridai.storyengine.data.ChatMessage(
             role = "assistant",

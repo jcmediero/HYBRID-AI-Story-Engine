@@ -108,28 +108,41 @@ data class SegmentedStoryMemory(
             .filter { it.isNotBlank() }.toSet()
         val allowedCharacterProfiles = characterProfileNames?.map { it.trim().lowercase() }
             ?.filter { it.isNotBlank() }?.toSet()
-        // World facts remain shared. Private relationship/secret blocks retain
-        // their existing mention and knownBy authorization checks.
+        // Text mentions help retrieve public context, but never grant access to
+        // private knowledge. Private blocks require an explicitly authorized
+        // present character (or the protagonist) in priorityCharacterNames.
         val eligibleBlocks = blocks.filter { block ->
             val owner = block.owner.trim().lowercase()
-            when (block.category) {
+            val category = block.category.trim().lowercase()
+            when (category) {
                 // Owned character profiles are scene-scoped. If no character is
                 // explicitly present, do not inject every profile into the Narrator.
                 // Owner-less generic blocks remain eligible as shared context.
-                "character" -> owner.isBlank() || owner in (allowedCharacterProfiles ?: mentionedOwners)
+                "character" -> {
+                    val profileVisible = owner.isBlank() || owner in (allowedCharacterProfiles ?: mentionedOwners)
+                    val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
+                    val ownerCanKnowProfile = readers.isEmpty() || (owner.isNotBlank() && owner in readers)
+                    profileVisible && ownerCanKnowProfile
+                }
                 "relationship", "secret", "knowledge" -> {
-                    if (block.legacyRelationship && block.category == "relationship") {
+                    if (block.legacyRelationship && category == "relationship") {
                         // Legacy records have no trustworthy reader list. Recover only
                         // when a named participant is present in the scene and in the fact.
-                        knownCharacterNames.any { name ->
-                            name.isNotBlank() && mentionsPhrase(name) && containsPhrase(block.content, name)
+                        priorityCharacterNames.any { name ->
+                            name.isNotBlank() && containsPhrase(block.content, name)
                         }
                     } else {
                         val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
-                        mentionedOwners.isNotEmpty() && readers.any { it in mentionedOwners }
+                        priorityOwners.isNotEmpty() && readers.any { it in priorityOwners }
                     }
                 }
-                else -> true
+                // Only explicitly public categories are shared. Unknown categories
+                // fail closed so a misclassified secret cannot become world knowledge.
+                "world", "event", "chronology", "location", "plot", "protagonist" -> {
+                    val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
+                    readers.isEmpty() || readers.any { it in priorityOwners }
+                }
+                else -> false
             }
         }
         val rankedByScore = eligibleBlocks.map { block ->
@@ -145,9 +158,10 @@ data class SegmentedStoryMemory(
             val namedCharacter = knownCharacterNames.any { name ->
                 name.isNotBlank() && mentionsPhrase(name) && block.owner.equals(name, true)
             }
-            val priorityCharacter = block.category == "character" &&
+            val category = block.category.trim().lowercase()
+            val priorityCharacter = category == "character" &&
                 block.owner.trim().lowercase() in priorityOwners
-            val categoryBoost = when (block.category) {
+            val categoryBoost = when (category) {
                 "character" -> when {
                     priorityCharacter -> 50
                     namedCharacter -> 12
@@ -170,10 +184,10 @@ data class SegmentedStoryMemory(
         // Directly addressed character profiles are a hard priority, not merely a
         // lexical score boost: an unrelated world block must never crowd them out.
         val priorityRanked = rankedByScore.filter { (block, _) ->
-            block.category == "character" && block.owner.trim().lowercase() in priorityOwners
+            block.category.trim().lowercase() == "character" && block.owner.trim().lowercase() in priorityOwners
         }
         val ranked = priorityRanked + rankedByScore.filterNot { (block, _) ->
-            block.category == "character" && block.owner.trim().lowercase() in priorityOwners
+            block.category.trim().lowercase() == "character" && block.owner.trim().lowercase() in priorityOwners
         }
 
         val selected = mutableListOf<StoryMemoryBlock>()
@@ -181,7 +195,7 @@ data class SegmentedStoryMemory(
         var priorityProfilesAdded = 0
         for ((originalBlock, score) in ranked) {
             if (score <= 0) continue
-            val isPriorityProfile = originalBlock.category == "character" &&
+            val isPriorityProfile = originalBlock.category.trim().lowercase() == "character" &&
                 originalBlock.owner.trim().lowercase() in priorityOwners
             // Keep each directly addressed NPC's own profile near the front and
             // bounded, so one oversized biography cannot crowd out another speaker.
@@ -216,7 +230,11 @@ data class SegmentedStoryMemory(
                 }
                 appendLine("[${block.category.uppercase()} · ${block.title} · $certaintyLabel]")
                 if (block.owner.isNotBlank()) appendLine("Responsable: ${block.owner}")
-                if (block.knownBy.isNotEmpty()) appendLine("Conocido por: ${block.knownBy.joinToString(", ")}")
+                if (block.knownBy.isNotEmpty()) {
+                    appendLine("Conocido por: ${block.knownBy.joinToString(", ")}")
+                } else if (block.legacyRelationship && block.category.equals("relationship", ignoreCase = true)) {
+                    appendLine("Conocido por: participantes nombrados explícitamente en esta relación heredada")
+                }
                 appendLine(block.content)
                 if (block.tags.isNotEmpty()) appendLine("Etiquetas: ${block.tags.joinToString(", ")}")
                 appendLine()
@@ -227,9 +245,10 @@ data class SegmentedStoryMemory(
                     "se convierten en hechos por aparecer en la memoria: conserva la duda hasta que la historia aporte " +
                     "pruebas explícitas. No deduzcas parentescos, identidades ni relaciones como confirmados por una " +
                     "pregunta, parecido físico, sospecha o afirmación no verificada. Cada personaje solo conoce lo que " +
-                    "ha presenciado o aprendido. En bloques relationship, secret o knowledge, respeta estrictamente " +
-                    "Conocido por: solo esos personajes pueden conocer el dato. Si no hay lista de conocimiento, no " +
-                    "atribuyas ese dato a personajes no nombrados. No reveles información privada a quien no la conoce."
+                    "ha presenciado o aprendido. En relationship, secret y knowledge, solo conocen los personajes de " +
+                    "Conocido por; lista vacía significa nadie. En world, event, chronology, location, plot y protagonist, " +
+                    "lista vacía significa público; si hay lista, solo esos lectores. En character, la ficha pertenece " +
+                    "al owner. Nunca transfieras conocimiento entre personajes ni reveles datos privados sin autorización."
             )
         }.trim()
     }
