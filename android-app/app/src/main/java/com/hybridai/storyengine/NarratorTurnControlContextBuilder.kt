@@ -156,7 +156,7 @@ internal object NarratorTurnControlContextBuilder {
             }
             lines += "FORMATO DE RESPUESTA OBLIGATORIO: emite un bloque independiente por cada interlocutor, en este orden y con estos nombres canónicos exactos: $requiredSpeakerBlocks. No omitas ni combines voces. Cada NPC responde directamente en voz propia y aporta información, criterio o acción que le corresponda según su ficha y conocimiento. No sustituyas sus respuestas por una paráfrasis del Narrador ni por una descripción de Alexander. No repitas la pregunta. Si un interlocutor está ausente o carece de información, expresa ese impedimento dentro de su propio bloque sin hacerlo aparecer ni inventar datos."
             if (privateInteraction) {
-                lines += "INTERACCIÓN PRIVADA: \${addressed.joinToString(", ") { it.character.name }} recibe el mensaje en privado. Solo esos destinatarios oyen las palabras del jugador y su propia respuesta. Los demás personajes, aunque estén presentes, no pueden oír, responder, reaccionar ni conocer el contenido salvo que la escena establezca explícitamente que lo han escuchado. No generes respuestas públicas ni reveles el contenido del susurro a otros NPC."
+                lines += "INTERACCIÓN PRIVADA: ${addressed.joinToString(", ") { it.character.name }} recibe el mensaje en privado. Solo esos destinatarios oyen las palabras del jugador y su propia respuesta. Los demás personajes, aunque estén presentes, no pueden oír, responder, reaccionar ni conocer el contenido salvo que la escena establezca explícitamente que lo han escuchado. No generes respuestas públicas ni reveles el contenido del susurro a otros NPC."
             }
         }
 
@@ -365,14 +365,16 @@ internal object NarratorTurnControlContextBuilder {
         rawCurrentInput: String = ""
     ): List<String> {
         val text = rawCurrentInput.takeIf { it.isNotBlank() } ?: currentAction
-        if (!PRIVATE_INTERACTION_PATTERN.containsMatchIn(normalize(text))) return emptyList()
+        val addressingText = Regex("""\([^()]*\)""").replace(text, " ")
+            .replace(WHITESPACE_PATTERN, " ").trim()
+        if (!PRIVATE_INTERACTION_PATTERN.containsMatchIn(normalize(addressingText))) return emptyList()
         val prepared = characters.map { character ->
             PreparedCharacter(
                 character = character,
                 names = character.names().mapNotNull(::prepareName).distinctBy { it.normalized }
             )
         }
-        val addressed = directlyAddressedCharacters(text, prepared, prepared.flatMap { it.names })
+        val addressed = directlyAddressedCharacters(addressingText, prepared, prepared.flatMap { it.names })
         val presentOrAddressable = sceneCharacterNames(
             characters = characters,
             history = history,
