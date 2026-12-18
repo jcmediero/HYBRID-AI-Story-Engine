@@ -136,28 +136,27 @@ internal object NarratorPromptBudgeter {
         )
     }
 
+    /**
+     * A single player turn can produce several assistant segments (for example,
+     * separate Murray and Belfish bubbles). Remove the entire oldest turn group,
+     * never just its first NPC reply.
+     */
     private fun oldestHistoryUnitSize(history: List<Pair<String, String>>): Int {
         if (history.isEmpty()) return 0
-        val firstRole = history[0].first
-        val secondRole = history.getOrNull(1)?.first
-        return when {
-            firstRole == "user" && secondRole == "assistant" -> 2
-            firstRole == "assistant" && secondRole == "user" -> 1
-            else -> 1
+        val firstRole = history.first().first
+        if (firstRole != "user" && firstRole != "assistant") return 1
+        var count = 1
+        while (count < history.size && history[count].first == "assistant") {
+            count++
         }
+        return count
     }
 
     private fun removeOldestHistoryUnit(
         history: MutableList<Pair<String, String>>
     ): List<Pair<String, String>> {
-        if (history.isEmpty()) return emptyList()
-        val firstRole = history[0].first
-        val secondRole = history.getOrNull(1)?.first
-        val removeCount = when {
-            firstRole == "user" && secondRole == "assistant" -> 2
-            firstRole == "assistant" && secondRole == "user" -> 1
-            else -> 1
-        }
+        val removeCount = oldestHistoryUnitSize(history)
+        if (removeCount <= 0) return emptyList()
         return buildList {
             repeat(minOf(removeCount, history.size)) {
                 add(history.removeAt(0))
