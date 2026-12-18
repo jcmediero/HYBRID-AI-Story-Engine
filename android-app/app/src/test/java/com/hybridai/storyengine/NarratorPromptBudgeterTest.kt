@@ -69,6 +69,35 @@ class NarratorPromptBudgeterTest {
         assertTrue("historial reciente" in result.trimmedSections)
     }
 
+
+    @Test
+    fun completeTurnRemovalNeverCrossesTheFourMessageFloor() {
+        val history = (1..5).map { index ->
+            (if (index % 2 == 0) "assistant" else "user") to "ODD_$index " + "x".repeat(90)
+        }
+        val parts = NarratorPromptParts(
+            continuity = "",
+            selectedMemoryBlocks = "",
+            identities = "",
+            turnDirective = "KEEP_DIRECTIVE",
+            playerAction = "KEEP_ACTION " + "y".repeat(200)
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            NarratorPromptBudgeter.fit(
+                systemPrompt = "SYSTEM",
+                history = history,
+                parts = parts,
+                maxPromptTokens = 100
+            ) { system, messages -> system.length + messages.sumOf { it.second.length } }
+        }
+
+        assertFalse(result.fits)
+        assertEquals(5, result.history.size)
+        assertEquals(listOf("user", "assistant", "user", "assistant", "user"), result.history.map { it.first })
+        assertTrue(result.history.all { it.second.length >= 72 })
+    }
+
     @Test
     fun compactsOptionalContextButNeverCutsPlayerActionOrTurnDirective() {
         val parts = NarratorPromptParts(
