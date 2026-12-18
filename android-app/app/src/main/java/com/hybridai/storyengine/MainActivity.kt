@@ -1037,7 +1037,7 @@ class MainActivity : FragmentActivity() {
                     append(
                         "Escribe la escena actual en español natural. Longitud habitual: 30-100 palabras, sin mínimo obligatorio; amplía solo si la escena lo necesita. " +
                         "El historial es memoria, no texto para repetir. Desarrolla gradualmente el trasfondo mediante pistas coherentes y conserva la incertidumbre cuando falten pruebas. " +
-                        "El último mensaje puede incluir CONTEXTO DE REFERENCIA y ACCIÓN DEL JUGADOR: el contexto no es diálogo ni una acción nueva. " +
+                        "El último mensaje puede incluir CONTEXTO DE REFERENCIA, ACCIÓN DEL JUGADOR y DIRECTIVAS PRIORITARIAS DE EJECUCIÓN: el contexto no es diálogo ni acción nueva; las directivas son instrucciones obligatorias aplicadas a la acción inmediatamente anterior. " +
                         "No reveles razonamientos internos. Las marcas de segmentos son estructura interna: emítelas exactamente y la app las ocultará al presentar el texto. Los comentarios metanarrativos solo se permiten si la configuración de esta historia los habilita.\n\n"
                     )
                     append("TÍTULO: ${story.title.take(100)}\n")
