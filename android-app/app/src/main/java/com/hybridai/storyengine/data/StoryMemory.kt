@@ -59,7 +59,7 @@ data class StoryMemory(
          * object such as "{}" must not be mistaken for a completed memory update,
          * otherwise the recovery cursor could skip an unprocessed batch.
          */
-        fun fromOrchestratorJson(raw: String): StoryMemory? = runCatching {
+        internal fun fromOrchestratorJson(raw: String, sourceMessages: List<RecoveryMessage> = emptyList()): StoryMemory? = runCatching {
             val objectText = OrchestratorJsonExtractor.extractSingleObject(raw)
                 ?: error("El Orquestador no devolvió un único objeto JSON completo.")
             val json = JSONObject(objectText)
@@ -135,6 +135,33 @@ data class StoryMemory(
                 val importance = item.opt("importance") as? Number
                 val tags = item.optJSONArray("tags")
                 val knownBy = item.optJSONArray("known_by")
+                val locationHasTemporalFields = category == "location" &&
+                    (item.has("world_event") ||
+                        listOf("source_sequence", "event_state", "evidence", "scene_presence", "origin", "destination", "story_time")
+                            .any { key -> item.has(key) })
+                val temporalCategory = category in setOf("event", "chronology") || locationHasTemporalFields
+                val temporalStringsValid = listOf("evidence", "event_state", "origin", "destination", "story_time", "scene_presence")
+                    .all { key -> !item.has(key) || item.opt(key) is String }
+                val worldEvent = if (temporalCategory) WorldEventRecord.fromOrchestratorFields(item) else null
+                val boundWorldEvent = worldEvent?.let { event ->
+                    sourceMessages.firstOrNull { it.sequence == event.sourceSequence }?.let(event::bindTo)
+                }
+                val temporalRecordValid = when {
+                    category == "location" && !locationHasTemporalFields -> true
+                    category == "location" -> owner.isNotBlank() &&
+                        item.opt("source_sequence") is Number &&
+                        item.opt("evidence") is String &&
+                        item.opt("event_state") is String &&
+                        item.opt("scene_presence") is String &&
+                        temporalStringsValid &&
+                        boundWorldEvent?.isValidForCategory(category, confidence) == true
+                    category in setOf("event", "chronology") -> item.opt("source_sequence") is Number &&
+                        item.opt("evidence") is String &&
+                        item.opt("event_state") is String &&
+                        temporalStringsValid &&
+                        boundWorldEvent?.isValidForCategory(category, confidence) == true
+                    else -> true
+                }
                 requiredBlockStrings.all { item.opt(it) is String } &&
                     category in allowedCategories &&
                     (category !in setOf("character", "relationship", "secret", "knowledge") || owner.isNotBlank()) &&
@@ -147,6 +174,7 @@ data class StoryMemory(
                     importance != null &&
                     importance.toDouble() % 1.0 == 0.0 &&
                     importance.toInt() in 1..5 &&
+                    temporalRecordValid &&
                     (0 until tags.length()).all {
                         tags.opt(it) is String && (tags.optString(it).length <= 24)
                     } &&

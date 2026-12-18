@@ -13,14 +13,16 @@ internal data class RecoveryMessage(
     val speakerName: String = ""
 )
 
-internal fun RecoveryMessage.toOrchestratorTranscript(textOverride: String = text): String =
-    when (ChatSegmentKind.fromKey(segmentKind)) {
+internal fun RecoveryMessage.toOrchestratorTranscript(textOverride: String = text): String {
+    val attributed = when (ChatSegmentKind.fromKey(segmentKind)) {
         ChatSegmentKind.PLAYER -> "JUGADOR: $textOverride"
         ChatSegmentKind.CHARACTER_DIALOGUE -> "DIÁLOGO DE ${speakerName.ifBlank { "PERSONAJE" }}: $textOverride"
-        ChatSegmentKind.NARRATOR_ASIDE -> ""
+        ChatSegmentKind.NARRATOR_ASIDE -> return ""
         ChatSegmentKind.NARRATOR_CHARACTER -> "NARRADOR-PERSONAJE ${speakerName.ifBlank { "Narrador" }}: $textOverride"
         ChatSegmentKind.NARRATION -> "NARRADOR: $textOverride"
     }
+    return "[MENSAJE #$sequence] $attributed"
+}
 
 internal data class OrchestratorRecoveryBatch(
     /** Oldest complete, unprocessed messages, capped to keep background work bounded. */
