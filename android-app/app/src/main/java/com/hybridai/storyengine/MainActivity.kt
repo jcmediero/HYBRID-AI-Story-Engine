@@ -333,7 +333,7 @@ class MainActivity : FragmentActivity() {
                 val plan = OrchestratorRecoveryPlanner.plan(
                     messages = recoveryMessages,
                     lastProcessedSequence = snapshot.recoveryCursor,
-                    maxBatchSize = 3,
+                    maxBatchSize = 2,
                     maxBatchChars = 1600,
                     recentContextSize = 6
                 )
@@ -1317,7 +1317,7 @@ class MainActivity : FragmentActivity() {
                                     )
                                 },
                                 lastProcessedSequence = cursor,
-                                maxBatchSize = 3,
+                                maxBatchSize = 2,
                                 maxBatchChars = 1600,
                                 recentContextSize = 6
                             )
