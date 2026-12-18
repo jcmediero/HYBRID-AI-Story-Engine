@@ -117,7 +117,7 @@ internal object NarratorTurnControlContextBuilder {
         // Permanent sovereignty and NPC-autonomy contracts already live in
         // NarratorCoreRules. Do not duplicate them in every turn: keep this
         // context focused on dynamic facts (addressed NPCs and scene presence).
-        if (ORDER_CUE_PATTERN.containsMatchIn(normalize(currentAction))) {
+        if (ORDER_CUE_PATTERN.containsMatchIn(normalize(addressingText))) {
             lines += "FIDELIDAD A LAS ÓRDENES: conserva exactamente destinatarios, objetivo, cantidades, reparto de tropas o recursos, destino y plazo indicados por el jugador. Nunca cambies cifras ni reasignes recursos. Una orden no equivale a una misión cumplida: narra su aceptación, preparación o inicio, pero no declares victoria, destrucción, rendición ni otros resultados futuros como hechos consumados sin que la historia los haya mostrado."
         }
         if (addressed.isNotEmpty()) {
