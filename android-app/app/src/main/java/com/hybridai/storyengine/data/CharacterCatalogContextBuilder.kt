@@ -11,6 +11,29 @@ import java.util.Locale
  * the identities needed for the current response.
  */
 internal object CharacterCatalogContextBuilder {
+    /**
+     * Keeps identity-card retrieval focused on the player's current action and
+     * NPCs who actually spoke in the immediately preceding assistant turn.
+     * Incidental names in narrator prose must not pull unrelated biographies
+     * into the next prompt.
+     */
+    fun sceneTextForCharacterSelection(
+        currentPlayerAction: String,
+        previousSpeakerNames: List<String>,
+        maxPreviousSpeakers: Int = 4
+    ): String {
+        require(maxPreviousSpeakers >= 0) { "maxPreviousSpeakers must not be negative" }
+        val speakers = previousSpeakerNames.asSequence()
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(maxPreviousSpeakers)
+            .toList()
+        return (listOf(currentPlayerAction.trim()) + speakers)
+            .filter { it.isNotBlank() }
+            .joinToString(" ")
+    }
+
     fun mentionedCanonicalNames(story: Story, text: String): List<String> {
         if (text.isBlank()) return emptyList()
         return story.characters.filter { character ->
