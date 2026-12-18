@@ -118,7 +118,12 @@ data class SegmentedStoryMemory(
                 // Owned character profiles are scene-scoped. If no character is
                 // explicitly present, do not inject every profile into the Narrator.
                 // Owner-less generic blocks remain eligible as shared context.
-                "character" -> owner.isBlank() || owner in (allowedCharacterProfiles ?: mentionedOwners)
+                "character" -> {
+                    val profileVisible = owner.isBlank() || owner in (allowedCharacterProfiles ?: mentionedOwners)
+                    val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
+                    val ownerCanKnowProfile = readers.isEmpty() || owner.isBlank() || owner in readers
+                    profileVisible && ownerCanKnowProfile
+                }
                 "relationship", "secret", "knowledge" -> {
                     if (block.legacyRelationship && category == "relationship") {
                         // Legacy records have no trustworthy reader list. Recover only
@@ -133,7 +138,10 @@ data class SegmentedStoryMemory(
                 }
                 // Only explicitly public categories are shared. Unknown categories
                 // fail closed so a misclassified secret cannot become world knowledge.
-                "world", "event", "chronology", "location", "plot", "protagonist" -> true
+                "world", "event", "chronology", "location", "plot", "protagonist" -> {
+                    val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
+                    readers.isEmpty() || readers.any { it in priorityOwners }
+                }
                 else -> false
             }
         }
