@@ -177,6 +177,21 @@ class NarrativeSegmentParserTest {
     }
 
 
+
+    @Test
+    fun nextSpeakerMarkerClosesAnUnterminatedPreviousNpcSegment() {
+        val parts = splitNarrativeSegments(
+            "[[D:Murray]]La frontera está debilitada. " +
+                "[[D:Belfish]]Debemos reforzar el flanco sur."
+        )
+
+        assertEquals(2, parts.size)
+        assertEquals("Murray", parts[0].speakerName)
+        assertEquals("La frontera está debilitada.", parts[0].text)
+        assertEquals("Belfish", parts[1].speakerName)
+        assertEquals("Debemos reforzar el flanco sur.", parts[1].text)
+    }
+
     @Test
     fun markerPrefixInsideAnOrdinaryBracketedWordIsNotTreatedAsAClosingTag() {
         val parts = splitNarrativeSegments("El símbolo [[/Demon]] está grabado en la puerta.")
