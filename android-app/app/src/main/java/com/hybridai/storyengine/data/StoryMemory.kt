@@ -123,13 +123,14 @@ data class StoryMemory(
                 val requiredBlockStrings = listOf("category", "owner", "title", "content", "confidence")
                 val category = item.optString("category").trim().lowercase()
                 val owner = item.optString("owner").trim()
+                val confidence = item.optString("confidence").trim()
                 val importance = item.opt("importance") as? Number
                 requiredBlockStrings.all { item.opt(it) is String } &&
                     category in allowedCategories &&
                     (category !in setOf("character", "relationship", "secret", "knowledge") || owner.isNotBlank()) &&
                     item.optString("title").isNotBlank() &&
                     item.optString("content").isNotBlank() &&
-                    item.optString("confidence").isNotBlank() &&
+                    confidence in setOf("confirmed", "hypothesis", "unknown") &&
                     item.optJSONArray("tags") != null &&
                     item.optJSONArray("known_by") != null &&
                     importance != null &&
