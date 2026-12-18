@@ -413,7 +413,7 @@ internal object NarratorTurnControlContextBuilder {
             !explicitPrivateIntent && PRIVATE_REFERENCE_PATTERN.containsMatchIn(normalizedCurrentText)
         ) {
             val currentUserIndex = history.indexOfLast {
-                it.role == "user" && normalize(Regex("""\\([^()]*\\)""").replace(it.text, " ")) == normalizedCurrentText
+                it.role == "user" && normalize(Regex("""\([^()]*\)""").replace(it.text, " ")) == normalizedCurrentText
             }
             val previousHistory = if (currentUserIndex >= 0) history.take(currentUserIndex) else history
             val previousPlayerAction = previousHistory.lastOrNull { it.role == "user" }?.text.orEmpty()
