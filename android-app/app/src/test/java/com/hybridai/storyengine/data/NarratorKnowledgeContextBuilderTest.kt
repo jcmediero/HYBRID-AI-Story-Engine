@@ -92,6 +92,19 @@ class NarratorKnowledgeContextBuilderTest {
         )
         assertTrue(departedNames.isEmpty())
         assertTrue(!afterDeparture.selectedMemoryBlocks.contains("Secreto conocido por Murray"))
+
+        val absentDirectCall = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = story.characters,
+            history = departedHistory,
+            currentAction = "Murray, responde"
+        )
+        val afterAbsentCall = NarratorKnowledgeContextBuilder.build(
+            story, StoryMemory(), archive, "Murray, responde",
+            priorityCharacterNames = absentDirectCall,
+            characterProfileNames = emptyList()
+        )
+        assertTrue(absentDirectCall.isEmpty())
+        assertTrue(!afterAbsentCall.selectedMemoryBlocks.contains("Secreto conocido por Murray"))
     }
 
     @Test
