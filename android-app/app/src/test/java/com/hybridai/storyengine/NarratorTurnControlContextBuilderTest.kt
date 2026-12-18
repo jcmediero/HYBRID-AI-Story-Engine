@@ -43,6 +43,25 @@ class NarratorTurnControlContextBuilderTest {
     }
 
     @Test
+    fun explicitDepartureOverridesPreviousNpcSpeakerPresence() {
+        val stillPresent = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "La conversación continúa.",
+            previousNpcSpeakerNames = listOf("Liana")
+        )
+        val departed = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = "Liana se marcha por el pasillo.")),
+            currentAction = "La conversación continúa.",
+            previousNpcSpeakerNames = listOf("Liana")
+        )
+
+        assertTrue(stillPresent.contains("Liana"))
+        assertFalse(departed.contains("Liana"))
+    }
+
+    @Test
     fun directAddressPrioritizesTheNamedNpcResponse() {
         val context = NarratorTurnControlContextBuilder.build(
             characters = characters,
