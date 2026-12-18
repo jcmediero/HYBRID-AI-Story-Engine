@@ -584,4 +584,17 @@ class NarratorTurnControlContextBuilderTest {
         assertTrue(murrayBlock >= 0)
         assertTrue(belfishBlock > murrayBlock)
     }
+
+    @Test
+    fun naturalPrivateConversationRequestResolvesNpcWithoutVocative() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Quiero hablar con Murray en privado."
+        )
+
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray"))
+        assertTrue(context.contains("INTERACCIÓN PRIVADA"))
+        assertFalse(context.contains("[[D:Belfish]]"))
+    }
 }
