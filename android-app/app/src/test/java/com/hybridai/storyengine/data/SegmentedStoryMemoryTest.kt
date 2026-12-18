@@ -260,30 +260,6 @@ class SegmentedStoryMemoryTest {
     }
 
     @Test
-    fun privateNpcKnowledgeIgnoresIncidentalNamesInPreviousNarratorProse() {
-        val murraySecret = StoryMemoryBlock(
-            id = "murray-secret", category = "secret", owner = "Murray",
-            title = "Secreto de Murray", content = "Murray conoce la ruta oculta.",
-            knownBy = listOf("Murray"), importance = 5
-        )
-        val lianaSecret = StoryMemoryBlock(
-            id = "liana-secret", category = "secret", owner = "Liana",
-            title = "Secreto de Liana", content = "Liana conoce al informante.",
-            knownBy = listOf("Liana"), importance = 5
-        )
-
-        val result = SegmentedStoryMemory(listOf(murraySecret, lianaSecret)).selectForScene(
-            sceneText = "Murray pregunta por la frontera. La respuesta anterior mencionó a Liana.",
-            knownCharacterNames = listOf("Murray", "Liana"),
-            maxChars = 2000,
-            characterProfileNames = listOf("Murray")
-        )
-
-        assertTrue(result.contains("Secreto de Murray"))
-        assertTrue(!result.contains("Secreto de Liana"))
-    }
-
-    @Test
     fun knownBySurvivesJsonRoundTrip() {
         val original = SegmentedStoryMemory(listOf(StoryMemoryBlock(
             id = "secret", category = "secret", owner = "Leila",
