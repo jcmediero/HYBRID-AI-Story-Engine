@@ -354,6 +354,37 @@ class SegmentedStoryMemoryTest {
     }
 
     @Test
+    fun characterProfilesCanBeScopedToCurrentSpeakersWithoutHidingSharedWorldFacts() {
+        val murray = StoryMemoryBlock(
+            id = "murray", category = "character", owner = "Murray",
+            title = "Ficha de Murray", content = "Murray es un general pragmático.",
+            importance = 5
+        )
+        val liana = StoryMemoryBlock(
+            id = "liana", category = "character", owner = "Liana",
+            title = "Ficha de Liana", content = "Liana es una consejera reservada.",
+            importance = 5
+        )
+        val world = StoryMemoryBlock(
+            id = "agnar", category = "world", title = "Frontera de Agnar",
+            content = "La frontera de Agnar está bajo presión.",
+            importance = 4
+        )
+
+        val result = SegmentedStoryMemory(listOf(murray, liana, world)).selectForScene(
+            sceneText = "Murray y Liana informan sobre la frontera de Agnar.",
+            knownCharacterNames = listOf("Murray", "Liana"),
+            maxChars = 2000,
+            priorityCharacterNames = listOf("Murray"),
+            characterProfileNames = listOf("Murray")
+        )
+
+        assertTrue(result.contains("Ficha de Murray"))
+        assertFalse(result.contains("Ficha de Liana"))
+        assertTrue(result.contains("Frontera de Agnar"))
+    }
+
+    @Test
     fun personalityEvolutionIsStoredSeparatelyAndRequiresApproval() {
         val identities = NarrativeMemory(listOf(CharacterIdentity(name = "Leila")))
         val memory = CharacterPersonalityMemory()
