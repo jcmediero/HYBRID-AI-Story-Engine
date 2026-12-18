@@ -662,6 +662,8 @@ class NarratorTurnControlContextBuilderTest {
         assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Belfish"))
         assertTrue(context.contains("INTERACCIÓN PRIVADA"))
         assertTrue(context.contains("solo llegan a Belfish"))
+        assertTrue(context.contains("conversaciones privadas previas"))
+        assertTrue(context.contains("no transfieras su contenido"))
         assertFalse(context.contains("solo llegan a Murray"))
     }
 
