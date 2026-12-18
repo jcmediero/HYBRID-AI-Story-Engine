@@ -41,6 +41,9 @@ internal data class NarratorPromptBudgetResult(
  * countTokens must use the active model's actual chat template and tokenizer.
  */
 internal object NarratorPromptBudgeter {
+    const val PREFERRED_MAX_PROMPT_TOKENS = 3400
+    const val CONTEXT_SAFETY_MARGIN = 64
+
     suspend fun fit(
         systemPrompt: String,
         history: List<Pair<String, String>>,
