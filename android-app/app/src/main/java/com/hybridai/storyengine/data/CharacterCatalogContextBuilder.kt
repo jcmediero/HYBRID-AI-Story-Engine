@@ -1,5 +1,8 @@
 package com.hybridai.storyengine.data
 
+import java.text.Normalizer
+import java.util.Locale
+
 /**
  * Projects the story's explicit character catalog into a bounded Narrator context.
  *
@@ -10,9 +13,8 @@ package com.hybridai.storyengine.data
 internal object CharacterCatalogContextBuilder {
     fun mentionedCanonicalNames(story: Story, text: String): List<String> {
         if (text.isBlank()) return emptyList()
-        val normalizedText = StoryCharacterCatalog.normalizeName(text)
         return story.characters.filter { character ->
-            character.names().any { name -> containsName(normalizedText, name) }
+            character.names().any { name -> containsName(text, name) }
         }.map { it.name }
     }
 
@@ -45,9 +47,9 @@ internal object CharacterCatalogContextBuilder {
         }
         if (relevant.isEmpty()) return output.toString().trim().take(maxChars)
 
-        val priorityKeys = priorityNames.map(StoryCharacterCatalog::normalizeName).toSet()
+        val priorityKeys = priorityNames.map(::normalizeForMatch).toSet()
         val priority = relevant.filter { character ->
-            character.names().any { StoryCharacterCatalog.normalizeName(it) in priorityKeys }
+            character.names().any { normalizeForMatch(it) in priorityKeys }
         }
         val ordered = priority + relevant.filterNot { it in priority }
         output.append("FICHAS INDIVIDUALES (cada identidad es exclusiva; no transfieras biografía, especie, género, rango, voz ni opiniones entre personajes):\n")
@@ -79,14 +81,22 @@ internal object CharacterCatalogContextBuilder {
     }
 
     private fun containsName(text: String, name: String): Boolean {
-        val normalizedText = StoryCharacterCatalog.normalizeName(text)
-        val normalizedName = StoryCharacterCatalog.normalizeName(name)
+        val normalizedText = normalizeForMatch(text)
+        val normalizedName = normalizeForMatch(name)
         if (normalizedName.isBlank()) return false
         val pattern = Regex(
             "(?<![\\p{L}\\p{N}])" + Regex.escape(normalizedName) + "(?![\\p{L}\\p{N}])"
         )
         return pattern.containsMatchIn(normalizedText)
     }
+
+    /** Accent-insensitive input matching without changing canonical character IDs. */
+    private fun normalizeForMatch(value: String): String =
+        Normalizer.normalize(value, Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+            .lowercase(Locale.ROOT)
+            .replace(Regex("\\s+"), " ")
+            .trim()
 
     private fun StoryCharacter.names(): List<String> =
         (listOf(name) + aliases).filter { it.isNotBlank() }.distinct()
