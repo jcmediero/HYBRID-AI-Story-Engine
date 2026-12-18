@@ -1076,12 +1076,16 @@ class MainActivity : FragmentActivity() {
                 val turnDirective = listOf(baseTurnDirective, turnControlContext)
                     .filter { it.isNotBlank() }
                     .joinToString("\n")
-                val characterCatalogContext = CharacterCatalogContextBuilder.build(
-                    story = story,
-                    sceneText = characterSceneText,
-                    maxChars = 2200,
-                    priorityNames = activeIdentityNames
-                )
+                val characterCatalogContext = if (activeIdentityNames.isNotEmpty()) {
+                    CharacterCatalogContextBuilder.build(
+                        story = story,
+                        sceneText = characterSceneText,
+                        maxChars = 2200,
+                        priorityNames = activeIdentityNames
+                    )
+                } else {
+                    ""
+                }
                 val characterIdentityContext = CharacterIdentityContextBuilder.build(
                     characters = story.characters,
                     archive = memoryArchiveForTurn,
