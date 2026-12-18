@@ -943,17 +943,20 @@ class MainActivity : FragmentActivity() {
                     if (addUserMessage || replayExistingUserTurn) promptText else latestPlayerAction
                 )
                 val rawCurrentTurnInput = if (addUserMessage || replayExistingUserTurn) promptText else ""
+                val sceneControlInput = rawCurrentTurnInput.ifBlank {
+                    if (isContinuation) updated.lastOrNull { it.role == "user" }?.text.orEmpty() else ""
+                }
                 val sceneCharacterNames = NarratorTurnControlContextBuilder.sceneCharacterNames(
                     characters = story.characters,
                     history = updated,
                     currentAction = latestPlayerAction,
-                    rawCurrentInput = rawCurrentTurnInput
+                    rawCurrentInput = sceneControlInput
                 )
                 val privateInteractionTargets = NarratorTurnControlContextBuilder.privateInteractionTargetNames(
                     characters = story.characters,
                     history = updated,
                     currentAction = latestPlayerAction,
-                    rawCurrentInput = rawCurrentTurnInput
+                    rawCurrentInput = sceneControlInput
                 )
                 // A whisper gets only the recipient's private knowledge and identity.
                 // Other scene participants remain present but are not given access to
@@ -1082,7 +1085,8 @@ class MainActivity : FragmentActivity() {
                     history = updated,
                     currentAction = latestPlayerAction,
                     rawCurrentInput = rawCurrentTurnInput,
-                    isContinuation = isContinuation
+                    isContinuation = isContinuation,
+                    continuingPrivateTargets = if (isContinuation) privateInteractionTargets else emptyList()
                 )
                 val turnDirective = listOf(baseTurnDirective, turnControlContext)
                     .filter { it.isNotBlank() }
