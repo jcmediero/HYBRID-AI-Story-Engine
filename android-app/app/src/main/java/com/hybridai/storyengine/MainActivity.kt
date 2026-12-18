@@ -903,7 +903,7 @@ class MainActivity : FragmentActivity() {
                 val sceneLookupText = SceneMemoryContextBuilder.build(promptText, previousNarratorReply)
                 val priorityCharacterNames = CharacterCatalogContextBuilder.mentionedCanonicalNames(
                     story,
-                    latestPlayerAction.ifBlank { promptText }
+                    if (addUserMessage || replayExistingUserTurn) promptText else latestPlayerAction
                 )
                 val narratorKnowledge = NarratorKnowledgeContextBuilder.build(
                     story,
