@@ -67,6 +67,6 @@ class NarratorCoreRulesTest {
         assertTrue(prompt.contains("el mundo y los NPC pueden evolucionar aunque el protagonista no esté presente"))
         assertTrue(prompt.contains("el protagonista pertenece exclusivamente al jugador"))
         assertTrue(prompt.contains("deja sin resolver cómo responde el protagonista"))
-        assertTrue(prompt.contains("ni narrar que este cede"))
+        assertTrue(prompt.contains("ni narrar que este ceda"))
     }
 }
