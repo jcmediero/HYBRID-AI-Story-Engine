@@ -58,6 +58,25 @@ internal fun buildNarratorTurnMessage(
     }
 }.trim()
 
+/**
+ * Bounds very long player actions without discarding the end, where a direct
+ * request or order is often placed. The full raw turn remains available to
+ * deterministic matching and memory retrieval.
+ */
+internal fun excerptPlayerActionForPrompt(
+    text: String,
+    maxChars: Int = 1800
+): String {
+    require(maxChars > 0) { "maxChars must be positive" }
+    if (text.length <= maxChars) return text
+    val marker = "\\n[...fragmento intermedio omitido...]\\n"
+    if (maxChars <= marker.length) return text.takeLast(maxChars)
+    val retained = maxChars - marker.length
+    val headChars = (retained + 1) / 2
+    val tailChars = retained - headChars
+    return text.take(headChars) + marker + text.takeLast(tailChars)
+}
+
 /** True when an existing player message is being replayed for regeneration. */
 internal fun isExistingPlayerTurnReplay(
     addUserMessage: Boolean,
