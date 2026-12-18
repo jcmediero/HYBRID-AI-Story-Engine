@@ -655,6 +655,30 @@ class SegmentedStoryMemoryTest {
     }
 
     @Test
+    fun sharedCategoryWithKnownByIsRestrictedToItsListedReaders() {
+        val restrictedWorld = StoryMemoryBlock(
+            id = "restricted-world", category = "world", owner = "",
+            title = "Ruta reservada", content = "Murray conoce la ruta reservada del norte.",
+            knownBy = listOf("Murray"), importance = 5
+        )
+        val mentionedOnly = SegmentedStoryMemory(listOf(restrictedWorld)).selectForScene(
+            sceneText = "Murray aparece mencionado en el informe, pero solo Belfish está aquí.",
+            knownCharacterNames = listOf("Murray", "Belfish"),
+            priorityCharacterNames = listOf("Belfish"),
+            maxChars = 1000
+        )
+        val authorizedReader = SegmentedStoryMemory(listOf(restrictedWorld)).selectForScene(
+            sceneText = "Belfish le pregunta a Murray por la ruta.",
+            knownCharacterNames = listOf("Murray", "Belfish"),
+            priorityCharacterNames = listOf("Murray"),
+            maxChars = 1000
+        )
+
+        assertTrue(!mentionedOnly.contains("Ruta reservada"))
+        assertTrue(authorizedReader.contains("Ruta reservada"))
+    }
+
+    @Test
     fun locationCategoryRemainsSharedAndRetrievable() {
         val location = StoryMemoryBlock(
             id = "location", category = "location", title = "Fortaleza del norte",
