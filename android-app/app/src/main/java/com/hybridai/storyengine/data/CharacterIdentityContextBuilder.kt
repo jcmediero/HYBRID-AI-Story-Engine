@@ -1,0 +1,93 @@
+package com.hybridai.storyengine.data
+
+/**
+ * Builds one bounded, character-scoped identity projection for the Narrator.
+ *
+ * Canonical identity, approved evolution and character-owned biography are kept
+ * together, while private knowledge/relationship blocks remain in the existing
+ * authorization-aware scene-memory selector.
+ */
+internal object CharacterIdentityContextBuilder {
+    fun build(
+        characters: List<StoryCharacter>,
+        archive: SegmentedStoryMemory,
+        personality: CharacterPersonalityMemory,
+        activeCharacterNames: List<String>,
+        maxChars: Int = DEFAULT_MAX_CHARS
+    ): String {
+        require(maxChars > 0) { "maxChars must be positive" }
+        if (characters.isEmpty() || activeCharacterNames.isEmpty()) return ""
+
+        val activeKeys = activeCharacterNames.map(StoryCharacterCatalog::normalizeName)
+            .filter { it.isNotBlank() }.toSet()
+        val active = characters.filter { character ->
+            (listOf(character.name) + character.aliases)
+                .map(StoryCharacterCatalog::normalizeName)
+                .any { it in activeKeys }
+        }
+        if (active.isEmpty()) return ""
+
+        val output = StringBuilder(
+            "IDENTIDADES INDIVIDUALES ACTIVAS (cada bloque pertenece exclusivamente a su personaje; nunca transfieras rasgos, recuerdos, voz, conocimientos ni opiniones entre NPC):\n"
+        )
+        for (character in active) {
+            val section = buildString {
+                appendLine("PERSONAJE · ${character.name} · ID ${character.id}")
+                if (character.aliases.isNotEmpty()) appendLine("Alias canónicos: ${character.aliases.joinToString(", ")}")
+                if (character.description.isNotBlank()) appendLine("Identidad estable: ${character.description}")
+                if (character.background.isNotBlank()) appendLine("Biografía confirmada: ${character.background}")
+
+                val directives = personality.directives.filter {
+                    StoryCharacterCatalog.normalizeName(it.target) == StoryCharacterCatalog.normalizeName(character.name)
+                }.takeLast(MAX_DIRECTIVES_PER_CHARACTER)
+                if (directives.isNotEmpty()) {
+                    appendLine("Rasgos canónicos indicados por el jugador:")
+                    directives.forEach { appendLine("- ${it.instruction}") }
+                }
+
+                val evolution = personality.activeEvolution.filter {
+                    StoryCharacterCatalog.normalizeName(it.target) == StoryCharacterCatalog.normalizeName(character.name)
+                }.takeLast(MAX_EVOLUTION_PER_CHARACTER)
+                if (evolution.isNotEmpty()) {
+                    appendLine("Evolución contextual aprobada (no sustituye la personalidad base):")
+                    evolution.forEach { appendLine("- ${it.change} Evidencia: ${it.evidence}") }
+                }
+
+                val profileBlocks = archive.blocks.asSequence()
+                    .filter { it.category.equals("character", ignoreCase = true) }
+                    .filter { StoryCharacterCatalog.normalizeName(it.owner) == StoryCharacterCatalog.normalizeName(character.name) }
+                    .sortedWith(compareByDescending<StoryMemoryBlock> { it.importance }.thenByDescending { it.updatedAt })
+                    .take(MAX_MEMORY_BLOCKS_PER_CHARACTER)
+                    .toList()
+                if (profileBlocks.isNotEmpty()) {
+                    appendLine("Memoria biográfica propia:")
+                    profileBlocks.forEach { block ->
+                        val certainty = when (block.confidence.lowercase()) {
+                            "confirmed", "confirmado", "fact", "confirmed_fact" -> "confirmado"
+                            "hypothesis", "hipótesis", "hipotesis", "unconfirmed" -> "hipótesis no confirmada"
+                            "unknown", "unknown_fact", "incognito" -> "desconocido"
+                            else -> block.confidence
+                        }
+                        appendLine("- [${certainty}] ${block.title}: ${block.content.take(MAX_BLOCK_CONTENT_CHARS)}")
+                    }
+                }
+            }.trim()
+            val remaining = maxChars - output.length
+            if (remaining <= 0) break
+            if (section.length <= remaining) {
+                output.append(section).append("\n\n")
+            } else if (remaining >= MIN_SECTION_CHARS) {
+                output.append(section.take(remaining))
+                break
+            }
+        }
+        return output.toString().trim().take(maxChars)
+    }
+
+    private const val DEFAULT_MAX_CHARS = 1800
+    private const val MAX_DIRECTIVES_PER_CHARACTER = 4
+    private const val MAX_EVOLUTION_PER_CHARACTER = 3
+    private const val MAX_MEMORY_BLOCKS_PER_CHARACTER = 3
+    private const val MAX_BLOCK_CONTENT_CHARS = 420
+    private const val MIN_SECTION_CHARS = 120
+}
