@@ -42,3 +42,20 @@ internal fun mayStartOrchestratorWork(
     !narratorBusy &&
     !historyMutationInProgress &&
     !orchestratorBusy
+
+/**
+ * A manual continuation does not create a new memory event, but it must not
+ * block recovery of an older durable backlog.
+ */
+internal fun shouldRunOrchestratorForTurn(
+    orchestratorLoaded: Boolean,
+    isOpening: Boolean,
+    isContinuation: Boolean,
+    pendingMemoryUpdate: Boolean,
+    continuityTrigger: Boolean,
+    backgroundClueTrigger: Boolean,
+    scheduledMemoryReviewDue: Boolean
+): Boolean = orchestratorLoaded && !isOpening && (
+    pendingMemoryUpdate ||
+        (!isContinuation && (continuityTrigger || backgroundClueTrigger || scheduledMemoryReviewDue))
+)
