@@ -25,12 +25,13 @@ internal data class NarratorPromptBudgetResult(
     val history: List<Pair<String, String>>,
     val parts: NarratorPromptParts,
     val promptTokens: Int,
+    val maximumPromptTokens: Int,
     val initialPromptTokens: Int,
     val removedHistoryMessages: Int,
     val removedHistoryCharacters: Int,
     val trimmedSections: List<String>
 ) {
-    val fits: Boolean get() = promptTokens >= 0
+    val fits: Boolean get() = promptTokens in 1..maximumPromptTokens
 }
 
 /**
@@ -104,6 +105,7 @@ internal object NarratorPromptBudgeter {
             history = compactHistory,
             parts = compactParts,
             promptTokens = promptTokens,
+            maximumPromptTokens = maxPromptTokens,
             initialPromptTokens = initialPromptTokens,
             removedHistoryMessages = history.size - compactHistory.size,
             removedHistoryCharacters = removedHistoryCharacters,
