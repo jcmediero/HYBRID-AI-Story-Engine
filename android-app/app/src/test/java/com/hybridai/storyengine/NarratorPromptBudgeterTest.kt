@@ -62,7 +62,7 @@ class NarratorPromptBudgeterTest {
         assertFalse(result.fits)
         assertEquals(4, result.history.size)
         assertEquals(listOf("user", "assistant", "user", "assistant"), result.history.map { it.first })
-        assertTrue(result.history.first().second.length >= 72)
+        assertTrue(result.history.all { it.second.length >= 72 })
         assertTrue(result.history.last().second.contains("RECENT_6"))
         assertTrue(result.parts.playerAction.startsWith("MANDATORY_ACTION"))
         assertTrue(result.parts.turnDirective.contains("MANDATORY_DIRECTIVE"))
