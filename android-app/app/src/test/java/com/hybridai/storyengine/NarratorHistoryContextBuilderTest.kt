@@ -20,7 +20,7 @@ class NarratorHistoryContextBuilderTest {
     }
 
     @Test
-    fun trimsOldestRetainedMessageAndPreservesItsBeginning() {
+    fun trimsOldestRetainedMessageAndPreservesBothEdges() {
         val history = listOf(
             "user" to "A".repeat(100),
             "assistant" to "B".repeat(100),
@@ -34,7 +34,9 @@ class NarratorHistoryContextBuilderTest {
         )
 
         assertEquals(2, selected.size)
-        assertEquals("B".repeat(50), selected.first().second)
+        assertTrue(selected.first().second.startsWith("B".repeat(23)))
+        assertTrue(selected.first().second.endsWith("B".repeat(22)))
+        assertTrue(selected.first().second.contains("[…]"))
         assertEquals("C".repeat(100), selected.last().second)
         assertTrue(selected.sumOf { it.second.length } <= 150)
     }
