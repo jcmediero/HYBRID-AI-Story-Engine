@@ -156,7 +156,8 @@ internal object NarratorTurnControlContextBuilder {
             }
             lines += "FORMATO DE RESPUESTA OBLIGATORIO: emite un bloque independiente por cada interlocutor, en este orden y con estos nombres canónicos exactos: $requiredSpeakerBlocks. No omitas ni combines voces. Cada NPC responde directamente en voz propia y aporta información, criterio o acción que le corresponda según su ficha y conocimiento. No sustituyas sus respuestas por una paráfrasis del Narrador ni por una descripción de Alexander. No repitas la pregunta. Si un interlocutor está ausente o carece de información, expresa ese impedimento dentro de su propio bloque sin hacerlo aparecer ni inventar datos."
             if (privateInteraction) {
-                lines += "INTERACCIÓN PRIVADA: ${addressed.joinToString(", ") { it.character.name }} recibe el mensaje en privado. Solo ${addressed.joinToString(", ") { it.character.name }} oye las palabras del jugador y su propia respuesta. Los demás personajes, aunque estén presentes, no pueden oír, responder, reaccionar ni conocer el contenido salvo que la escena establezca explícitamente que lo han escuchado. No generes respuestas públicas ni reveles el contenido del susurro a otros NPC."
+                val privateRecipientNames = addressed.joinToString(", ") { it.character.name }
+                lines += "INTERACCIÓN PRIVADA: Destinatarios exclusivos: $privateRecipientNames. Las palabras solo llegan a $privateRecipientNames y su respuesta solo es oída por esos destinatarios. Los demás personajes, aunque estén presentes, no pueden oír, responder, reaccionar ni conocer el contenido salvo que la escena establezca explícitamente que lo han escuchado. No generes respuestas públicas ni reveles el contenido del susurro a otros NPC."
             }
         }
 
