@@ -132,6 +132,13 @@ class NarrativeSegmentParserTest {
     }
 
     @Test
+    fun incompleteSingleBracketSpeakerMarkerAtEndIsRemovedWithoutAffectingEarlierText() {
+        val parts = splitNarrativeSegments("El guardia mira hacia la puerta. [D:Aria")
+        assertEquals(1, parts.size)
+        assertEquals("El guardia mira hacia la puerta.", parts.single().text)
+    }
+
+    @Test
     fun ordinaryBracketedWordsAreNotTreatedAsProtocolMarkers() {
         val parts = splitNarrativeSegments("El cartel dice [Día de mercado].")
         assertTrue(parts.single().text.contains("[Día de mercado]"))
