@@ -132,7 +132,7 @@ data class SegmentedStoryMemory(
                 }
                 // Only explicitly public categories are shared. Unknown categories
                 // fail closed so a misclassified secret cannot become world knowledge.
-                "world", "event", "chronology", "plot", "protagonist" -> true
+                "world", "event", "chronology", "location", "plot", "protagonist" -> true
                 else -> false
             }
         }
