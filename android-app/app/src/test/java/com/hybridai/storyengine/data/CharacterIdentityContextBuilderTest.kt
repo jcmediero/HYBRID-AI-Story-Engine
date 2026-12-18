@@ -1,0 +1,90 @@
+package com.hybridai.storyengine.data
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CharacterIdentityContextBuilderTest {
+    @Test
+    fun keepsCharacterProfilesAndApprovedEvolutionScopedToTheirOwner() {
+        val murray = StoryCharacterCatalog.create(
+            "story-1", "Murray", "Capitán pragmático", "Veterano de frontera."
+        )!!
+        val belfish = StoryCharacterCatalog.create(
+            "story-1", "Belfish", "Comandante ogra", "Habla con ironía áspera."
+        )!!
+        val archive = SegmentedStoryMemory(blocks = listOf(
+            StoryMemoryBlock(
+                id = "murray-profile", category = "character", owner = "Murray",
+                title = "Experiencia", content = "Conoce las rutas de la frontera.", importance = 5
+            ),
+            StoryMemoryBlock(
+                id = "belfish-profile", category = "character", owner = "Belfish",
+                title = "Carácter", content = "Desconfía de los nobles.", importance = 5
+            ),
+            StoryMemoryBlock(
+                id = "private-secret", category = "secret", owner = "Murray",
+                title = "Secreto", content = "Belfish desconoce esta información."
+            )
+        ))
+        val personality = CharacterPersonalityMemory(
+            directives = listOf(
+                CharacterPersonalityDirective(target = "Murray", instruction = "Habla con frases secas.")
+            ),
+            evolution = listOf(
+                CharacterPersonalityEvolution(
+                    target = "Belfish", change = "Ha empezado a confiar en Murray.",
+                    evidence = "Aceptó compartir el mando.", status = "active"
+                )
+            )
+        )
+
+        val context = CharacterIdentityContextBuilder.build(
+            characters = listOf(murray, belfish),
+            archive = archive,
+            personality = personality,
+            activeCharacterNames = listOf("Murray", "Belfish")
+        )
+
+        assertTrue(context.contains("Habla con frases secas."))
+        assertTrue(context.contains("Conoce las rutas de la frontera."))
+        assertTrue(context.contains("Ha empezado a confiar en Murray."))
+        assertTrue(context.contains("Desconfía de los nobles."))
+        assertFalse(context.contains("Secreto"))
+        assertFalse(context.contains("Belfish desconoce esta información."))
+    }
+
+    @Test
+    fun resolvesActiveAliasesAndDoesNotInjectInactiveCharacters() {
+        val character = StoryCharacterCatalog.create(
+            "story-1", "Lía", "Exploradora", "Viajó al norte."
+        )!!.copy(aliases = listOf("La exploradora"))
+        val inactive = StoryCharacterCatalog.create(
+            "story-1", "Murray", "Capitán", "Veterano."
+        )!!
+        val context = CharacterIdentityContextBuilder.build(
+            characters = listOf(character, inactive),
+            archive = SegmentedStoryMemory(),
+            personality = CharacterPersonalityMemory(),
+            activeCharacterNames = listOf("LA EXPLORADORA")
+        )
+
+        assertTrue(context.contains("PERSONAJE · Lía"))
+        assertFalse(context.contains("PERSONAJE · Murray"))
+    }
+
+    @Test
+    fun respectsIdentityContextBudget() {
+        val character = StoryCharacterCatalog.create(
+            "story-1", "Murray", "Capitán", "x".repeat(2000)
+        )!!
+        val context = CharacterIdentityContextBuilder.build(
+            characters = listOf(character),
+            archive = SegmentedStoryMemory(),
+            personality = CharacterPersonalityMemory(),
+            activeCharacterNames = listOf("Murray"),
+            maxChars = 300
+        )
+        assertTrue(context.length <= 300)
+    }
+}
