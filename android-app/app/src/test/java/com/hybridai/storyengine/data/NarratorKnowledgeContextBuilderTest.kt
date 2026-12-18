@@ -1,5 +1,6 @@
 package com.hybridai.storyengine.data
 
+import com.hybridai.storyengine.NarratorTurnControlContextBuilder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -61,14 +62,35 @@ class NarratorKnowledgeContextBuilderTest {
             ))
 
         // sceneCharacterNames is merged into priorityCharacterNames at the call site in MainActivity.
+        val playerHistory = listOf(ChatMessage(role = "user", text = "Murray aparece ante mí."))
+        val presentNames = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = story.characters,
+            history = playerHistory,
+            currentAction = "La sala queda en silencio."
+        )
         val context = NarratorKnowledgeContextBuilder.build(
             story, StoryMemory(), archive, "La sala queda en silencio.",
-            priorityCharacterNames = listOf("Murray"),
+            priorityCharacterNames = presentNames,
             characterProfileNames = emptyList()
         )
 
+        assertTrue(presentNames.contains("Murray"))
         assertTrue(context.selectedMemoryBlocks.contains("Secreto conocido por Murray"))
         assertTrue(!context.selectedMemoryBlocks.contains("Secreto exclusivo de Belfish"))
+
+        val departedHistory = listOf(ChatMessage(role = "user", text = "Murray se marcha de la sala."))
+        val departedNames = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = story.characters,
+            history = departedHistory,
+            currentAction = "El consejo se reúne."
+        )
+        val afterDeparture = NarratorKnowledgeContextBuilder.build(
+            story, StoryMemory(), archive, "El consejo se reúne.",
+            priorityCharacterNames = departedNames,
+            characterProfileNames = emptyList()
+        )
+        assertTrue(departedNames.isEmpty())
+        assertTrue(!afterDeparture.selectedMemoryBlocks.contains("Secreto conocido por Murray"))
     }
 
     @Test
