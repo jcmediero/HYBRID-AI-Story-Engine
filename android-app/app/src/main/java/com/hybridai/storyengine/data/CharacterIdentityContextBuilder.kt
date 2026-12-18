@@ -12,6 +12,7 @@ internal object CharacterIdentityContextBuilder {
         characters: List<StoryCharacter>,
         archive: SegmentedStoryMemory,
         personality: CharacterPersonalityMemory,
+        identities: NarrativeMemory = NarrativeMemory(),
         activeCharacterNames: List<String>,
         maxChars: Int = DEFAULT_MAX_CHARS
     ): String {
@@ -40,6 +41,15 @@ internal object CharacterIdentityContextBuilder {
                 if (character.aliases.isNotEmpty()) appendLine("Alias canónicos: ${character.aliases.joinToString(", ")}")
                 if (character.description.isNotBlank()) appendLine("Identidad estable: ${character.description}")
                 if (character.background.isNotBlank()) appendLine("Biografía confirmada: ${character.background}")
+                val identity = identities.characters.firstOrNull {
+                    StoryCharacterCatalog.normalizeName(it.name) == StoryCharacterCatalog.normalizeName(character.name)
+                }
+                if (identity != null) {
+                    val relationLabel = if (identity.confidence.equals("confirmed", true)) "Relación confirmada con el protagonista" else "Relación no confirmada con el protagonista"
+                    if (identity.relationshipToProtagonist.isNotBlank()) {
+                        appendLine("$relationLabel: ${identity.relationshipToProtagonist}")
+                    }
+                }
 
                 val directives = personality.directives.filter {
                     StoryCharacterCatalog.normalizeName(it.target) == StoryCharacterCatalog.normalizeName(character.name)
