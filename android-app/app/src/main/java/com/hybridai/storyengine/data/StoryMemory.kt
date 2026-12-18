@@ -111,22 +111,37 @@ data class StoryMemory(
             }) { "La evolución de personajes contiene propuestas incompletas." }
 
             val blocks = json.optJSONArray("memory_blocks") ?: JSONArray()
+            require(blocks.length() <= 2) {
+                "El Orquestador no puede introducir más de dos bloques por lote."
+            }
+            val allowedCategories = setOf(
+                "world", "event", "chronology", "plot", "protagonist",
+                "character", "relationship", "secret", "knowledge"
+            )
             require((0 until blocks.length()).all { index ->
                 val item = blocks.optJSONObject(index) ?: return@all false
                 val requiredBlockStrings = listOf("category", "owner", "title", "content", "confidence")
+                val category = item.optString("category").trim().lowercase()
+                val owner = item.optString("owner").trim()
+                val importance = item.opt("importance") as? Number
                 requiredBlockStrings.all { item.opt(it) is String } &&
+                    category in allowedCategories &&
+                    (category !in setOf("character", "relationship", "secret", "knowledge") || owner.isNotBlank()) &&
                     item.optString("title").isNotBlank() &&
                     item.optString("content").isNotBlank() &&
+                    item.optString("confidence").isNotBlank() &&
                     item.optJSONArray("tags") != null &&
                     item.optJSONArray("known_by") != null &&
-                    item.opt("importance") is Number &&
+                    importance != null &&
+                    importance.toDouble() % 1.0 == 0.0 &&
+                    importance.toInt() in 1..5 &&
                     (0 until item.getJSONArray("tags").length()).all {
                         item.getJSONArray("tags").opt(it) is String
                     } &&
                     (0 until item.getJSONArray("known_by").length()).all {
                         item.getJSONArray("known_by").opt(it) is String
                     }
-            }) { "Los bloques de memoria contienen elementos incompletos o mal formados." }
+            }) { "Los bloques de memoria contienen elementos incompletos, mal clasificados o mal formados." }
 
             fromJson(raw) ?: error("La memoria del Orquestador no se pudo interpretar.")
         }.getOrNull()
