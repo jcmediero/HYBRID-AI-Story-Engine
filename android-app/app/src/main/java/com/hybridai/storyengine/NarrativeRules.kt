@@ -100,7 +100,7 @@ internal fun isTransientPlayerCorrection(instruction: String): Boolean {
         """\b(?:voz|tono|emocion|sentimiento|rabia|furia|furioso|furiosa|ira|angustia|angustiado|angustiada|miedo|temor|calma|calmado|calmada|sereno|serena|enfado|enfadado|enfadada|irritacion|intencion|postura|gesto|expresion|reaccion|sensacion|deseo)\b"""
     )
     val durableChangeCue = Regex(
-        """\b(?:derrot|vencid|matad|muert|salvad|rescatad|capturad|liberad|encontrad|descubiert|revelad|perdid|destruid|roto|quemad|entregad|robado|aceptad|rechazad|prometid|aliad|discutid|reconciliad|casad|terminad|llegad|entrad|salid|viajad|abandonad|cambiado\s+de\s+bando|confesad|traicionad|perdonad|sucedid|acontecid)\b"""
+        """\b(?:derrot\w*|vencid\w*|matad\w*|muert\w*|murio|salvad\w*|rescatad\w*|capturad\w*|liberad\w*|encontrad\w*|descubiert\w*|revelad\w*|perdid\w*|destruid\w*|roto|quemad\w*|entregad\w*|robado|aceptad\w*|rechazad\w*|prometid\w*|aliad\w*|discutid\w*|reconciliad\w*|casad\w*|terminad\w*|llegad\w*|entrad\w*|salid\w*|viajad\w*|abandonad\w*|cambiado\s+de\s+bando|confesad\w*|traicionad\w*|perdonad\w*|sucedid\w*|acontecid\w*)\b"""
     )
     return correctionCue.containsMatchIn(normalized) &&
         sceneStateCue.containsMatchIn(normalized) &&
@@ -130,7 +130,7 @@ internal fun removePersonalityOnlyParentheticalInstructions(text: String): Strin
     Regex("""\([^()]*\)""").replace(text) { match ->
         val instruction = match.value.substring(1, match.value.length - 1).trim()
         if (isPersonalityOnlyDirection(instruction)) "" else match.value
-    }
+    }.trim()
 
 /**
  * A presentation-only segment. Text is marker-free canonical content; speaker
