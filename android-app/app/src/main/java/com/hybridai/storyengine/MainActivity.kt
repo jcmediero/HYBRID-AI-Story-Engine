@@ -1086,7 +1086,7 @@ class MainActivity : FragmentActivity() {
                     currentAction = latestPlayerAction,
                     rawCurrentInput = rawCurrentTurnInput,
                     isContinuation = isContinuation,
-                    continuingPrivateTargets = if (isContinuation) privateInteractionTargets else emptyList()
+                    privateInteractionRecipients = privateInteractionTargets
                 )
                 val turnDirective = listOf(baseTurnDirective, turnControlContext)
                     .filter { it.isNotBlank() }
