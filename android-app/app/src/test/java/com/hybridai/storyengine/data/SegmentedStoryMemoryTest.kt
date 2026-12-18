@@ -557,6 +557,7 @@ class SegmentedStoryMemoryTest {
 
         val anaScene = restored.selectForScene("Ana entra en la sala.", knownCharacterNames = listOf("Ana", "Leila"), priorityCharacterNames = listOf("Ana"))
         assertTrue(anaScene.contains("Relación 1"))
+        assertTrue(anaScene.contains("participantes nombrados explícitamente en esta relación heredada"))
         val unrelatedScene = restored.selectForScene("Mara entra en la sala.", knownCharacterNames = listOf("Ana", "Leila"), priorityCharacterNames = listOf("Mara"))
         assertTrue(!unrelatedScene.contains("Relación 1"))
     }
