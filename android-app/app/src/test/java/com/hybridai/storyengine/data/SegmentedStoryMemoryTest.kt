@@ -188,6 +188,34 @@ class SegmentedStoryMemoryTest {
     }
 
     @Test
+    fun directNpcProfilesWinEvenWhenSharedWorldBlockHasHigherLexicalOverlap() {
+        val murray = StoryMemoryBlock(
+            id = "murray-priority", category = "character", owner = "Murray",
+            title = "Ficha de Murray", content = "Murray es un general pragmático. " + "M".repeat(900)
+        )
+        val belfish = StoryMemoryBlock(
+            id = "belfish-priority", category = "character", owner = "Belfish",
+            title = "Ficha de Belfish", content = "Belfish es una ogra de dos cabezas. " + "B".repeat(900)
+        )
+        val query = "Murray Belfish informadme " + (1..40).joinToString(" ") { "token$it" }
+        val world = StoryMemoryBlock(
+            id = "world-high-overlap", category = "world", title = "Historia compartida",
+            content = query + " " + "W".repeat(1800), importance = 5
+        )
+
+        val result = SegmentedStoryMemory(listOf(world, belfish, murray)).selectForScene(
+            query,
+            knownCharacterNames = listOf("Murray", "Belfish"),
+            maxChars = 1600,
+            priorityCharacterNames = listOf("Murray", "Belfish")
+        )
+
+        assertTrue(result.contains("Ficha de Murray"))
+        assertTrue(result.contains("Ficha de Belfish"))
+        assertTrue(!result.contains("Historia compartida"))
+    }
+
+    @Test
     fun legacyMigrationKeepsUnknownsAndHypothesesUnconfirmedAcrossReloads() {
         val legacy = StoryMemory(
             protagonistBackground = "Creció en una ciudad costera.",
