@@ -81,6 +81,12 @@ internal fun shouldUpdateContinuity(userText: String, memory: StoryMemory): Bool
     return mentionsKnownCharacter && relationshipOrStateChange
 }
 
+/** Accent-insensitive normalization for short player meta-instructions. */
+private fun normalize(value: String): String =
+    Normalizer.normalize(value, Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "")
+        .lowercase(Locale.ROOT)
+
 /**
  * Explicit corrections to the protagonist's current emotional or physical state
  * must reach the Narrator, but are not durable world-memory changes.
