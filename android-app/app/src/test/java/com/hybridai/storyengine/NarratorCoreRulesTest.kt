@@ -7,10 +7,28 @@ class NarratorCoreRulesTest {
     @Test
     fun narratorMustPreservePlayerAgencyAndCanonicalNames() {
         val prompt = NarratorCoreRules.toPromptText()
-        assertTrue(prompt.contains("NÚCLEO v7"))
+        assertTrue(prompt.contains("NÚCLEO v8"))
         assertTrue(prompt.contains("No atribuyas al protagonista ninguna acción"))
         assertTrue(prompt.contains("nombres propios exactamente como figuran en la ficha"))
         assertTrue(prompt.contains("nunca los autocorrijas ni alternes variantes"))
+    }
+
+
+    @Test
+    fun playerSovereigntyAndExplicitCorrectionsHaveHighestPromptPriority() {
+        val prompt = NarratorCoreRules.toPromptText()
+        val sovereignty = prompt.indexOf("SOBERANÍA DEL PROTAGONISTA")
+        val corrections = prompt.indexOf("CORRECCIONES Y ESTADOS EXPLÍCITOS")
+        val focus = prompt.indexOf("FOCO:")
+        val creativity = prompt.indexOf("CREATIVIDAD:")
+
+        assertTrue(sovereignty >= 0)
+        assertTrue(corrections > sovereignty)
+        assertTrue(focus > corrections)
+        assertTrue(creativity > focus)
+        assertTrue(prompt.contains("Tampoco amplíes, infieras, completes, reinterpretes ni contradigas"))
+        assertTrue(prompt.contains("prevalece sobre perfiles de estilo, tono e intensidad"))
+        assertTrue(prompt.contains("No sustituyas una emoción o intención expresamente indicada"))
     }
 
     @Test
