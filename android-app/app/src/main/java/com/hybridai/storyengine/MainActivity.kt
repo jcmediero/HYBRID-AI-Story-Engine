@@ -935,8 +935,16 @@ class MainActivity : FragmentActivity() {
                 // Only player-established or currently addressed characters may influence
                 // catalog selection; prior Narrator dialogue is not presence evidence.
                 val characterSceneText = CharacterCatalogContextBuilder.sceneTextForCharacterSelection(
-                    currentPlayerAction = promptText,
-                    previousSpeakerNames = sceneCharacterNames
+                    currentPlayerAction = if (privateInteractionTargets.isNotEmpty()) {
+                        privateInteractionTargets.joinToString(" ")
+                    } else {
+                        promptText
+                    },
+                    previousSpeakerNames = if (privateInteractionTargets.isNotEmpty()) {
+                        privateInteractionTargets
+                    } else {
+                        sceneCharacterNames
+                    }
                 )
                 val narratorKnowledge = NarratorKnowledgeContextBuilder.build(
                     story,
@@ -1047,7 +1055,11 @@ class MainActivity : FragmentActivity() {
                     story = story,
                     sceneText = characterSceneText,
                     maxChars = 2200,
-                    priorityNames = priorityCharacterNames
+                    priorityNames = if (privateInteractionTargets.isNotEmpty()) {
+                        privateInteractionTargets
+                    } else {
+                        priorityCharacterNames
+                    }
                 )
                 val characterIdentityContext = CharacterIdentityContextBuilder.build(
                     characters = story.characters,
