@@ -774,4 +774,38 @@ class NarratorTurnControlContextBuilderTest {
         assertTrue(context.contains("Murray"))
     }
 
+    @Test
+    fun visualPerceptionPhrasesDoNotMarkNpcAsDeparted() {
+        val descriptions = listOf(
+            "Murray ve a la ventana desde su asiento.",
+            "Murray ve al capitán desde el balcón.",
+            "Murray ve hacia el horizonte."
+        )
+
+        descriptions.forEach { description ->
+            val context = NarratorTurnControlContextBuilder.build(
+                characters = characters,
+                history = listOf(ChatMessage(role = "user", text = description)),
+                currentAction = "La conversación continúa."
+            )
+            assertFalse(
+                "Una descripción visual no debe sacar a Murray de escena: $description",
+                context.contains("FUERA DE ESCENA")
+            )
+        }
+    }
+
+    @Test
+    fun explicitVocativeMovementUsingVeAStillMarksNpcAsDeparted() {
+        val command = "Murray, ve a la sala oeste."
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = command)),
+            currentAction = command
+        )
+
+        assertTrue(context.contains("FUERA DE ESCENA"))
+        assertTrue(context.contains("Murray"))
+    }
+
 }
