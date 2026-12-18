@@ -655,6 +655,23 @@ class SegmentedStoryMemoryTest {
     }
 
     @Test
+    fun ownerlessCharacterBlockCannotBypassExplicitKnownByReaders() {
+        val restrictedProfile = StoryMemoryBlock(
+            id = "ownerless-restricted-profile", category = "character", owner = "",
+            title = "Perfil restringido", content = "Murray conoce una debilidad privada.",
+            knownBy = listOf("Murray"), importance = 5
+        )
+        val result = SegmentedStoryMemory(listOf(restrictedProfile)).selectForScene(
+            sceneText = "Murray habla con Belfish.",
+            knownCharacterNames = listOf("Murray", "Belfish"),
+            priorityCharacterNames = listOf("Murray"),
+            maxChars = 1000
+        )
+
+        assertTrue(!result.contains("Perfil restringido"))
+    }
+
+    @Test
     fun sharedCategoryWithKnownByIsRestrictedToItsListedReaders() {
         val restrictedWorld = StoryMemoryBlock(
             id = "restricted-world", category = "world", owner = "",
