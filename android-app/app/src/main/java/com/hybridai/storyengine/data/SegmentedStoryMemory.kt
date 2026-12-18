@@ -108,8 +108,9 @@ data class SegmentedStoryMemory(
             .filter { it.isNotBlank() }.toSet()
         val allowedCharacterProfiles = characterProfileNames?.map { it.trim().lowercase() }
             ?.filter { it.isNotBlank() }?.toSet()
-        // World facts remain shared. Private relationship/secret blocks retain
-        // their existing mention and knownBy authorization checks.
+        // Text mentions help retrieve public context, but never grant access to
+        // private knowledge. Private blocks require an explicitly authorized
+        // present character (or the protagonist) in priorityCharacterNames.
         val eligibleBlocks = blocks.filter { block ->
             val owner = block.owner.trim().lowercase()
             val category = block.category.trim().lowercase()
@@ -122,12 +123,12 @@ data class SegmentedStoryMemory(
                     if (block.legacyRelationship && category == "relationship") {
                         // Legacy records have no trustworthy reader list. Recover only
                         // when a named participant is present in the scene and in the fact.
-                        knownCharacterNames.any { name ->
-                            name.isNotBlank() && mentionsPhrase(name) && containsPhrase(block.content, name)
+                        priorityCharacterNames.any { name ->
+                            name.isNotBlank() && containsPhrase(block.content, name)
                         }
                     } else {
                         val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
-                        mentionedOwners.isNotEmpty() && readers.any { it in mentionedOwners }
+                        priorityOwners.isNotEmpty() && readers.any { it in priorityOwners }
                     }
                 }
                 // Only explicitly public categories are shared. Unknown categories
