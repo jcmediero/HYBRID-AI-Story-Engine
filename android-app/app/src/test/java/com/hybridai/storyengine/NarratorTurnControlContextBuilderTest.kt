@@ -221,6 +221,19 @@ class NarratorTurnControlContextBuilderTest {
     }
 
     @Test
+    fun reportedBringingActionIsNotMisreadAsPlayerSummonOrder() {
+        val azazel = StoryCharacter(id = "azazel", name = "Azazel")
+        val report = "Murray informa que Belfish trae a Azazel."
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters + azazel,
+            history = listOf(ChatMessage(role = "user", text = report)),
+            currentAction = "Murray, responde"
+        )
+
+        assertFalse(context.contains("FUERA DE ESCENA"))
+    }
+
+    @Test
     fun directAddressAtEndOfLongRawTurnIsNotLostToPromptExcerptLimit() {
         val raw = "Describo la sala y los preparativos. ".repeat(45) + "Murray, informadme."
         val context = NarratorTurnControlContextBuilder.build(
