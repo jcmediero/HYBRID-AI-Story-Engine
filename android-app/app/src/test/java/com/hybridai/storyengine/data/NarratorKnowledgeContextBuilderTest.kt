@@ -45,6 +45,33 @@ class NarratorKnowledgeContextBuilderTest {
     }
 
     @Test
+    fun playerEstablishedPresentNpcCanAccessOnlyKnowledgeAllowedByKnownBy() {
+        val murray = StoryCharacterCatalog.create("story-1", "Murray")!!
+        val story = Story(title = "Historia", premise = "Fantasía", characters = listOf(murray))
+        val archive = SegmentedStoryMemory()
+            .upsert(StoryMemoryBlock(
+                id = "murray-secret", category = "secret", owner = "Belfish",
+                title = "Secreto conocido por Murray", content = "Murray conoce el plan de Belfish.",
+                knownBy = listOf("Murray")
+            ))
+            .upsert(StoryMemoryBlock(
+                id = "belfish-secret", category = "secret", owner = "Belfish",
+                title = "Secreto exclusivo de Belfish", content = "Belfish oculta otro plan.",
+                knownBy = listOf("Belfish")
+            ))
+
+        // sceneCharacterNames is merged into priorityCharacterNames at the call site in MainActivity.
+        val context = NarratorKnowledgeContextBuilder.build(
+            story, StoryMemory(), archive, "La sala queda en silencio.",
+            priorityCharacterNames = listOf("Murray"),
+            characterProfileNames = emptyList()
+        )
+
+        assertTrue(context.selectedMemoryBlocks.contains("Secreto conocido por Murray"))
+        assertTrue(!context.selectedMemoryBlocks.contains("Secreto exclusivo de Belfish"))
+    }
+
+    @Test
     fun explicitCharacterCatalogNamesAndAliasesAuthorizeSceneMemoryRetrieval() {
         val liana = StoryCharacterCatalog.create(
             "story-1", "Liana", "Consejera real", "Conoce los secretos de la corte"
