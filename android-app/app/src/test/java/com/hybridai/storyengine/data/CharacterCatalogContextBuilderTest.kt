@@ -123,6 +123,33 @@ class CharacterCatalogContextBuilderTest {
     }
 
     @Test
+    fun previousNpcSpeakersUsesOnlyTheImmediatelyPreviousAssistantTurn() {
+        val messages = listOf(
+            ChatMessage(
+                role = "assistant", text = "Murray informa.",
+                segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key, speakerName = "Murray"
+            ),
+            ChatMessage(
+                role = "assistant", text = "Liana añade contexto.",
+                segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key, speakerName = "Liana"
+            ),
+            ChatMessage(role = "user", text = "Siguiente intervención"),
+            ChatMessage(
+                role = "assistant", text = "Belfish responde.",
+                segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key, speakerName = "Belfish"
+            ),
+            ChatMessage(
+                role = "assistant", text = "El Narrador menciona a Liana.",
+                segmentKind = ChatSegmentKind.NARRATION.key
+            )
+        )
+
+        val speakers = CharacterCatalogContextBuilder.previousNpcSpeakers(messages)
+
+        assertEquals(listOf("Belfish"), speakers)
+    }
+
+    @Test
     fun identitySelectionUsesCurrentActionAndActualPreviousNpcSpeakers() {
         val sceneText = CharacterCatalogContextBuilder.sceneTextForCharacterSelection(
             currentPlayerAction = "Murray y Belfish, informadme.",
