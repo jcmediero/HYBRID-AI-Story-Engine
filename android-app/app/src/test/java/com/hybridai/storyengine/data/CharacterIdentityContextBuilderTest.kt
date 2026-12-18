@@ -100,4 +100,29 @@ class CharacterIdentityContextBuilderTest {
         )
         assertTrue(context.length <= 300)
     }
+
+    @Test
+    fun preservesRequestedNpcProfilesBeforeEarlierCatalogEntries() {
+        val liana = StoryCharacterCatalog.create(
+            "story-1", "Liana", "Consejera", "Historia extensa. " + "x".repeat(1800)
+        )!!
+        val belfish = StoryCharacterCatalog.create(
+            "story-1", "Belfish", "Comandante ogra", "Voz áspera y directa."
+        )!!
+        val murray = StoryCharacterCatalog.create(
+            "story-1", "Murray", "General pragmático", "Habla con frases secas."
+        )!!
+
+        val context = CharacterIdentityContextBuilder.build(
+            characters = listOf(liana, belfish, murray),
+            archive = SegmentedStoryMemory(),
+            personality = CharacterPersonalityMemory(),
+            activeCharacterNames = listOf("Murray", "Belfish", "Liana"),
+            maxChars = 900
+        )
+
+        assertTrue(context.contains("PERSONAJE · Murray"))
+        assertTrue(context.contains("PERSONAJE · Belfish"))
+        assertTrue(context.length <= 900)
+    }
 }
