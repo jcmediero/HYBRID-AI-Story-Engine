@@ -161,7 +161,7 @@ internal object NarratorTurnControlContextBuilder {
         if (isContinuation) {
             lines += "CONTINUACIÓN SIN NUEVA ACCIÓN DEL JUGADOR: no reinicies la escena ni repitas la respuesta anterior; añade únicamente un avance nuevo y coherente con el estado actual."
         }
-        return lines.joinToString("\\n")
+        return lines.joinToString("\n")
     }
 
     /**
