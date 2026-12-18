@@ -59,10 +59,16 @@ class NarratorTurnControlContextBuilderTest {
             history = listOf(ChatMessage(role = "user", text = "Liana se marcha por el pasillo.")),
             currentAction = "La conversación continúa."
         )
+        val staleAddress = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = "Murray, dame tu informe.")),
+            currentAction = "Camino hacia el bosque."
+        )
 
         assertFalse(unverifiedSpeaker.contains("Liana"))
         assertTrue(playerEstablished.contains("Liana"))
         assertFalse(departed.contains("Liana"))
+        assertFalse(staleAddress.contains("Murray"))
     }
 
     @Test
