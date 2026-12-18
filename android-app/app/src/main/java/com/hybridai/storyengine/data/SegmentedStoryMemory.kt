@@ -230,7 +230,11 @@ data class SegmentedStoryMemory(
                 }
                 appendLine("[${block.category.uppercase()} · ${block.title} · $certaintyLabel]")
                 if (block.owner.isNotBlank()) appendLine("Responsable: ${block.owner}")
-                if (block.knownBy.isNotEmpty()) appendLine("Conocido por: ${block.knownBy.joinToString(", ")}")
+                if (block.knownBy.isNotEmpty()) {
+                    appendLine("Conocido por: ${block.knownBy.joinToString(", ")}")
+                } else if (block.legacyRelationship && block.category.equals("relationship", ignoreCase = true)) {
+                    appendLine("Conocido por: participantes nombrados explícitamente en esta relación heredada")
+                }
                 appendLine(block.content)
                 if (block.tags.isNotEmpty()) appendLine("Etiquetas: ${block.tags.joinToString(", ")}")
                 appendLine()
