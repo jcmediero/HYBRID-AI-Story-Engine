@@ -900,13 +900,6 @@ class MainActivity : FragmentActivity() {
                 val previousNarratorReply = previousAssistantMessages
                     .lastOrNull { it.role == "assistant" && it.segmentKind != ChatSegmentKind.NARRATOR_ASIDE.key }
                     ?.toNarratorContextText().orEmpty()
-                val previousNpcSpeakers = CharacterCatalogContextBuilder.previousNpcSpeakers(
-                    previousAssistantMessages
-                )
-                val characterSceneText = CharacterCatalogContextBuilder.sceneTextForCharacterSelection(
-                    currentPlayerAction = promptText,
-                    previousSpeakerNames = previousNpcSpeakers
-                )
                 val sceneLookupText = SceneMemoryContextBuilder.build(promptText, previousNarratorReply)
                 val priorityCharacterNames = CharacterCatalogContextBuilder.mentionedCanonicalNames(
                     story,
@@ -917,6 +910,12 @@ class MainActivity : FragmentActivity() {
                     history = updated,
                     currentAction = latestPlayerAction,
                     rawCurrentInput = if (addUserMessage || replayExistingUserTurn) promptText else ""
+                )
+                // Only player-established or currently addressed characters may influence
+                // catalog selection; prior Narrator dialogue is not presence evidence.
+                val characterSceneText = CharacterCatalogContextBuilder.sceneTextForCharacterSelection(
+                    currentPlayerAction = promptText,
+                    previousSpeakerNames = sceneCharacterNames
                 )
                 val narratorKnowledge = NarratorKnowledgeContextBuilder.build(
                     story,
