@@ -896,10 +896,18 @@ class MainActivity : FragmentActivity() {
                         vault.writeSegmentedStoryMemory(story.id, memoryArchiveForTurn)
                     }
                 }
-                val previousNarratorReply = updated
-                    .dropLast(if (addUserMessage) 1 else 0)
+                val previousAssistantMessages = updated
+                    .dropLast(if (addUserMessage || replayExistingUserTurn) 1 else 0)
+                val previousNarratorReply = previousAssistantMessages
                     .lastOrNull { it.role == "assistant" && it.segmentKind != ChatSegmentKind.NARRATOR_ASIDE.key }
                     ?.toNarratorContextText().orEmpty()
+                val previousNpcSpeakers = CharacterCatalogContextBuilder.previousNpcSpeakers(
+                    previousAssistantMessages
+                )
+                val characterSceneText = CharacterCatalogContextBuilder.sceneTextForCharacterSelection(
+                    currentPlayerAction = promptText,
+                    previousSpeakerNames = previousNpcSpeakers
+                )
                 val sceneLookupText = SceneMemoryContextBuilder.build(promptText, previousNarratorReply)
                 val priorityCharacterNames = CharacterCatalogContextBuilder.mentionedCanonicalNames(
                     story,
@@ -911,7 +919,8 @@ class MainActivity : FragmentActivity() {
                     memoryArchiveForTurn,
                     sceneLookupText,
                     maxChars = NarratorKnowledgeContextBuilder.DEFAULT_MAX_CHARS,
-                    priorityCharacterNames = priorityCharacterNames
+                    priorityCharacterNames = priorityCharacterNames,
+                    characterProfileNames = (priorityCharacterNames + previousNpcSpeakers).distinct()
                 )
                 val selectedMemoryBlocks = narratorKnowledge.selectedMemoryBlocks
                 val playerInstructions = extractParentheticalInstructions(promptText)
@@ -1008,7 +1017,7 @@ class MainActivity : FragmentActivity() {
                     .joinToString("\n")
                 val characterCatalogContext = CharacterCatalogContextBuilder.build(
                     story = story,
-                    sceneText = sceneLookupText,
+                    sceneText = characterSceneText,
                     maxChars = 2200,
                     priorityNames = priorityCharacterNames
                 )
@@ -2094,7 +2103,7 @@ private fun StoryChatScreen(
             if (before != null) loadOlderSafely(before)
         }
     }
-    Column(Modifier.fillMaxSize().imePadding()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically

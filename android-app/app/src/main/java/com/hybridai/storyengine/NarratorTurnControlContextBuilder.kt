@@ -139,7 +139,10 @@ internal object NarratorTurnControlContextBuilder {
         if (addressed.isNotEmpty()) {
             val names = addressed.joinToString(", ") { it.character.name }
             lines += "INTERLOCUTORES DIRECTOS: $names."
-            lines += "RESPUESTA EN VOZ PROPIA OBLIGATORIA: cada interlocutor debe contestar directamente a la pregunta, petición u orden del jugador mediante diálogo con su identidad. Usa para cada uno el formato [[D:Nombre]]respuesta propia[[/D]], sustituyendo Nombre por su nombre canónico exacto. Si se interpela a varios, incluye un bloque de diálogo independiente para cada uno; no los fusiones en una respuesta colectiva ni sustituyas sus voces por un resumen del Narrador. No repitas la pregunta del jugador. Si un interlocutor no puede responder por una ausencia o impedimento ya establecido en el canon, explica brevemente ese impedimento sin hacerlo aparecer ni inventar una llegada."
+            val requiredSpeakerBlocks = addressed.joinToString(" ") { npc ->
+                "[[D:${npc.character.name}]]respuesta propia de ${npc.character.name}[[/D]]"
+            }
+            lines += "FORMATO DE RESPUESTA OBLIGATORIO: emite un bloque independiente por cada interlocutor, en este orden y con estos nombres canónicos exactos: $requiredSpeakerBlocks. No omitas ni combines voces. Cada NPC responde directamente en voz propia y aporta información, criterio o acción que le corresponda según su ficha y conocimiento. No sustituyas sus respuestas por una paráfrasis del Narrador ni por una descripción de Alexander. No repitas la pregunta. Si un interlocutor está ausente o carece de información, expresa ese impedimento dentro de su propio bloque sin hacerlo aparecer ni inventar datos."
         }
 
         val absent = preparedCharacters.filter { presence[it.character.id] == false }

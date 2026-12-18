@@ -20,9 +20,9 @@ class NarratorTurnControlContextBuilderTest {
             currentAction = "Murray, dame tu informe"
         )
         assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray"))
-        assertTrue(context.contains("RESPUESTA EN VOZ PROPIA OBLIGATORIA"))
-        assertTrue(context.contains("[[D:Nombre]]respuesta propia[[/D]]"))
-        assertTrue(context.contains("No repitas la pregunta del jugador"))
+        assertTrue(context.contains("FORMATO DE RESPUESTA OBLIGATORIO"))
+        assertTrue(context.contains("[[D:Murray]]respuesta propia de Murray[[/D]]"))
+        assertTrue(context.contains("No repitas la pregunta"))
     }
 
     @Test
@@ -33,10 +33,25 @@ class NarratorTurnControlContextBuilderTest {
             currentAction = "Murray y Belfish, vuestro informe sobre la frontera"
         )
         assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray, Belfish"))
-        assertTrue(context.contains("bloque de diálogo independiente para cada uno"))
+        assertTrue(context.contains("bloque independiente por cada interlocutor"))
     }
 
 
+
+    @Test
+    fun coordinatedAddressEmitsAnExplicitSpeakerBlockForEveryNpcInOrder() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Murray y Belfish, informadme"
+        )
+
+        val murrayBlock = context.indexOf("[[D:Murray]]respuesta propia de Murray[[/D]]")
+        val belfishBlock = context.indexOf("[[D:Belfish]]respuesta propia de Belfish[[/D]]")
+        assertTrue(murrayBlock >= 0)
+        assertTrue(belfishBlock > murrayBlock)
+        assertTrue(context.contains("No omitas ni combines voces"))
+    }
 
     @Test
     fun directNpcAddressRecognizesUnpunctuatedReportAndBiographyRequests() {
