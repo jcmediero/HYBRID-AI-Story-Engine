@@ -81,6 +81,23 @@ class NarratorTurnContextTest {
     }
 
     @Test
+    fun boundsLongPlayerActionWhilePreservingItsBeginningAndEnding() {
+        val raw = "INICIO " + "x".repeat(2400) + " ORDEN FINAL: Murray, informa."
+        val excerpt = excerptPlayerActionForPrompt(raw)
+
+        assertTrue(excerpt.length <= 1800)
+        assertTrue(excerpt.startsWith("INICIO"))
+        assertTrue(excerpt.contains("fragmento intermedio omitido"))
+        assertTrue(excerpt.endsWith("ORDEN FINAL: Murray, informa."))
+    }
+
+    @Test
+    fun keepsShortPlayerActionsUnchanged() {
+        val raw = "Murray, informa."
+        assertEquals(raw, excerptPlayerActionForPrompt(raw))
+    }
+
+    @Test
     fun addsSafeFallbackWhenNoContextOrDirectiveExists() {
         val result = buildNarratorTurnMessage(
             continuity = "",
