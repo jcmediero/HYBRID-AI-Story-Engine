@@ -89,4 +89,35 @@ class NarratorPromptBudgeterTest {
         assertEquals(action, result.parts.playerAction)
         assertTrue(result.parts.turnDirective.contains("MANDATORY_DIRECTIVE"))
     }
+
+    @Test
+    fun memoryCompactionPreservesLatestLocationAndKnowledgeRules() {
+        val parts = NarratorPromptParts(
+            continuity = "CONTINUITY " + "c".repeat(500),
+            selectedMemoryBlocks = "OLDER OPTIONAL FACTS " + "o".repeat(300) +
+                "\n[LOCATION · Fortaleza actual · HECHO CONFIRMADO]\n" +
+                "Estado temporal: último dato de ubicación registrado. Solo un evento posterior explícito puede sustituir esta referencia.\n" +
+                "El grupo se encuentra en la Fortaleza actual.\n" +
+                "[EVENT · Escudo · HECHO CONFIRMADO]\n" +
+                "Murray examina el escudo de plata.\n" +
+                "REGLAS DE CERTEZA Y CONOCIMIENTO: no transfieras secretos.",
+            identities = "NPC_IDENTITIES " + "i".repeat(500),
+            turnDirective = "DIRECT SPEAKER: Murray",
+            playerAction = "Murray, ¿qué ves?"
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            NarratorPromptBudgeter.fit(
+                systemPrompt = "SYSTEM",
+                history = emptyList(),
+                parts = parts,
+                maxPromptTokens = 900
+            ) { system, messages -> system.length + messages.sumOf { it.second.length } }
+        }
+
+        assertTrue(result.fits)
+        assertTrue(result.parts.selectedMemoryBlocks.contains("Fortaleza actual"))
+        assertTrue(result.parts.selectedMemoryBlocks.contains("último dato de ubicación registrado"))
+        assertTrue(result.parts.selectedMemoryBlocks.contains("REGLAS DE CERTEZA Y CONOCIMIENTO"))
+    }
 }
