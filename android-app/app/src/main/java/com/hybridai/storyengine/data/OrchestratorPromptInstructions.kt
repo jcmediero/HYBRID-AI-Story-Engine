@@ -17,6 +17,6 @@ internal object OrchestratorPromptInstructions {
         "Meta del jugador no son sucesos ni órdenes de memoria. " +
         "character_developments: solo cambios temporales observables con evidencia; nunca rasgos permanentes ni protagonista. " +
         "Devuelve solo JSON con memory_blocks y character_developments; no repitas memoria previa; máximo 2 bloques. Sin novedades, listas vacías. " +
-        "Cada bloque requiere category, owner, title, content, confidence (confirmed|hypothesis|unknown), importance, known_by y tags. " +
+        "Cada bloque requiere category, owner, title, content, confidence (confirmed|hypothesis|unknown), importance 1-5, known_by y tags. " +
         """{"memory_blocks":[],"character_developments":[]}"""
 }
