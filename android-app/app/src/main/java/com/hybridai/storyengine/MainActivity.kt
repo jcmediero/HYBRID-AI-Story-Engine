@@ -1022,11 +1022,17 @@ class MainActivity : FragmentActivity() {
                     maxChars = 2200,
                     priorityNames = priorityCharacterNames
                 )
+                val sceneCharacterNames = NarratorTurnControlContextBuilder.sceneCharacterNames(
+                    characters = story.characters,
+                    history = updated,
+                    currentAction = latestPlayerAction,
+                    rawCurrentInput = if (addUserMessage || replayExistingUserTurn) promptText else ""
+                )
                 val characterIdentityContext = CharacterIdentityContextBuilder.build(
                     characters = story.characters,
                     archive = memoryArchiveForTurn,
                     personality = personalityMemory,
-                    activeCharacterNames = (priorityCharacterNames + previousNpcSpeakers).distinct(),
+                    activeCharacterNames = (priorityCharacterNames + previousNpcSpeakers + sceneCharacterNames).distinct(),
                     maxChars = 1800
                 )
                 val combinedIdentityContext = listOf(
