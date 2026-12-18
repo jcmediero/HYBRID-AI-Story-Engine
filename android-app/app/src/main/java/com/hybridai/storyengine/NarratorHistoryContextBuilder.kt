@@ -5,7 +5,7 @@ package com.hybridai.storyengine
  *
  * The archive remains complete. This projection keeps more conversational turns
  * than the former eight-message/1,400-character window while trimming only the
- * oldest retained content and preserving the beginning of each message.
+ * oldest retained content and preserving both the beginning and the end of clipped messages.
  */
 internal object NarratorHistoryContextBuilder {
     const val DEFAULT_MAX_MESSAGES = 12
@@ -24,11 +24,21 @@ internal object NarratorHistoryContextBuilder {
             if (remaining <= 0 || content.isBlank()) {
                 null
             } else {
-                val excerpt = content.take(remaining)
+                val excerpt = preserveEdges(content, remaining)
                 remaining -= excerpt.length
                 role to excerpt
             }
         }
         return selected.asReversed()
+    }
+
+    private fun preserveEdges(content: String, maxChars: Int): String {
+        if (content.length <= maxChars) return content
+        val marker = "\n[… ]\n".replace(" ", "")
+        if (maxChars <= marker.length) return content.takeLast(maxChars)
+        val retainedChars = maxChars - marker.length
+        val headChars = (retainedChars + 1) / 2
+        val tailChars = retainedChars - headChars
+        return content.take(headChars) + marker + content.takeLast(tailChars)
     }
 }
