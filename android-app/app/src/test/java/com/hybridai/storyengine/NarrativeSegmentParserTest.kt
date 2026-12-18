@@ -138,6 +138,38 @@ class NarrativeSegmentParserTest {
         assertEquals("El guardia mira hacia la puerta.", parts.single().text)
     }
 
+
+    @Test
+    fun singleBracketClosingMarkerEndsSpeakerBeforeTheNextNpc() {
+        val parts = splitNarrativeSegments(
+            "[[D:Murray]]La frontera está debilitada.[/D] " +
+                "[[D:Belfish]]Propongo reforzar el flanco sur.[/D]"
+        )
+
+        assertEquals(2, parts.size)
+        assertEquals(ChatSegmentKind.CHARACTER_DIALOGUE.key, parts[0].kind)
+        assertEquals("Murray", parts[0].speakerName)
+        assertEquals("La frontera está debilitada.", parts[0].text)
+        assertEquals(ChatSegmentKind.CHARACTER_DIALOGUE.key, parts[1].kind)
+        assertEquals("Belfish", parts[1].speakerName)
+        assertEquals("Propongo reforzar el flanco sur.", parts[1].text)
+    }
+
+    @Test
+    fun singleBracketOpeningAndClosingMarkersKeepSpeakerAttribution() {
+        val parts = splitNarrativeSegments(
+            "[D:Murray]Necesitamos más exploradores.[/D] " +
+                "[D:Belfish]Yo reforzaría las murallas.[/D]"
+        )
+
+        assertEquals(2, parts.size)
+        assertEquals("Murray", parts[0].speakerName)
+        assertEquals("Necesitamos más exploradores.", parts[0].text)
+        assertEquals("Belfish", parts[1].speakerName)
+        assertEquals("Yo reforzaría las murallas.", parts[1].text)
+        assertTrue(parts.all { it.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key })
+    }
+
     @Test
     fun ordinaryBracketedWordsAreNotTreatedAsProtocolMarkers() {
         val parts = splitNarrativeSegments("El cartel dice [Día de mercado].")
