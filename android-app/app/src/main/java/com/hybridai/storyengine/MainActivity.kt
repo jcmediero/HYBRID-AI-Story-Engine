@@ -1337,23 +1337,41 @@ class MainActivity : FragmentActivity() {
                             maxChars = 600
                         )
                         val memoryInstructions = OrchestratorPromptInstructions.toPromptText()
-                        val memoryPrompt = OrchestratorPromptBudgeter.build(
-                            instructions = memoryInstructions,
-                            pendingEvents = pendingHistory,
-                            optionalSections = listOf(
-                                OrchestratorPromptBudgeter.OptionalSection(
-                                    "INSTRUCCIONES DEL JUGADOR",
-                                    playerInstructions.joinToString("\n").ifBlank { "Ninguna." },
-                                    350
+                        val orchestratorContextWindow = engine.contextWindow(EngineRole.ORCHESTRATOR)
+                        val orchestratorOutputReserve = engine.maxGenerationTokens(EngineRole.ORCHESTRATOR)
+                        val orchestratorPromptLimit = (
+                            orchestratorContextWindow - orchestratorOutputReserve - NarratorPromptBudgeter.CONTEXT_SAFETY_MARGIN
+                        ).coerceAtLeast(1)
+                        val orchestratorBudget = withContext(Dispatchers.IO) {
+                            OrchestratorPromptBudgeter.fitToTokenBudget(
+                                instructions = memoryInstructions,
+                                pendingEvents = pendingHistory,
+                                optionalSections = listOf(
+                                    OrchestratorPromptBudgeter.OptionalSection(
+                                        "INSTRUCCIONES DEL JUGADOR",
+                                        playerInstructions.joinToString("\n").ifBlank { "Ninguna." },
+                                        350
+                                    ),
+                                    OrchestratorPromptBudgeter.OptionalSection("PREMISA", story.premise, 200),
+                                    OrchestratorPromptBudgeter.OptionalSection("TRASFONDO INICIAL", story.characterBackground, 200),
+                                    OrchestratorPromptBudgeter.OptionalSection("ESTADO PREVIO", memoryBeforeTurn.toPromptText(), 450),
+                                    OrchestratorPromptBudgeter.OptionalSection("BLOQUES RELEVANTES", orchestratorBlocks.toString(), 450),
+                                    OrchestratorPromptBudgeter.OptionalSection("CONTEXTO RECIENTE", recentHistory.ifBlank { "Ninguno." }, 300),
+                                    OrchestratorPromptBudgeter.OptionalSection("STORYLINE (guía flexible)", story.storyline, 350)
                                 ),
-                                OrchestratorPromptBudgeter.OptionalSection("PREMISA", story.premise, 200),
-                                OrchestratorPromptBudgeter.OptionalSection("TRASFONDO INICIAL", story.characterBackground, 200),
-                                OrchestratorPromptBudgeter.OptionalSection("ESTADO PREVIO", memoryBeforeTurn.toPromptText(), 450),
-                                OrchestratorPromptBudgeter.OptionalSection("BLOQUES RELEVANTES", orchestratorBlocks.toString(), 450),
-                                OrchestratorPromptBudgeter.OptionalSection("CONTEXTO RECIENTE", recentHistory.ifBlank { "Ninguno." }, 300),
-                                OrchestratorPromptBudgeter.OptionalSection("STORYLINE (guía flexible)", story.storyline, 350)
+                                maxPromptTokens = orchestratorPromptLimit,
+                                countTokens = { prompt -> engine.countPromptTokens(prompt, EngineRole.ORCHESTRATOR) }
                             )
-                        )
+                        }
+                        if (!orchestratorBudget.fits) {
+                            throw PromptBudgetExceededException(
+                                promptTokens = orchestratorBudget.promptTokens,
+                                maximumPromptTokens = orchestratorPromptLimit,
+                                contextTokens = orchestratorContextWindow,
+                                reservedOutputTokens = orchestratorOutputReserve
+                            )
+                        }
+                        val memoryPrompt = orchestratorBudget.prompt
                         if (!mayStartOrchestratorWork(
                                 turnIsCurrent = turnGate.isCurrent(thisTurnId),
                                 storyIsActive = activeStory?.id == story.id,
