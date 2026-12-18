@@ -257,89 +257,6 @@ std::string from_java(JNIEnv * env, jstring value) {
     env->ReleaseStringUTFChars(value, chars);
     return result;
 }
-
-#ifdef HYBRID_WITH_LLAMA_CPP
-std::string format_prompt_for_model(ModelSession & s, const std::string & input) {
-    std::string system_prompt;
-    std::vector<std::string> message_roles;
-    std::vector<std::string> message_contents;
-    const bool structured_chat = parse_structured_chat(
-        input, system_prompt, message_roles, message_contents);
-    if (input.rfind("HYBRID_CHAT_V1\n", 0) == 0 && !structured_chat) {
-        throw std::runtime_error("El paquete de conversación estructurada está incompleto o corrupto.");
-    }
-    
-    std::string formatted_input = input;
-    const char * chat_template = llama_model_chat_template(s.model, nullptr);
-    if (chat_template && chat_template[0] != '\0') {
-        std::vector<std::string> template_roles;
-        std::vector<std::string> template_contents;
-        if (structured_chat) {
-            template_roles.reserve(message_roles.size() + 1);
-            template_contents.reserve(message_contents.size() + 1);
-            template_roles.emplace_back("system");
-            template_contents.emplace_back(system_prompt);
-            for (size_t i = 0; i < message_roles.size(); ++i) {
-                template_roles.push_back(message_roles[i]);
-                template_contents.push_back(message_contents[i]);
-            }
-            // Qwen3 defaults to an internal-thinking phase. Request direct
-            // narrative output on the final user turn without changing sampling.
-            if (template_roles.back() == "user") {
-                template_contents.back().append("\n/no_think");
-            } else {
-                template_roles.emplace_back("user");
-                template_contents.emplace_back("/no_think");
-            }
-        } else {
-            template_roles.emplace_back("user");
-            template_contents.emplace_back(input + "\n/no_think");
-        }
-        std::vector<llama_chat_message> chat_messages;
-        chat_messages.reserve(template_roles.size());
-        for (size_t i = 0; i < template_roles.size(); ++i) {
-            chat_messages.push_back({template_roles[i].c_str(), template_contents[i].c_str()});
-        }
-        size_t buffer_size = std::max<size_t>(input.size() * 2 + 512, 2048);
-        std::vector<char> chat_buffer(buffer_size);
-        int32_t formatted_size = llama_chat_apply_template(
-            chat_template, chat_messages.data(), static_cast<int32_t>(chat_messages.size()),
-            true, chat_buffer.data(), static_cast<int32_t>(chat_buffer.size()));
-        if (formatted_size > 0) {
-            if (static_cast<size_t>(formatted_size) >= chat_buffer.size()) {
-                chat_buffer.resize(static_cast<size_t>(formatted_size) + 1);
-                formatted_size = llama_chat_apply_template(
-                    chat_template, chat_messages.data(), static_cast<int32_t>(chat_messages.size()),
-                    true, chat_buffer.data(), static_cast<int32_t>(chat_buffer.size()));
-            }
-            if (formatted_size > 0) {
-                formatted_input.assign(chat_buffer.data(), static_cast<size_t>(formatted_size));
-            }
-        }
-    } else if (structured_chat) {
-        formatted_input = "SYSTEM: " + system_prompt + "\n";
-        for (size_t i = 0; i < message_roles.size(); ++i) {
-            formatted_input += message_roles[i] + ": " + message_contents[i] + "\n";
-        }
-    }
-    if (structured_chat && chat_template && formatted_input == input) {
-        throw std::runtime_error("La plantilla de chat GGUF no pudo procesar los mensajes estructurados.");
-    }
-    return formatted_input;
-}
-
-std::vector<llama_token> tokenize_prompt(const llama_vocab * vocab, const std::string & formatted_input) {
-    const int cap = std::max(512, static_cast<int>(formatted_input.size()) * 4 + 16);
-    std::vector<llama_token> tokens(static_cast<size_t>(cap));
-    const int n_prompt = llama_tokenize(vocab, formatted_input.c_str(),
-        static_cast<int32_t>(formatted_input.size()), tokens.data(),
-        static_cast<int32_t>(tokens.size()), true, true);
-    if (n_prompt < 0) throw std::runtime_error("El prompt supera el límite de tokenización.");
-    tokens.resize(static_cast<size_t>(n_prompt));
-    return tokens;
-}
-#endif
-
 }
 
 extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM * vm, void *) {
@@ -420,8 +337,89 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
         g_sessions.emplace(handle, std::move(session));
         g_last_error.clear();
         return handle;
-    }        const std::string formatted_input = format_prompt_for_model(s, input);
-ava_stage) env->DeleteLocalRef(java_stage);
+    } catch (const std::exception & e) {
+        g_last_error = e.what(); return 0;
+    }
+#endif
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeWarmup(
+    JNIEnv * env, jobject, jlong handle) {
+#ifndef HYBRID_WITH_LLAMA_CPP
+    (void)handle;
+    return to_java(env, "precalentamiento no disponible: motor nativo ausente");
+#else
+    std::lock_guard<std::mutex> lock(g_mutex);
+    auto found = g_sessions.find(handle);
+    if (found == g_sessions.end() || !found->second->context || !found->second->vocab) {
+        return to_java(env, "precalentamiento omitido: modelo no disponible");
+    }
+    ModelSession & session = *found->second;
+    const llama_token bos = llama_vocab_bos(session.vocab);
+    if (bos < 0) {
+        return to_java(env, "precalentamiento omitido: el vocabulario no declara BOS");
+    }
+    llama_batch batch = llama_batch_init(1, 0, 1);
+    if (!batch.token) {
+        return to_java(env, "precalentamiento omitido: no se pudo reservar el lote");
+    }
+    batch.n_tokens = 1;
+    batch.token[0] = bos;
+    batch.pos[0] = 0;
+    batch.n_seq_id[0] = 1;
+    batch.seq_id[0][0] = 0;
+    batch.logits[0] = true;
+    const auto started = std::chrono::steady_clock::now();
+    const int status = llama_decode(session.context, batch);
+    const auto finished = std::chrono::steady_clock::now();
+    session.warmup_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        finished - started).count();
+    session.warmup_completed = status == 0;
+    llama_batch_free(batch);
+    // Warm-up must never become part of the user's conversation or KV prefix.
+    llama_memory_clear(llama_get_memory(session.context), true);
+    session.cached_prompt_tokens.clear();
+    session.cache_valid = false;
+    if (status != 0) {
+        return to_java(env, "precalentamiento no completado (código " +
+            std::to_string(status) + ", " + std::to_string(session.warmup_ms) + " ms)");
+    }
+    return to_java(env, "precalentamiento completado: " +
+        std::to_string(session.warmup_ms) + " ms");
+#endif
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
+    JNIEnv * env, jobject, jlong handle, jstring prompt, jint max_tokens, jfloat temperature, jobject callback) {
+#ifndef HYBRID_WITH_LLAMA_CPP
+    (void)handle; (void)prompt; (void)max_tokens; (void)temperature; (void)callback;
+    return to_java(env, "HYBRID_NATIVE_ERROR: llama.cpp no está integrado; no se puede generar texto.");
+#else
+    const auto request_started = std::chrono::steady_clock::now();
+    std::lock_guard<std::mutex> lock(g_mutex);
+    ModelSession * active_session = nullptr;
+    try {
+        auto found = g_sessions.find(handle);
+        if (found == g_sessions.end()) throw std::runtime_error("Handle de modelo no válido.");
+        ModelSession & s = *found->second;
+        active_session = &s;
+        g_last_metrics.clear();
+        jclass callback_class = callback ? env->GetObjectClass(callback) : nullptr;
+        jmethodID progress_method = callback_class
+            ? env->GetMethodID(callback_class, "onProgress", "(Ljava/lang/String;Ljava/lang/String;)V")
+            : nullptr;
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            progress_method = nullptr;
+        }
+        auto report = [&](const std::string & stage, const std::string & text) {
+            if (!callback || !progress_method) return;
+            jstring java_stage = to_java(env, stage);
+            jstring java_text = to_java(env, text);
+            if (java_stage && java_text) env->CallVoidMethod(callback, progress_method, java_stage, java_text);
+            if (java_stage) env->DeleteLocalRef(java_stage);
             if (java_text) env->DeleteLocalRef(java_text);
             if (env->ExceptionCheck()) env->ExceptionClear();
         };
@@ -499,7 +497,12 @@ ava_stage) env->DeleteLocalRef(java_stage);
         }
 
         const auto tokenization_started = std::chrono::steady_clock::now();
-        std::vector<llama_token> tokens = tokenize_prompt(s.vocab, formatted_input);
+        const int cap = std::max(512, static_cast<int>(formatted_input.size()) * 4 + 16);
+        std::vector<llama_token> tokens(static_cast<size_t>(cap));
+        const int n_prompt = llama_tokenize(s.vocab, formatted_input.c_str(), static_cast<int32_t>(formatted_input.size()),
+                                             tokens.data(), static_cast<int32_t>(tokens.size()), true, true);
+        if (n_prompt < 0) throw std::runtime_error("El prompt supera el límite de tokenización.");
+        tokens.resize(static_cast<size_t>(n_prompt));
         const auto tokenization_finished = std::chrono::steady_clock::now();
         const auto tokenization_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
             tokenization_finished - tokenization_started).count();
