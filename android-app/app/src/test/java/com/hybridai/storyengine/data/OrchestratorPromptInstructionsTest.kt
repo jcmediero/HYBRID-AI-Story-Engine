@@ -16,7 +16,8 @@ class OrchestratorPromptInstructionsTest {
             "Meta del jugador",
             "location",
             "character es solo ficha propia",
-            "known_by vacío significa público"
+            "known_by vacío significa público",
+            "importance 1-5"
         ).forEach { assertTrue("Missing contract term: $it", prompt.contains(it)) }
     }
 }
