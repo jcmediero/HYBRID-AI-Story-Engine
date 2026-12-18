@@ -73,7 +73,7 @@ internal object NarratorTurnControlContextBuilder {
     private val WHITESPACE_PATTERN = Regex("\\s+")
 
     private val PRIVATE_INTERACTION_PATTERN = Regex(
-        "\\b(?:al oido|en privado|a solas|en voz baja|susurra|susurrando|confidencial|que nadie mas escuche|sin que los demas escuchen|sin que nadie escuche)\\b"
+        "\\b(?:al oido|en privado|en secreto|a solas|en voz baja|susurra|susurrando|confidencial|confidencialmente|que nadie mas escuche|que nadie oiga|que nadie escuche|sin que los demas escuchen|sin que nadie escuche|sin que nadie se entere|no quiero que los demas oigan)\\b"
     )
     private val SHORT_VOCATIVE_PREFIX_PATTERN = Regex(
         "(?:^|[,;]\\s*)([\\p{L}]{3,})(?=\\s*(?:[,!:]|\\s+(?:haz|haced|hagan|ven|venid|venga|acercate|acercaos|escucha|escuchad|responde|responded|informame|informadme|cuentame|contadme|dime|decidme|explicame|explicadme|hablame|habladme)\\b))"
@@ -494,7 +494,7 @@ internal object NarratorTurnControlContextBuilder {
                 "(?<![\\p{L}\\p{N}])$escaped(?![\\p{L}\\p{N}])\\s+(?:responde|responded|respondeis|dime|dame|decid|di|informa|informe|reporta|reporte|habla|hablad|necesito|quiero|acompaname|acompanadme|ven|venid|guia|guiad|vigila|vigilad|explica|explicame|cuentame|contesta|contestad|informadme|informame|informenme|reportadme|reportame|hablame|habladme|decidme|contadme|ataca|atacad|destruye|destruid|destruyan|defiende|defended|defiendan|protege|proteged|refuerza|reforzad|investiga|investigad|comunica|comunicad|convoca|convocad|envia|enviad|asigna|asignad|marcha|marchad|marchen|retira|retirad|al oido|en privado|a solas|ahora\\s+(?:tu|vosotros|vosotras|ustedes))\\b"
             ),
             explicitReference = Regex(
-                "\\b(?:me dirijo a|pregunto a|hablo con|le digo a|digo a|ordeno a|pido a|le pido a|solicito a|le solicito a|me acerco a|me aproximo a|susurro a|le susurro a|llamo a|converso con|hablo en privado con|hablo al oido con)\\s+$escaped(?![\\p{L}\\p{N}])"
+                "\\b(?:me dirijo a|pregunto a|preguntarle a|le pregunto a|hablo con|hablar con|quiero hablar con|necesito hablar con|converso con|conversar con|le digo a|decirle a|digo a|ordeno a|pido a|pedirle a|le pido a|solicito a|le solicito a|me acerco a|me aproximo a|susurro a|susurrar a|susurrarle a|le susurro a|llamo a|hablo en privado con|hablar en privado con|hablo al oido con|hablar al oido con)\\s+$escaped(?![\\p{L}\\p{N}])"
             )
         )
     }
