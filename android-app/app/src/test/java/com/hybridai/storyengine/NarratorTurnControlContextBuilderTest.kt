@@ -693,4 +693,51 @@ class NarratorTurnControlContextBuilderTest {
         assertTrue(privateTargets.isEmpty())
         assertFalse(context.contains("INTERACCIÓN PRIVADA"))
     }
+    @Test
+    fun operationalOrdersActivateFidelityForCommonUnlistedVerbs() {
+        val commands = listOf(
+            "Prepara tres destacamentos.",
+            "Despliega ochocientos soldados.",
+            "Construye defensas en la entrada norte.",
+            "Recluta nuevos exploradores.",
+            "Reúne a los capitanes.",
+            "Negocia una tregua.",
+            "Escolta a los prisioneros.",
+            "Captura al mensajero.",
+            "Evacúa la fortaleza.",
+            "Reparte los suministros.",
+            "Reagrupa las tropas.",
+            "Mantén la posición.",
+            "Custodia el arsenal."
+        )
+
+        commands.forEach { command ->
+            val context = NarratorTurnControlContextBuilder.build(
+                characters = characters,
+                history = emptyList(),
+                currentAction = command,
+                rawCurrentInput = command
+            )
+            assertTrue(
+                "La orden no activó la fidelidad: $command",
+                context.contains("FIDELIDAD A LAS ÓRDENES")
+            )
+        }
+    }
+
+    @Test
+    fun orderFidelityDirectiveKeepsAllocationAndDestinationRequirements() {
+        val command = "Gudran, despliega 800 soldados en la entrada norte antes del anochecer."
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters + com.hybridai.storyengine.data.StoryCharacter(id = "gudran", name = "Gudran"),
+            history = emptyList(),
+            currentAction = command,
+            rawCurrentInput = command
+        )
+
+        assertTrue(context.contains("FIDELIDAD A LAS ÓRDENES"))
+        assertTrue(context.contains("destinatarios, objetivo, cantidades"))
+        assertTrue(context.contains("destino y plazo"))
+    }
+
 }
