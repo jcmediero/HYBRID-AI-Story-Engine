@@ -267,13 +267,16 @@ internal object NarratorTurnControlContextBuilder {
                             other.normalized != name.normalized && other.boundary.containsMatchIn(between)
                         }
                         val coordinatedGroup = anotherCharacter && containsOnlyCoordinatedNames(between, allNames)
+                        val bringsAnotherCharacter = anotherCharacter &&
+                            Regex("\\b(?:va a por|fue a por|vuelve con|regresa con)\\b").containsMatchIn(between) &&
+                            verb.pattern.pattern.contains("trae")
                         val reportedAction = MARKED_REPORT_PATTERN.containsMatchIn(between)
                         val precedingClause = before.substringAfterLast('.', before)
                             .substringAfterLast(';').substringAfterLast(':')
                         val reportedByAnother = allNames.any { other ->
                             other.normalized != name.normalized && other.boundary.containsMatchIn(precedingClause)
                         } && MARKED_REPORT_PATTERN.containsMatchIn(precedingClause)
-                        if ((!anotherCharacter || coordinatedGroup) && !reportedAction && !reportedByAnother &&
+                        if ((!anotherCharacter || coordinatedGroup || bringsAnotherCharacter) && !reportedAction && !reportedByAnother &&
                             !between.trim().endsWith("no") && !between.trim().endsWith("nunca")
                         ) {
                             events += Event(nameMatch.range.first + afterMatch.range.first, verb.present)
