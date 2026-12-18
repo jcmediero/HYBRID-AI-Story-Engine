@@ -16,7 +16,8 @@ internal object NarratorKnowledgeContextBuilder {
         archive: SegmentedStoryMemory,
         sceneText: String,
         maxChars: Int = DEFAULT_MAX_CHARS,
-        priorityCharacterNames: List<String> = emptyList()
+        priorityCharacterNames: List<String> = emptyList(),
+        characterProfileNames: List<String>? = null
     ): NarratorKnowledgeContext {
         val knownNames = (
             listOf(story.characterName) +
@@ -28,7 +29,8 @@ internal object NarratorKnowledgeContextBuilder {
             catalogAwareSceneText,
             knownNames,
             maxChars,
-            priorityCharacterNames = priorityCharacterNames
+            priorityCharacterNames = priorityCharacterNames,
+            characterProfileNames = characterProfileNames
         )
         val hasCanon = memory.summary.isNotBlank() ||
             memory.characters.isNotEmpty() ||
