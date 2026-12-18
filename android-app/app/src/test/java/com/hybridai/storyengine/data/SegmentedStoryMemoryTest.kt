@@ -734,4 +734,37 @@ class SegmentedStoryMemoryTest {
         assertTrue(!result.contains("Dato sin clasificar"))
     }
 
+
+    @Test
+    fun latestLocationIsPrioritizedAndUnmentionedHistoricalLocationsAreNotInjected() {
+        val oldLocation = StoryMemoryBlock(
+            id = "old-location", category = "location", title = "Aldea vieja",
+            content = "El grupo estuvo anteriormente en la aldea vieja.", importance = 5,
+            updatedAt = 100L
+        )
+        val latestLocation = StoryMemoryBlock(
+            id = "latest-location", category = "location", title = "Fortaleza actual",
+            content = "El grupo se encuentra en la Fortaleza actual.", importance = 1,
+            updatedAt = 200L
+        )
+        val relevantEvent = StoryMemoryBlock(
+            id = "shield-event", category = "event", title = "Escudo de plata",
+            content = "Murray examina el escudo de plata.", importance = 5,
+            updatedAt = 300L
+        )
+
+        val result = SegmentedStoryMemory(listOf(oldLocation, latestLocation, relevantEvent))
+            .selectForScene(
+                sceneText = "Murray pregunta por el escudo.",
+                knownCharacterNames = listOf("Alexander", "Murray"),
+                priorityCharacterNames = listOf("Alexander", "Murray"),
+                characterProfileNames = emptyList(),
+                maxChars = 1000
+            )
+
+        assertTrue(result.contains("Fortaleza actual"))
+        assertTrue(!result.contains("Aldea vieja"))
+        assertTrue(result.indexOf("Fortaleza actual") < result.indexOf("Escudo de plata"))
+        assertTrue(result.contains("último dato de ubicación registrado"))
+    }
 }
