@@ -176,6 +176,15 @@ class NarrativeSegmentParserTest {
         assertTrue(parts.single().text.contains("[Día de mercado]"))
     }
 
+
+    @Test
+    fun markerPrefixInsideAnOrdinaryBracketedWordIsNotTreatedAsAClosingTag() {
+        val parts = splitNarrativeSegments("El símbolo [[/Demon]] está grabado en la puerta.")
+        assertEquals(1, parts.size)
+        assertTrue(parts.single().text.contains("[[/Demon]]"))
+        assertEquals(ChatSegmentKind.NARRATION.key, parts.single().kind)
+    }
+
     @Test
     fun narratorContextKeepsSpeakerAttributionWithoutProtocolMarkers() {
         val dialogue = com.hybridai.storyengine.data.ChatMessage(
