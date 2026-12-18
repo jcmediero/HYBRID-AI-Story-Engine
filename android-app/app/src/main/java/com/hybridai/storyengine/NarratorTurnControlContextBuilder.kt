@@ -98,21 +98,27 @@ internal object NarratorTurnControlContextBuilder {
         }
 
         val presence = linkedMapOf<String, Boolean>()
+        val pendingSummons = linkedSetOf<String>()
         playerTexts.forEach { text ->
             val normalized = normalize(text)
+            explicitlySummonedCharacterIds(normalized, preparedCharacters).forEach { characterId ->
+                presence[characterId] = false
+                pendingSummons += characterId
+            }
             if (isExclusivePair(normalized)) {
                 preparedCharacters.forEach { prepared ->
-                    presence[prepared.character.id] =
-                        prepared.names.any { it.boundary.containsMatchIn(normalized) }
+                    val isPresent = prepared.names.any { it.boundary.containsMatchIn(normalized) }
+                    presence[prepared.character.id] = isPresent
+                    if (isPresent) pendingSummons.remove(prepared.character.id)
                 }
             } else {
                 preparedCharacters.forEach { prepared ->
                     val event = latestPresenceEvent(normalized, prepared.names, allNames)
-                    if (event != null) presence[prepared.character.id] = event
+                    if (event != null) {
+                        presence[prepared.character.id] = event
+                        if (event) pendingSummons.remove(prepared.character.id)
+                    }
                 }
-            }
-            explicitlySummonedCharacterIds(normalized, preparedCharacters).forEach { characterId ->
-                presence[characterId] = false
             }
         }
 
@@ -138,8 +144,12 @@ internal object NarratorTurnControlContextBuilder {
 
         val absent = preparedCharacters.filter { presence[it.character.id] == false }
         val present = preparedCharacters.filter { presence[it.character.id] == true }
+        val awaitingArrival = preparedCharacters.filter { it.character.id in pendingSummons && presence[it.character.id] == false }
         if (absent.isNotEmpty()) {
             lines += "FUERA DE ESCENA SEGÚN LA ÚLTIMA ACCIÓN DEL JUGADOR: ${absent.joinToString(", ") { it.character.name }}. No los hagas aparecer, hablar ni actuar en esta escena hasta que el jugador establezca explícitamente su regreso o entrada."
+        }
+        if (awaitingArrival.isNotEmpty()) {
+            lines += "CONVOCATORIA PENDIENTE DEL JUGADOR: ${awaitingArrival.joinToString(", ") { it.character.name }}. La orden solicita traerlos a esta escena; narra que la convocatoria se pone en marcha o un impedimento coherente, pero no finjas que ya han llegado ni les atribuyas diálogo antes de su entrada."
         }
         if (present.isNotEmpty() && isExclusivePair(normalize(rawCurrentInput.ifBlank { currentAction }))) {
             lines += "ÚNICOS PERSONAJES DEL REPARTO PRESENTES EN ESTA ESCENA: ${present.joinToString(", ") { it.character.name }}. Respeta esta exclusividad."
