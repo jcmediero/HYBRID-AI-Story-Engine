@@ -815,7 +815,6 @@ class MainActivity : FragmentActivity() {
                     return@launch
                 }
                 val identityContinuity = narrativeMemory.toPromptText()
-                val personalityContinuity = personalityMemory.toPromptText()
                 recordActivity(story.id, "Narrador iniciado", if (isOpening) "Apertura de historia" else if (isContinuation) "Continuación" else "Nueva intervención")
                 val continuityTrigger = shouldUpdateContinuity(promptText, storyMemory)
                 val backgroundClueTrigger = !isOpening && !isContinuation &&
@@ -1044,7 +1043,8 @@ class MainActivity : FragmentActivity() {
                     continuity = if (hasCanonicalContinuity) continuity else "",
                     selectedMemoryBlocks = selectedMemoryBlocks,
                     identities = combinedIdentityContext,
-                    personality = if (personalityMemory.hasContent) personalityContinuity else "",
+                    // Personality directives and approved evolution are already projected per NPC in characterIdentityContext.
+                    personality = "",
                     playerInstructions = narratorInstructions,
                     turnDirective = turnDirective,
                     playerAction = latestPlayerAction
@@ -1101,7 +1101,6 @@ class MainActivity : FragmentActivity() {
                 if (hasCanonicalContinuity) promptSections["CONTINUIDAD"] = continuity
                 if (selectedMemoryBlocks.isNotBlank()) promptSections["MEMORIA_SEGMENTADA"] = selectedMemoryBlocks
                 if (combinedIdentityContext.isNotBlank()) promptSections["IDENTIDADES"] = combinedIdentityContext
-                if (personalityMemory.directives.isNotEmpty()) promptSections["PERSONALIDAD"] = personalityContinuity
                 if (narratorInstructions.isNotEmpty()) {
                     promptSections["INSTRUCCIONES"] = narratorInstructions.joinToString("\n")
                 }
