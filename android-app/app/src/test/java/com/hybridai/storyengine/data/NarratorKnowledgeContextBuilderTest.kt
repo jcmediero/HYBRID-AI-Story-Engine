@@ -118,7 +118,7 @@ class NarratorKnowledgeContextBuilderTest {
                     owner = "Liana",
                     title = "Secreto de la corte",
                     content = "Liana conoce la identidad del heredero.",
-                    knownBy = listOf("Liana")
+                    knownBy = listOf("La consejera")
                 )
             )
         val context = NarratorKnowledgeContextBuilder.build(
