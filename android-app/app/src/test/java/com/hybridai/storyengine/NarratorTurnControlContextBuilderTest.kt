@@ -97,6 +97,23 @@ class NarratorTurnControlContextBuilderTest {
     }
 
     @Test
+    fun negatedPresenceAndDepartureStatementsInvertSceneMembership() {
+        val explicitlyNotPresent = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = "Murray aparece ante mí.")),
+            currentAction = "Murray no está aquí."
+        )
+        val explicitlyNotLeaving = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = "Murray se marcha.")),
+            currentAction = "Murray no se marcha."
+        )
+
+        assertFalse(explicitlyNotPresent.contains("Murray"))
+        assertTrue(explicitlyNotLeaving.contains("Murray"))
+    }
+
+    @Test
     fun directAddressDoesNotReactivateAnNpcExplicitlyOutOfScene() {
         val history = listOf(ChatMessage(role = "user", text = "Liana se marcha por el pasillo."))
         val absentCall = NarratorTurnControlContextBuilder.sceneCharacterNames(
