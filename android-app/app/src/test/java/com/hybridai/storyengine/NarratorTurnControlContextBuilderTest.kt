@@ -740,4 +740,72 @@ class NarratorTurnControlContextBuilderTest {
         assertTrue(context.contains("destino y plazo"))
     }
 
+    @Test
+    fun ordinaryMovementTowardSomeoneOrSomethingDoesNotRemoveNpcFromScene() {
+        val descriptions = listOf(
+            "Murray se dirige hacia la ventana.",
+            "Murray se dirige a Belfish para hablar con él.",
+            "Murray se aleja unos pasos de la mesa."
+        )
+
+        descriptions.forEach { description ->
+            val context = NarratorTurnControlContextBuilder.build(
+                characters = characters,
+                history = listOf(ChatMessage(role = "user", text = description)),
+                currentAction = "La conversación continúa."
+            )
+            assertFalse(
+                "El movimiento local no debe sacar a Murray de escena: $description",
+                context.contains("FUERA DE ESCENA")
+            )
+        }
+    }
+
+    @Test
+    fun explicitPlayerMovementOrderStillMarksNpcAsLeavingCurrentScene() {
+        val command = "Murray, dirígete a la sala oeste y reúne a los guardias."
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = command)),
+            currentAction = command
+        )
+
+        assertTrue(context.contains("FUERA DE ESCENA"))
+        assertTrue(context.contains("Murray"))
+    }
+
+    @Test
+    fun visualPerceptionPhrasesDoNotMarkNpcAsDeparted() {
+        val descriptions = listOf(
+            "Murray ve a la ventana desde su asiento.",
+            "Murray ve al capitán desde el balcón.",
+            "Murray ve hacia el horizonte."
+        )
+
+        descriptions.forEach { description ->
+            val context = NarratorTurnControlContextBuilder.build(
+                characters = characters,
+                history = listOf(ChatMessage(role = "user", text = description)),
+                currentAction = "La conversación continúa."
+            )
+            assertFalse(
+                "Una descripción visual no debe sacar a Murray de escena: $description",
+                context.contains("FUERA DE ESCENA")
+            )
+        }
+    }
+
+    @Test
+    fun explicitVocativeMovementUsingVeAStillMarksNpcAsDeparted() {
+        val command = "Murray, ve a la sala oeste."
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = command)),
+            currentAction = command
+        )
+
+        assertTrue(context.contains("FUERA DE ESCENA"))
+        assertTrue(context.contains("Murray"))
+    }
+
 }

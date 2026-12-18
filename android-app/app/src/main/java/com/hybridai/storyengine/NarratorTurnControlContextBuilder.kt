@@ -32,8 +32,8 @@ internal object NarratorTurnControlContextBuilder {
     private val DEPARTURE_VERBS = listOf(
         "se va", "se van", "se fue", "se fueron", "se marcha", "se marcho", "se marchan",
         "se marcharon", "parte", "partio", "desaparece", "desaparecio", "sale", "salio",
-        "abandona", "abandono", "se retira", "se retiran", "se retiro", "se aleja", "se alejo",
-        "se dirige", "se dirigio", "se marcha por", "ve a la", "ve al", "ve hacia", "ve hasta", "vete a", "id a", "marcha",
+        "abandona", "abandono", "se retira", "se retiran", "se retiro",
+        "se marcha por", "ve a la", "ve al", "ve hacia", "ve hasta", "vete a", "id a", "marcha",
         "marchad", "marchen", "marchaos", "retirate", "retiren", "retiraos", "dirigete a", "te marches", "te retires", "marchate", "vete", "sal de", "abandona la sala", "abandona el lugar",
         "acude a", "guiad a", "guia a", "guiara a", "guiaras a",
         "esta fuera", "esta fuera de escena", "esta ausente", "permanece fuera", "se encuentra fuera", "sigue fuera"
@@ -464,7 +464,11 @@ internal object NarratorTurnControlContextBuilder {
                         val reportedByAnother = allNames.any { other ->
                             other.normalized != name.normalized && other.boundary.containsMatchIn(precedingClause)
                         } && MARKED_REPORT_PATTERN.containsMatchIn(precedingClause)
-                        if ((!anotherCharacter || coordinatedGroup || bringsAnotherCharacter) && !reportedAction && !reportedByAnother) {
+                        if ((!anotherCharacter || coordinatedGroup || bringsAnotherCharacter) &&
+                            !reportedAction &&
+                            !reportedByAnother &&
+                            !isAmbiguousVisualMovement(verb, between)
+                        ) {
                             val negated = endsWithNegation(between)
                             events += Event(nameMatch.range.first + afterMatch.range.first, if (negated) !verb.present else verb.present)
                         }
@@ -489,6 +493,18 @@ internal object NarratorTurnControlContextBuilder {
             }
         }
         return events.maxByOrNull { it.position }?.present
+    }
+
+    private fun isAmbiguousVisualMovement(verb: PresenceVerb, textBetween: String): Boolean {
+        val visualMovementPhrases = listOf("ve a la", "ve al", "ve hacia", "ve hasta")
+        val isVisualPhrase = visualMovementPhrases.any { phrase ->
+            verb.pattern.pattern.contains(phrase)
+        }
+        if (!isVisualPhrase) return false
+        // "Murray, ve a la puerta" is a direct vocative/order.
+        // "Murray ve a la puerta" can mean that Murray sees the door.
+        val prefix = textBetween.trimEnd()
+        return !prefix.endsWith(",") && !prefix.endsWith(":")
     }
 
     private fun endsWithNegation(text: String): Boolean =
