@@ -98,6 +98,45 @@ class NarratorPromptBudgeterTest {
         assertTrue(result.history.all { it.second.length >= 72 })
     }
 
+
+    @Test
+    fun removesAllAssistantSegmentsFromAnOldestMultiSpeakerTurnTogether() {
+        val history = listOf(
+            "user" to "FIRST_PLAYER_TURN " + "u".repeat(80),
+            "assistant" to "MURRAY_REPLY " + "m".repeat(80),
+            "assistant" to "BELFISH_REPLY " + "b".repeat(80),
+            "assistant" to "LIANA_REPLY " + "l".repeat(80),
+            "user" to "SECOND_PLAYER_TURN " + "v".repeat(35),
+            "assistant" to "SECOND_REPLY " + "r".repeat(35),
+            "user" to "THIRD_PLAYER_TURN " + "w".repeat(35),
+            "assistant" to "THIRD_REPLY " + "s".repeat(35)
+        )
+        val parts = NarratorPromptParts(
+            continuity = "",
+            selectedMemoryBlocks = "",
+            identities = "",
+            turnDirective = "DIRECTIVE",
+            playerAction = "CURRENT_ACTION"
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            NarratorPromptBudgeter.fit(
+                systemPrompt = "SYSTEM",
+                history = history,
+                parts = parts,
+                maxPromptTokens = 500
+            ) { system, messages -> system.length + messages.sumOf { it.second.length } }
+        }
+
+        assertTrue(result.fits)
+        assertEquals(4, result.removedHistoryMessages)
+        assertEquals(4, result.history.size)
+        assertTrue(result.history.first().second.startsWith("SECOND_PLAYER_TURN"))
+        assertTrue(result.history.none { it.second.contains("MURRAY_REPLY") })
+        assertTrue(result.history.none { it.second.contains("BELFISH_REPLY") })
+        assertTrue(result.history.none { it.second.contains("LIANA_REPLY") })
+    }
+
     @Test
     fun compactsOptionalContextButNeverCutsPlayerActionOrTurnDirective() {
         val parts = NarratorPromptParts(
