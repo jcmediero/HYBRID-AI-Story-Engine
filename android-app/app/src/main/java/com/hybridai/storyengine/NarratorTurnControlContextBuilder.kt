@@ -152,7 +152,7 @@ internal object NarratorTurnControlContextBuilder {
     }
 
     /**
-     * A named NPC explicitly ordered to bring/召 a character establishes that
+     * A named NPC explicitly ordered to bring or summon a character establishes that
      * target as off-scene until a later player-authored entrance or arrival.
      * Plain narration such as "Belfish trae a Azazel" is not treated as an order
      * unless it is an imperative or addressed request.
