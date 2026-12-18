@@ -609,4 +609,30 @@ class NarratorTurnControlContextBuilderTest {
         assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray"))
         assertTrue(context.contains("INTERACCIÓN PRIVADA"))
     }
+
+    @Test
+    fun manualContinuationRetainsPrivateScopeWithoutReissuingNpcCommand() {
+        val history = listOf(
+            ChatMessage(role = "user", text = "Murray, te hablo al oído. Esto es confidencial."),
+            ChatMessage(role = "assistant", text = "Murray responde en voz baja.")
+        )
+        val privateTargets = NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+            characters = characters,
+            history = history,
+            currentAction = "",
+            rawCurrentInput = history.first().text
+        )
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = history,
+            currentAction = "",
+            isContinuation = true,
+            continuingPrivateTargets = privateTargets
+        )
+
+        assertTrue(privateTargets.contains("Murray"))
+        assertTrue(context.contains("INTERACCIÓN PRIVADA"))
+        assertTrue(context.contains("solo llegan a Murray"))
+        assertFalse(context.contains("INTERLOCUTORES DIRECTOS"))
+    }
 }
