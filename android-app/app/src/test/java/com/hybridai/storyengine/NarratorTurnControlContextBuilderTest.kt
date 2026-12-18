@@ -570,4 +570,18 @@ class NarratorTurnControlContextBuilderTest {
         assertFalse(context.contains("INTERLOCUTORES DIRECTOS: Belfish"))
         assertFalse(context.contains("INTERLOCUTORES DIRECTOS: Bell"))
     }
+
+    @Test
+    fun multiNpcRecipientOrderFollowsPlayerTextNotCatalogOrder() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = listOf(belfish, murray, liana),
+            history = emptyList(),
+            currentAction = "Murray y Belfish, informadme."
+        )
+
+        val murrayBlock = context.indexOf("[[D:Murray]]respuesta propia de Murray[[/D]]")
+        val belfishBlock = context.indexOf("[[D:Belfish]]respuesta propia de Belfish[[/D]]")
+        assertTrue(murrayBlock >= 0)
+        assertTrue(belfishBlock > murrayBlock)
+    }
 }
