@@ -152,8 +152,10 @@ internal object NarratorPromptBudgeter {
                 val locationEnd = if (nextBlockStart >= 0) nextBlockStart else memoryContent.length
                 val prefix = memoryContent.substring(0, locationStart).trimEnd()
                 val latestLocationBlock = memoryContent.substring(locationStart, locationEnd).trim()
+                val trailingContent = memoryContent.substring(locationEnd).trim()
                 val reducedPrefix = reducePrefix(prefix)
-                return listOf(reducedPrefix, latestLocationBlock, knowledgeRules)
+                val reducedTrailingContent = reducePrefix(trailingContent)
+                return listOf(reducedPrefix, latestLocationBlock, reducedTrailingContent, knowledgeRules)
                     .filter { it.isNotBlank() }
                     .joinToString("\n\n")
             }
