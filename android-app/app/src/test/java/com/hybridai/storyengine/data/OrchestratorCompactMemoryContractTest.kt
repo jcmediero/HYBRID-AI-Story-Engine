@@ -15,7 +15,7 @@ class OrchestratorCompactMemoryContractTest {
 
         assertNotNull(noChange)
         assertNull(StoryMemory.fromOrchestratorJson("{}"))
-        assertNull(StoryMemory.fromOrchestratorJson("""{"memory_blocks":[]}""").takeIf { false })
+        assertNotNull(StoryMemory.fromOrchestratorJson("""{"memory_blocks":[]}"""))
     }
 
     @Test
