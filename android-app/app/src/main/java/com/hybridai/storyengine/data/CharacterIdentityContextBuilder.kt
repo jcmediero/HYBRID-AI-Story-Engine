@@ -69,7 +69,11 @@ internal object CharacterIdentityContextBuilder {
 
                 val profileBlocks = archive.blocks.asSequence()
                     .filter { it.category.equals("character", ignoreCase = true) }
-                    .filter { StoryCharacterCatalog.normalizeName(it.owner) == StoryCharacterCatalog.normalizeName(character.name) }
+                    .filter { block ->
+                        (listOf(character.name) + character.aliases).any { ownerName ->
+                            StoryCharacterCatalog.normalizeName(block.owner) == StoryCharacterCatalog.normalizeName(ownerName)
+                        }
+                    }
                     .sortedWith(compareByDescending<StoryMemoryBlock> { it.importance }.thenByDescending { it.updatedAt })
                     .take(MAX_MEMORY_BLOCKS_PER_CHARACTER)
                     .toList()
