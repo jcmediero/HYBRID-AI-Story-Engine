@@ -82,7 +82,8 @@ data class SegmentedStoryMemory(
         sceneText: String,
         knownCharacterNames: List<String> = emptyList(),
         maxChars: Int = DEFAULT_CONTEXT_CHARS,
-        priorityCharacterNames: List<String> = emptyList()
+        priorityCharacterNames: List<String> = emptyList(),
+        characterProfileNames: List<String>? = null
     ): String {
         if (blocks.isEmpty()) return ""
         val queryTokens = tokenize(sceneText)
@@ -105,6 +106,8 @@ data class SegmentedStoryMemory(
             .toSet() + priorityCharacterNames.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
         val priorityOwners = priorityCharacterNames.map { it.trim().lowercase() }
             .filter { it.isNotBlank() }.toSet()
+        val allowedCharacterProfiles = characterProfileNames?.map { it.trim().lowercase() }
+            ?.filter { it.isNotBlank() }?.toSet()
         // World facts remain shared. Private relationship/secret blocks require an
         // explicit character mention and a matching knownBy entry.
         val eligibleBlocks = blocks.filter { block ->
@@ -113,7 +116,7 @@ data class SegmentedStoryMemory(
                 // Owned character profiles are scene-scoped. If no character is
                 // explicitly present, do not inject every profile into the Narrator.
                 // Owner-less generic blocks remain eligible as shared context.
-                "character" -> owner.isBlank() || owner in mentionedOwners
+                "character" -> owner.isBlank() || owner in (allowedCharacterProfiles ?: mentionedOwners)
                 "relationship", "secret", "knowledge" -> {
                     if (block.legacyRelationship && block.category == "relationship") {
                         // Legacy records have no trustworthy reader list. Recover only
