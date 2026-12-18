@@ -178,6 +178,48 @@ class NarratorTurnControlContextBuilderTest {
     }
 
     @Test
+    fun explicitlySummonedNpcStaysOffSceneUntilPlayerEstablishesArrival() {
+        val azazel = StoryCharacter(id = "azazel", name = "Azazel")
+        val summon = "Belfish, necesito que me traigas a Azazel."
+        val absentContext = NarratorTurnControlContextBuilder.build(
+            characters = characters + azazel,
+            history = listOf(ChatMessage(role = "user", text = summon)),
+            currentAction = "Murray, responde"
+        )
+
+        assertTrue(absentContext.contains("FUERA DE ESCENA"))
+        assertTrue(absentContext.contains("Azazel"))
+
+        val arrival = "(Belfish va a por Azazel y lo trae ante mí.)"
+        val returnedContext = NarratorTurnControlContextBuilder.build(
+            characters = characters + azazel,
+            history = listOf(
+                ChatMessage(role = "user", text = summon),
+                ChatMessage(role = "user", text = arrival)
+            ),
+            currentAction = "Azazel, informa"
+        )
+
+        assertFalse(returnedContext.contains("FUERA DE ESCENA"))
+    }
+
+    @Test
+    fun pluralSummonMarksEveryExplicitlyNamedTargetOffScene() {
+        val gudran = StoryCharacter(id = "gudran", name = "Gudran")
+        val bek = StoryCharacter(id = "bek", name = "Bek")
+        val command = "Traedme a Gudran y a Bek."
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters + gudran + bek,
+            history = listOf(ChatMessage(role = "user", text = command)),
+            currentAction = "Murray, responde"
+        )
+
+        assertTrue(context.contains("FUERA DE ESCENA"))
+        assertTrue(context.contains("Gudran"))
+        assertTrue(context.contains("Bek"))
+    }
+
+    @Test
     fun directAddressAtEndOfLongRawTurnIsNotLostToPromptExcerptLimit() {
         val raw = "Describo la sala y los preparativos. ".repeat(45) + "Murray, informadme."
         val context = NarratorTurnControlContextBuilder.build(
