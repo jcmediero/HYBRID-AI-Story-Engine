@@ -194,6 +194,7 @@ class NarratorTurnControlContextBuilderTest {
         val returnedContext = NarratorTurnControlContextBuilder.build(
             characters = characters + azazel,
             history = listOf(
+                ChatMessage(role = "user", text = "Belfish se marcha al complejo de entrenamiento."),
                 ChatMessage(role = "user", text = summon),
                 ChatMessage(role = "user", text = arrival)
             ),
