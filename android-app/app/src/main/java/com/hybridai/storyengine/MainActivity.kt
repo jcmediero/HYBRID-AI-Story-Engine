@@ -925,7 +925,8 @@ class MainActivity : FragmentActivity() {
                     memoryArchiveForTurn,
                     sceneLookupText,
                     maxChars = NarratorKnowledgeContextBuilder.DEFAULT_MAX_CHARS,
-                    priorityCharacterNames = priorityCharacterNames,
+                    // NPCs established as present by player-authored history may access only blocks whose known_by includes them.
+                    priorityCharacterNames = (priorityCharacterNames + sceneCharacterNames).distinct(),
                     // Character-owned biography is now supplied by CharacterIdentityContextBuilder.
                     // Keep this selector focused on shared events and authorized private knowledge.
                     characterProfileNames = emptyList()
