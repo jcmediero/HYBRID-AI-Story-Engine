@@ -165,6 +165,70 @@ internal object NarratorTurnControlContextBuilder {
     }
 
     /**
+     * Returns NPCs whose identities should be available for the current scene.
+     * This is deliberately separate from dialogue routing: being present does
+     * not force an NPC to speak. Only player-authored presence events and direct
+     * address are considered; narrator prose cannot establish canonical presence.
+     */
+    fun sceneCharacterNames(
+        characters: List<StoryCharacter>,
+        history: List<ChatMessage>,
+        currentAction: String,
+        rawCurrentInput: String = ""
+    ): List<String> {
+        if (characters.isEmpty()) return emptyList()
+        val prepared = characters.map { character ->
+            PreparedCharacter(
+                character = character,
+                names = character.names().mapNotNull(::prepareName).distinctBy { it.normalized }
+            )
+        }
+        val allNames = prepared.flatMap { it.names }
+        val playerTexts = history.asSequence()
+            .filter { it.role == "user" }
+            .map { it.text }
+            .toMutableList()
+        val effectiveCurrentText = rawCurrentInput.ifBlank { currentAction }
+        if (effectiveCurrentText.isNotBlank() && playerTexts.lastOrNull() != effectiveCurrentText) {
+            playerTexts += effectiveCurrentText
+        }
+
+        val presence = linkedMapOf<String, Boolean>()
+        val pendingSummons = linkedSetOf<String>()
+        playerTexts.forEach { text ->
+            val normalized = normalize(text)
+            explicitlySummonedCharacterIds(normalized, prepared).forEach { characterId ->
+                presence[characterId] = false
+                pendingSummons += characterId
+            }
+            if (isExclusivePair(normalized)) {
+                prepared.forEach { item ->
+                    val isPresent = item.names.any { it.boundary.containsMatchIn(normalized) }
+                    presence[item.character.id] = isPresent
+                    if (isPresent) pendingSummons.remove(item.character.id)
+                }
+            } else {
+                prepared.forEach { item ->
+                    val event = latestPresenceEvent(normalized, item.names, allNames)
+                    if (event != null) {
+                        presence[item.character.id] = event
+                        if (event) pendingSummons.remove(item.character.id)
+                    }
+                }
+            }
+        }
+
+        val addressingText = rawCurrentInput.takeIf { it.isNotBlank() }?.let {
+            Regex("""\([^()]*\)""").replace(it, " ")
+                .replace(WHITESPACE_PATTERN, " ").trim()
+        } ?: currentAction
+        val directlyAddressed = directlyAddressedCharacters(addressingText, prepared, allNames)
+        return (directlyAddressed.map { it.character.name } +
+            prepared.filter { presence[it.character.id] == true }.map { it.character.name })
+            .distinct()
+    }
+
+    /**
      * A named NPC explicitly ordered to bring or summon a character establishes that
      * target as off-scene until a later player-authored entrance or arrival.
      * Plain narration such as "Belfish trae a Azazel" is not treated as an order
