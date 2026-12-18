@@ -30,25 +30,41 @@ internal object NarratorTurnControlContextBuilder {
     private data class PresenceVerb(val pattern: Regex, val present: Boolean)
 
     private val DEPARTURE_VERBS = listOf(
-        "se fue", "se marcha", "se marcho", "partio", "desaparece",
-        "desaparecio", "salio", "abandona", "abandono", "se retiro",
-        "se alejo", "se dirigio", "se marcha por"
+        "se va", "se van", "se fue", "se fueron", "se marcha", "se marcho", "se marchan",
+        "se marcharon", "parte", "partio", "desaparece", "desaparecio", "sale", "salio",
+        "abandona", "abandono", "se retira", "se retiran", "se retiro", "se aleja", "se alejo",
+        "se dirige", "se dirigio", "se marcha por", "ve a la", "ve al", "ve hacia", "ve hasta", "vete a", "id a", "marcha",
+        "marchad", "marchen", "marchaos", "retirate", "retiren", "retiraos", "dirigete a", "te marches", "te retires", "marchate", "vete", "sal de", "abandona la sala", "abandona el lugar",
+        "acude a", "guiad a", "guia a", "guiara a", "guiaras a"
     ).map { PresenceVerb(Regex("(?<![\\p{L}\\p{N}])${Regex.escape(it)}(?![\\p{L}\\p{N}])"), false) }
 
     private val ARRIVAL_VERBS = listOf(
         "aparece", "aparecio", "entro", "entra", "llego", "llega",
         "regresa", "regreso", "volvio", "vuelve", "se acerco",
-        "se unio", "acudio", "acompaname", "acompanadme", "ven", "venid", "unete"
+        "se unio", "acudio", "acompaname", "acompanadme", "ven", "venid", "unete",
+        "lo trae", "la trae", "los trae", "las trae", "lo trajo", "la trajo", "los trajo", "las trajo"
     ).map { PresenceVerb(Regex("(?<![\\p{L}\\p{N}])${Regex.escape(it)}(?![\\p{L}\\p{N}])"), true) }
 
+    private val SUMMON_VERB_PATTERN = Regex(
+        "\\b(?:trae|traeme|traed|traedme|traigan|traiganme|traigas|traigais|convoca|convocad|convoquen|convoques|llama|llamad|llamen|llames|haz venir|haced venir)\\b"
+    )
+    private val SUMMON_IMPERATIVE_PATTERN = Regex(
+        "^\\s*(?:trae|traeme|traed|traedme|traigan|traiganme|convoca|convocad|convoquen|llama|llamad|llamen|haz venir|haced venir)\\b"
+    )
     private val PRESENCE_VERBS = DEPARTURE_VERBS + ARRIVAL_VERBS
     private val EXCLUSIVE_PAIR_PATTERN = Regex(
         "\\bsolo nosotros\\b|\\bsolo tu y yo\\b|\\bsolo ella y yo\\b|\\bsolo el y yo\\b"
     )
     private val MARKED_REPORT_PATTERN = Regex(
-        "\\b(?:dijo que|informa que|afirma que|explica que|cuenta que|pregunta si|vio como|escucho que)\\b"
+        "\\b(?:dijo que|informa que|afirma que|explica que|cuenta que|pregunta si|vio como|escucho que|ve a|mira a|observa a|encuentra a|llama a|ordena a|manda a|pide a|habla con)\\b"
+    )
+    private val ORDER_CUE_PATTERN = Regex(
+        "\\b(?:quiero que|necesito que|te ordeno que|os ordeno que|ordeno que|ordeno|ordenad|marchad|marchen|destruye|destruid|destruyan|ataca|atacad|ataquen|defiende|defended|defiendan|vigila|vigilad|vigilen|guia|guiad|guiara|guiaras|ve a la|ve al|ve hacia|ve hasta|vete a|id a|trae|traed|traigan|lleva|llevad|retira|retirad|protege|proteged|refuerza|reforzad|investiga|investigad|comunica|comunicad|convoca|convocad|envia|enviad|asigna|asignad|acompaname|acompanadme)\\b"
     )
     private val COORDINATION_WORDS_PATTERN = Regex("\\b(?:y|e|a|al|oye|escucha|digo)\\b")
+    private val COORDINATED_ADDRESS_CUE_PATTERN = Regex(
+        "\\b(?:ahora\\s+(?:tu|vosotros|vosotras|ustedes)|informadme|informame|informenme|reportadme|reportame|habladme|hablame|decidme|contadme|responde|responded|respondan|dime|dame|ataca|atacad|destruye|destruid|destruyan|defiende|defended|defiendan|protege|proteged|refuerza|reforzad|investiga|investigad|comunica|comunicad|convoca|convocad|envia|enviad|asigna|asignad|marcha|marchad|marchen|retira|retirad|guia|guiad|vigila|vigilad|cuentame|explicame|contesta|contestad)\\b"
+    )
     private val NON_WORD_PATTERN = Regex("[^\\p{L}\\p{N}]+")
     private val DIACRITICS_PATTERN = Regex("\\p{Mn}+")
     private val WHITESPACE_PATTERN = Regex("\\s+")
@@ -82,26 +98,44 @@ internal object NarratorTurnControlContextBuilder {
         }
 
         val presence = linkedMapOf<String, Boolean>()
+        val pendingSummons = linkedSetOf<String>()
         playerTexts.forEach { text ->
             val normalized = normalize(text)
+            explicitlySummonedCharacterIds(normalized, preparedCharacters).forEach { characterId ->
+                presence[characterId] = false
+                pendingSummons += characterId
+            }
             if (isExclusivePair(normalized)) {
                 preparedCharacters.forEach { prepared ->
-                    presence[prepared.character.id] =
-                        prepared.names.any { it.boundary.containsMatchIn(normalized) }
+                    val isPresent = prepared.names.any { it.boundary.containsMatchIn(normalized) }
+                    presence[prepared.character.id] = isPresent
+                    if (isPresent) pendingSummons.remove(prepared.character.id)
                 }
             } else {
                 preparedCharacters.forEach { prepared ->
                     val event = latestPresenceEvent(normalized, prepared.names, allNames)
-                    if (event != null) presence[prepared.character.id] = event
+                    if (event != null) {
+                        presence[prepared.character.id] = event
+                        if (event) pendingSummons.remove(prepared.character.id)
+                    }
                 }
             }
         }
 
-        val addressed = directlyAddressedCharacters(currentAction, preparedCharacters, allNames)
+        // Resolve names against the complete raw turn: latestPlayerAction is capped for prompt size.
+        // Parenthetical directions are meta-instructions, not direct spoken address.
+        val addressingText = rawCurrentInput.takeIf { it.isNotBlank() }?.let {
+            Regex("""\([^()]*\)""").replace(it, " ")
+                .replace(WHITESPACE_PATTERN, " ").trim()
+        } ?: currentAction
+        val addressed = directlyAddressedCharacters(addressingText, preparedCharacters, allNames)
         val lines = mutableListOf<String>()
         // Permanent sovereignty and NPC-autonomy contracts already live in
         // NarratorCoreRules. Do not duplicate them in every turn: keep this
         // context focused on dynamic facts (addressed NPCs and scene presence).
+        if (ORDER_CUE_PATTERN.containsMatchIn(normalize(addressingText))) {
+            lines += "FIDELIDAD A LAS ÓRDENES: conserva exactamente destinatarios, objetivo, cantidades, reparto de tropas o recursos, destino y plazo indicados por el jugador. Nunca cambies cifras ni reasignes recursos. Una orden no equivale a una misión cumplida: narra su aceptación, preparación o inicio, pero no declares victoria, destrucción, rendición ni otros resultados futuros como hechos consumados sin que la historia los haya mostrado."
+        }
         if (addressed.isNotEmpty()) {
             val names = addressed.joinToString(", ") { it.character.name }
             lines += "INTERLOCUTORES DIRECTOS: $names."
@@ -110,8 +144,12 @@ internal object NarratorTurnControlContextBuilder {
 
         val absent = preparedCharacters.filter { presence[it.character.id] == false }
         val present = preparedCharacters.filter { presence[it.character.id] == true }
+        val awaitingArrival = preparedCharacters.filter { it.character.id in pendingSummons && presence[it.character.id] == false }
         if (absent.isNotEmpty()) {
             lines += "FUERA DE ESCENA SEGÚN LA ÚLTIMA ACCIÓN DEL JUGADOR: ${absent.joinToString(", ") { it.character.name }}. No los hagas aparecer, hablar ni actuar en esta escena hasta que el jugador establezca explícitamente su regreso o entrada."
+        }
+        if (awaitingArrival.isNotEmpty()) {
+            lines += "CONVOCATORIA PENDIENTE DEL JUGADOR: ${awaitingArrival.joinToString(", ") { it.character.name }}. La orden solicita traerlos a esta escena; narra que la convocatoria se pone en marcha o un impedimento coherente, pero no finjas que ya han llegado ni les atribuyas diálogo antes de su entrada."
         }
         if (present.isNotEmpty() && isExclusivePair(normalize(rawCurrentInput.ifBlank { currentAction }))) {
             lines += "ÚNICOS PERSONAJES DEL REPARTO PRESENTES EN ESTA ESCENA: ${present.joinToString(", ") { it.character.name }}. Respeta esta exclusividad."
@@ -121,6 +159,45 @@ internal object NarratorTurnControlContextBuilder {
             lines += "CONTINUACIÓN SIN NUEVA ACCIÓN DEL JUGADOR: no reinicies la escena ni repitas la respuesta anterior; añade únicamente un avance nuevo y coherente con el estado actual."
         }
         return lines.joinToString("\\n")
+    }
+
+    /**
+     * A named NPC explicitly ordered to bring or summon a character establishes that
+     * target as off-scene until a later player-authored entrance or arrival.
+     * Plain narration such as "Belfish trae a Azazel" is not treated as an order
+     * unless it is an imperative or addressed request.
+     */
+    private fun explicitlySummonedCharacterIds(
+        text: String,
+        characters: List<PreparedCharacter>
+    ): Set<String> {
+        val result = linkedSetOf<String>()
+        val sentenceStarts = Regex("[.!?;]").findAll(text).map { it.range.last + 1 }.toList()
+        characters.forEach { target ->
+            target.names.forEach { targetName ->
+                targetName.boundary.findAll(text).forEach targetLoop@{ targetMatch ->
+                    val sentenceStart = sentenceStarts.lastOrNull { it <= targetMatch.range.first } ?: 0
+                    val prefix = text.substring(sentenceStart, targetMatch.range.first)
+                    val summon = SUMMON_VERB_PATTERN.findAll(prefix).lastOrNull() ?: return@targetLoop
+                    val commandClause = prefix.substring(summon.range.first)
+                    val beforeVerb = prefix.substring(0, summon.range.first)
+                    val imperative = SUMMON_IMPERATIVE_PATTERN.containsMatchIn(
+                        text.substring(sentenceStart, targetMatch.range.last + 1)
+                    )
+                    val addressedCommander = characters.any { commander ->
+                        commander.character.id != target.character.id &&
+                            commander.names.any { it.directPunctuation.containsMatchIn(beforeVerb) }
+                    }
+                    val requested = ORDER_CUE_PATTERN.containsMatchIn(beforeVerb)
+                    if ((imperative || addressedCommander || requested) &&
+                        !commandClause.contains(Regex("[.!?;]"))
+                    ) {
+                        result += target.character.id
+                    }
+                }
+            }
+        }
+        return result
     }
 
     private fun directlyAddressedCharacters(
@@ -162,6 +239,21 @@ internal object NarratorTurnControlContextBuilder {
             if (residue.isEmpty()) namesInPrefix.forEach { matched += it.character.id }
         }
 
+        COORDINATED_ADDRESS_CUE_PATTERN.findAll(text).forEach { cue ->
+            val start = boundaries.lastOrNull { it <= cue.range.first } ?: 0
+            val prefix = text.substring(start, cue.range.first).trim()
+            val namesInPrefix = characters.filter { prepared ->
+                prepared.names.any { it.boundary.containsMatchIn(prefix) }
+            }
+            if (namesInPrefix.isEmpty()) return@forEach
+            var residue = prefix
+            allNames.forEach { name -> residue = name.boundary.replace(residue, " ") }
+            residue = COORDINATION_WORDS_PATTERN.replace(residue, " ")
+                .let { NON_WORD_PATTERN.replace(it, " ") }
+                .trim()
+            if (residue.isEmpty()) namesInPrefix.forEach { matched += it.character.id }
+        }
+
         return characters.filter { it.character.id in matched }
     }
 
@@ -184,13 +276,17 @@ internal object NarratorTurnControlContextBuilder {
                         val anotherCharacter = allNames.any { other ->
                             other.normalized != name.normalized && other.boundary.containsMatchIn(between)
                         }
+                        val coordinatedGroup = anotherCharacter && containsOnlyCoordinatedNames(between, allNames)
+                        val bringsAnotherCharacter = anotherCharacter &&
+                            Regex("\\b(?:va a por|fue a por|vuelve con|regresa con)\\b").containsMatchIn(between) &&
+                            verb.pattern.pattern.contains("trae")
                         val reportedAction = MARKED_REPORT_PATTERN.containsMatchIn(between)
                         val precedingClause = before.substringAfterLast('.', before)
                             .substringAfterLast(';').substringAfterLast(':')
                         val reportedByAnother = allNames.any { other ->
                             other.normalized != name.normalized && other.boundary.containsMatchIn(precedingClause)
                         } && MARKED_REPORT_PATTERN.containsMatchIn(precedingClause)
-                        if (!anotherCharacter && !reportedAction && !reportedByAnother &&
+                        if ((!anotherCharacter || coordinatedGroup || bringsAnotherCharacter) && !reportedAction && !reportedByAnother &&
                             !between.trim().endsWith("no") && !between.trim().endsWith("nunca")
                         ) {
                             events += Event(nameMatch.range.first + afterMatch.range.first, verb.present)
@@ -202,7 +298,8 @@ internal object NarratorTurnControlContextBuilder {
                         val anotherCharacter = allNames.any { other ->
                             other.normalized != name.normalized && other.boundary.containsMatchIn(between)
                         }
-                        if (!anotherCharacter && !between.contains("no ") && !between.contains("nunca ")) {
+                        val coordinatedGroup = anotherCharacter && containsOnlyCoordinatedNames(between, allNames)
+                        if ((!anotherCharacter || coordinatedGroup) && !between.contains("no ") && !between.contains("nunca ")) {
                             events += Event(
                                 nameMatch.range.first - (before.length - beforeMatch.range.first),
                                 verb.present
@@ -213,6 +310,17 @@ internal object NarratorTurnControlContextBuilder {
             }
         }
         return events.maxByOrNull { it.position }?.present
+    }
+
+    private fun containsOnlyCoordinatedNames(text: String, allNames: List<NamePattern>): Boolean {
+        var residue = text
+        allNames.forEach { name -> residue = name.boundary.replace(residue, " ") }
+        residue = COORDINATION_WORDS_PATTERN.replace(residue, " ")
+            .let { NON_WORD_PATTERN.replace(it, " ") }
+            .trim()
+        if (residue.isEmpty()) return true
+        // Do not infer a coordinated departure across an unrelated clause.
+        return false
     }
 
     private fun isExclusivePair(text: String): Boolean =
@@ -233,7 +341,7 @@ internal object NarratorTurnControlContextBuilder {
                 "(?<![\\p{L}\\p{N}])$escaped(?![\\p{L}\\p{N}])\\s*[,!:]"
             ),
             directVerb = Regex(
-                "(?<![\\p{L}\\p{N}])$escaped(?![\\p{L}\\p{N}])\\s+(?:responde|responded|respondeis|responded|dime|dame|decid|di|informa|informe|reporta|reporte|habla|hablad|necesito|quiero|acompaname|acompanadme|ven|venid|guia|guiad|vigila|vigilad|explica|explicame|cuentame|contesta|contestad)\\b"
+                "(?<![\\p{L}\\p{N}])$escaped(?![\\p{L}\\p{N}])\\s+(?:responde|responded|respondeis|responded|dime|dame|decid|di|informa|informe|reporta|reporte|habla|hablad|necesito|quiero|acompaname|acompanadme|ven|venid|guia|guiad|vigila|vigilad|explica|explicame|cuentame|contesta|contestad|informadme|informame|informenme|reportadme|reportame|hablame|habladme|decidme|contadme|ataca|atacad|destruye|destruid|destruyan|defiende|defended|defiendan|protege|proteged|refuerza|reforzad|investiga|investigad|comunica|comunicad|convoca|convocad|envia|enviad|asigna|asignad|marcha|marchad|marchen|retira|retirad|ahora\\s+(?:tu|vosotros|vosotras|ustedes))\\b"
             ),
             explicitReference = Regex(
                 "\\b(?:me dirijo a|pregunto a|hablo con|le digo a|digo a|ordeno a)\\s+$escaped(?![\\p{L}\\p{N}])"

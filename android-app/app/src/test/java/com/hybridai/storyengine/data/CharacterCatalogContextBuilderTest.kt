@@ -1,5 +1,6 @@
 package com.hybridai.storyengine.data
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -51,6 +52,74 @@ class CharacterCatalogContextBuilderTest {
             maxChars = 120
         )
         assertTrue(context.length <= 120)
+    }
+
+
+    @Test
+    fun directlyAddressedCharactersReceiveSeparatePriorityProfiles() {
+        val murray = StoryCharacterCatalog.create(
+            "story-1", "Murray", "General humanoide", "Veterano de frontera; voz seca y pragmática."
+        )!!
+        val belfish = StoryCharacterCatalog.create(
+            "story-1", "Belfish", "Ogra de dos cabezas", "Comandante brutal; habla con ironía áspera."
+        )!!
+        val liana = StoryCharacterCatalog.create(
+            "story-1", "Liana", "Consejera", "Estratega reservada."
+        )!!
+        val story = Story(title = "Test", premise = "", characters = listOf(murray, belfish, liana))
+
+        val priorities = CharacterCatalogContextBuilder.mentionedCanonicalNames(
+            story,
+            "Murray y Belfish, informadme."
+        )
+        val context = CharacterCatalogContextBuilder.build(
+            story,
+            "Murray y Belfish, informadme.",
+            maxChars = 2200,
+            priorityNames = priorities
+        )
+
+        assertEquals(listOf("Murray", "Belfish"), priorities)
+        assertTrue(context.contains("FICHA INDIVIDUAL · Murray"))
+        assertTrue(context.contains("FICHA INDIVIDUAL · Belfish"))
+        assertTrue(context.contains("General humanoide"))
+        assertTrue(context.contains("Ogra de dos cabezas"))
+        assertTrue(context.contains("no transfieras biografía"))
+        assertTrue(context.contains("no lo inventes"))
+    }
+
+    @Test
+    fun priorityNameMatchingUsesWholeNamesAndAliases() {
+        val character = StoryCharacterCatalog.create(
+            "story-1", "Lía", "Exploradora", "Viajó al norte"
+        )!!.copy(aliases = listOf("La exploradora"))
+        val story = Story(title = "Test", premise = "", characters = listOf(character))
+
+        assertEquals(
+            listOf("Lía"),
+            CharacterCatalogContextBuilder.mentionedCanonicalNames(story, "La EXPLORADORA, informa.")
+        )
+        assertTrue(CharacterCatalogContextBuilder.mentionedCanonicalNames(story, "Liam informa.").isEmpty())
+    }
+
+    @Test
+    fun canonicalNameMatchingIgnoresMissingSpanishAccents() {
+        val lia = StoryCharacterCatalog.create(
+            "story-1", "Lía", "Exploradora", "Voz breve y directa."
+        )!!
+        val story = Story(title = "Test", premise = "", characters = listOf(lia))
+
+        assertEquals(
+            listOf("Lía"),
+            CharacterCatalogContextBuilder.mentionedCanonicalNames(story, "Lia, informame.")
+        )
+        val context = CharacterCatalogContextBuilder.build(
+            story,
+            "Lia, informame.",
+            maxChars = 600,
+            priorityNames = listOf("Lia")
+        )
+        assertTrue(context.contains("FICHA INDIVIDUAL · Lía"))
     }
 
     private fun storyWithCharacters(): Story {

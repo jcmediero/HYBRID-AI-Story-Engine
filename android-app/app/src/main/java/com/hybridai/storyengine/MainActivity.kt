@@ -868,7 +868,7 @@ class MainActivity : FragmentActivity() {
                     updated.dropLast(1)
                 } else {
                     updated
-                }).takeLast(8)
+                }).takeLast(NarratorHistoryContextBuilder.DEFAULT_MAX_MESSAGES)
                 val recent = promptHistoryMessages.joinToString("\n") { message ->
                     val excerpt = if (message.role == "user") {
                         removePersonalityOnlyParentheticalInstructions(message.text)
@@ -876,10 +876,10 @@ class MainActivity : FragmentActivity() {
                         message.text
                     }
                     if (message.role == "assistant") message.toNarratorContextText(excerpt) else "JUGADOR: $excerpt"
-                }.takeLast(1200)
+                }.takeLast(NarratorHistoryContextBuilder.DEFAULT_MAX_CHARS)
                 val latestPlayerAction = if (addUserMessage || replayExistingUserTurn) {
                     Regex("""\([^()]*\)""").replace(promptText, " ")
-                        .replace(Regex("""\s+"""), " ").trim().take(900)
+                        .replace(Regex("""\s+"""), " ").trim().let { excerptPlayerActionForPrompt(it) }
                 } else {
                     ""
                 }
@@ -901,12 +901,17 @@ class MainActivity : FragmentActivity() {
                     .lastOrNull { it.role == "assistant" && it.segmentKind != ChatSegmentKind.NARRATOR_ASIDE.key }
                     ?.toNarratorContextText().orEmpty()
                 val sceneLookupText = SceneMemoryContextBuilder.build(promptText, previousNarratorReply)
+                val priorityCharacterNames = CharacterCatalogContextBuilder.mentionedCanonicalNames(
+                    story,
+                    if (addUserMessage || replayExistingUserTurn) promptText else latestPlayerAction
+                )
                 val narratorKnowledge = NarratorKnowledgeContextBuilder.build(
                     story,
                     memoryBeforeTurn,
                     memoryArchiveForTurn,
                     sceneLookupText,
-                    maxChars = 1400
+                    maxChars = NarratorKnowledgeContextBuilder.DEFAULT_MAX_CHARS,
+                    priorityCharacterNames = priorityCharacterNames
                 )
                 val selectedMemoryBlocks = narratorKnowledge.selectedMemoryBlocks
                 val playerInstructions = extractParentheticalInstructions(promptText)
@@ -979,16 +984,7 @@ class MainActivity : FragmentActivity() {
                 }.asReversed()
                 // Bound the actual role-separated history, not just its diagnostic preview.
                 // Prioritize the newest sanitized turns and trim only the oldest retained excerpt.
-                val chatHistory = buildList {
-                    var remainingChars = 1400
-                    sanitizedHistory.asReversed().forEach { (role, content) ->
-                        if (remainingChars > 0) {
-                            val excerpt = if (content.length > remainingChars) content.takeLast(remainingChars) else content
-                            add((if (role == "assistant") "assistant" else "user") to excerpt)
-                            remainingChars -= excerpt.length
-                        }
-                    }
-                }.asReversed()
+                val chatHistory = NarratorHistoryContextBuilder.select(sanitizedHistory)
                 val structuredHistoryChars = chatHistory.sumOf { it.second.length }
                 val baseTurnDirective = when {
                     isOpening -> NarrativeDiscoveryPhase.openingDirective(story.premise.isNotBlank())
@@ -1013,7 +1009,8 @@ class MainActivity : FragmentActivity() {
                 val characterCatalogContext = CharacterCatalogContextBuilder.build(
                     story = story,
                     sceneText = sceneLookupText,
-                    maxChars = 1800
+                    maxChars = 2200,
+                    priorityNames = priorityCharacterNames
                 )
                 val combinedIdentityContext = listOf(
                     identityContinuity.takeIf { narrativeMemory.characters.isNotEmpty() },
@@ -1113,11 +1110,12 @@ class MainActivity : FragmentActivity() {
                 val promptAudit = buildString {
                     append("AUDITORÍA DEL TURNO\n")
                     append("Prompt Narrador: ${narratorPrompt.length} caracteres; saltos reales=${narratorPrompt.count { it == '\n' }}; marcadores \n literales=${countLiteralNewlineMarkers(narratorPrompt)}.\n")
-                    append("Historial: ${updated.size} mensajes totales; ${promptHistoryMessages.size} mensajes previos incluidos + ${if (latestPlayerAction.isNotBlank()) "última intervención separada" else "sin intervención nueva"}; duplicados exactos entre los últimos diez=${duplicateRecentMessages}.\n")
+                    append("Historial: ${updated.size} mensajes totales; candidatos previos=${promptHistoryMessages.size}; ${if (latestPlayerAction.isNotBlank()) "última intervención separada" else "sin intervención nueva"}; duplicados exactos entre los últimos diez=${duplicateRecentMessages}.\n")
                     append("Formato Narrador: chat estructurado con 1 mensaje system y ${chatMessages.size} mensajes user/assistant; historial incluido=${structuredHistoryChars} caracteres; roles preservados.\n")
-                    append("Limpieza de contexto: frases repetidas del historial assistant eliminadas=${removedRepeatedAssistantSentences}; mensajes históricos conservados=${chatHistory.size}.\n")
+                    append("Limpieza de contexto: frases repetidas del historial assistant eliminadas=${removedRepeatedAssistantSentences}; mensajes históricos conservados=${chatHistory.size}/${NarratorHistoryContextBuilder.DEFAULT_MAX_MESSAGES}; presupuesto de historial=${NarratorHistoryContextBuilder.DEFAULT_MAX_CHARS} caracteres.\n")
                     append("Trasfondo dinámico: ${if (story.characterBackground.isBlank()) "sin trasfondo inicial" else "trasfondo inicial aportado"}; hechos acumulados=${storyMemory.protagonistBackground.length} caracteres; incógnitas=${storyMemory.protagonistBackgroundUnknowns.size}; hipótesis=${storyMemory.protagonistBackgroundHypotheses.size}; activación por pista=${backgroundClueTrigger}.\n")
-                    append("Memoria segmentada: bloques almacenados=${memoryArchiveForTurn.blocks.size}; caracteres recuperados=${selectedMemoryBlocks.length}; selección semántica local, presupuesto orientativo=${SegmentedStoryMemory.DEFAULT_CONTEXT_CHARS} caracteres.\n")
+                    append("Memoria segmentada: bloques almacenados=${memoryArchiveForTurn.blocks.size}; caracteres recuperados=${selectedMemoryBlocks.length}; selección semántica local, presupuesto aplicado=${NarratorKnowledgeContextBuilder.DEFAULT_MAX_CHARS} caracteres.\n")
+                    append("Identidad NPC: nombres priorizados=${priorityCharacterNames.joinToString().ifBlank { "ninguno" }}; catálogo=${characterCatalogContext.length} caracteres; memoria contextual recuperada=${selectedMemoryBlocks.length} caracteres (incluye bloques compartidos).\n")
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, plainAnswer, 8)}; por sección=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre secciones (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
                     append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(plainAnswer)}.\n")

@@ -1,17 +1,28 @@
 package com.hybridai.storyengine.data
 
+import java.text.Normalizer
+import java.util.Locale
+
 /**
  * Projects the story's explicit character catalog into a bounded Narrator context.
  *
- * The complete roster is kept compact. Full descriptions/backgrounds are supplied
- * only for characters referenced in the current action or immediately preceding
- * scene, so a large cast cannot crowd out the active turn.
+ * The complete roster stays compact. Characters directly addressed by the player
+ * receive first claim on the biography budget so a large cast cannot crowd out
+ * the identities needed for the current response.
  */
 internal object CharacterCatalogContextBuilder {
+    fun mentionedCanonicalNames(story: Story, text: String): List<String> {
+        if (text.isBlank()) return emptyList()
+        return story.characters.filter { character ->
+            character.names().any { name -> containsName(text, name) }
+        }.map { it.name }
+    }
+
     fun build(
         story: Story,
         sceneText: String,
-        maxChars: Int = DEFAULT_MAX_CHARS
+        maxChars: Int = DEFAULT_MAX_CHARS,
+        priorityNames: List<String> = emptyList()
     ): String {
         require(maxChars > 0) { "maxChars must be positive" }
         val characters = story.characters
@@ -25,40 +36,53 @@ internal object CharacterCatalogContextBuilder {
                 }
             }
         }
+        val rosterBudget = (maxChars / 4).coerceAtMost(600)
         val output = StringBuilder("REGISTRO CANÓNICO DE PERSONAJES (identidades confirmadas):\n")
-        output.append("Reparto: ").append(roster).append('\n')
+        output.append("Reparto: ").append(roster.take(rosterBudget))
+        if (roster.length > rosterBudget) output.append("…")
+        output.append('\n')
 
         val relevant = characters.filter { character ->
-            (listOf(character.name) + character.aliases).any { name ->
-                name.isNotBlank() && containsName(sceneText, name)
-            }
+            character.names().any { name -> containsName(sceneText, name) }
         }
-        if (relevant.isNotEmpty()) {
-            output.append("FICHAS RELEVANTES PARA ESTA ESCENA:\n")
-            relevant.forEach { character ->
-                val card = buildString {
-                    append("- ").append(character.name)
-                    if (character.aliases.isNotEmpty()) {
-                        append(" (también conocido como ")
-                            .append(character.aliases.joinToString(", ")).append(')')
-                    }
-                    if (character.description.isNotBlank()) {
-                        append(". Descripción: ").append(character.description)
-                    }
-                    if (character.background.isNotBlank()) {
-                        append(". Trasfondo: ").append(character.background)
-                    }
+        if (relevant.isEmpty()) return output.toString().trim().take(maxChars)
+
+        val priorityKeys = priorityNames.map(::normalizeForMatch).toSet()
+        val priority = relevant.filter { character ->
+            character.names().any { normalizeForMatch(it) in priorityKeys }
+        }
+        val ordered = priority + relevant.filterNot { it in priority }
+        output.append("FICHAS INDIVIDUALES (cada identidad es exclusiva; no transfieras biografía, especie, género, rango, voz ni opiniones entre personajes. Si un rasgo no figura en su ficha o memoria, no lo inventes ni lo copies de otro NPC; evita lemas y biografías genéricas intercambiables):\n")
+        for (character in ordered) {
+            val card = buildString {
+                append("- FICHA INDIVIDUAL · ").append(character.name)
+                if (character.aliases.isNotEmpty()) {
+                    append(" (también conocido como ")
+                        .append(character.aliases.joinToString(", ")).append(')')
                 }
-                val remaining = maxChars - output.length
-                if (remaining > 0) output.append(card.take(remaining)).append('\n')
+                if (character.description.isNotBlank()) {
+                    append(". Descripción: ").append(character.description)
+                }
+                if (character.background.isNotBlank()) {
+                    append(". Trasfondo: ").append(character.background)
+                }
+            }
+            val remaining = maxChars - output.length
+            if (remaining <= 0) break
+            val isPriority = character in priority
+            val boundedCard = if (isPriority) card.take(PRIORITY_CARD_MAX_CHARS) else card.take(SECONDARY_CARD_MAX_CHARS)
+            if (boundedCard.length <= remaining) {
+                output.append(boundedCard).append('\n')
+            } else if (isPriority && remaining >= MIN_PRIORITY_CARD_CHARS) {
+                output.append(boundedCard.take(remaining)).append('\n')
             }
         }
         return output.toString().trim().take(maxChars)
     }
 
     private fun containsName(text: String, name: String): Boolean {
-        val normalizedText = StoryCharacterCatalog.normalizeName(text)
-        val normalizedName = StoryCharacterCatalog.normalizeName(name)
+        val normalizedText = normalizeForMatch(text)
+        val normalizedName = normalizeForMatch(name)
         if (normalizedName.isBlank()) return false
         val pattern = Regex(
             "(?<![\\p{L}\\p{N}])" + Regex.escape(normalizedName) + "(?![\\p{L}\\p{N}])"
@@ -66,5 +90,19 @@ internal object CharacterCatalogContextBuilder {
         return pattern.containsMatchIn(normalizedText)
     }
 
-    const val DEFAULT_MAX_CHARS = 1800
+    /** Accent-insensitive input matching without changing canonical character IDs. */
+    private fun normalizeForMatch(value: String): String =
+        Normalizer.normalize(value, Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+            .lowercase(Locale.ROOT)
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
+    private fun StoryCharacter.names(): List<String> =
+        (listOf(name) + aliases).filter { it.isNotBlank() }.distinct()
+
+    private const val PRIORITY_CARD_MAX_CHARS = 700
+    private const val SECONDARY_CARD_MAX_CHARS = 400
+    private const val MIN_PRIORITY_CARD_CHARS = 160
+    const val DEFAULT_MAX_CHARS = 2200
 }

@@ -36,6 +36,61 @@ class NarratorTurnControlContextBuilderTest {
         assertTrue(context.contains("bloque de diálogo independiente para cada uno"))
     }
 
+
+
+    @Test
+    fun directNpcAddressRecognizesUnpunctuatedReportAndBiographyRequests() {
+        val report = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Murray y Belfish informadme"
+        )
+        val biography = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Murray hablame de ti"
+        )
+
+        assertTrue(report.contains("INTERLOCUTORES DIRECTOS: Murray, Belfish"))
+        assertTrue(biography.contains("INTERLOCUTORES DIRECTOS: Murray"))
+    }
+
+    @Test
+    fun directCombatOrderWithoutCommaAddressesTheNamedNpc() {
+        val gudran = com.hybridai.storyengine.data.StoryCharacter(id = "gudran", name = "Gudran")
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters + gudran,
+            history = emptyList(),
+            currentAction = "Gudran ataca a Azazel"
+        )
+
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Gudran"))
+        assertTrue(context.contains("FIDELIDAD A LAS ÓRDENES"))
+    }
+
+    @Test
+    fun coordinatedNpcAddressWithoutCommaSelectsEveryNamedCharacter() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Murray y Belfish ahora vosotros"
+        )
+
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray, Belfish"))
+    }
+
+    @Test
+    fun nowYouCueDirectlyAddressesOneNpc() {
+        val bek = com.hybridai.storyengine.data.StoryCharacter(id = "bek", name = "Bek")
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters + bek,
+            history = emptyList(),
+            currentAction = "Bek ahora tú"
+        )
+
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Bek"))
+    }
+
     @Test
     fun mereNarrativeMentionDoesNotForceAnNpcToSpeak() {
         val context = NarratorTurnControlContextBuilder.build(
@@ -55,6 +110,168 @@ class NarratorTurnControlContextBuilderTest {
         )
         assertTrue(context.contains("FUERA DE ESCENA"))
         assertTrue(context.contains("Liana"))
+    }
+
+
+
+    @Test
+    fun generalCommandKeepsExactTroopAllocationEvenWithoutNamedNpcVocative() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Mis generales, marchad inmediatamente con los 8000 soldados asignados."
+        )
+
+        assertTrue(context.contains("FIDELIDAD A LAS ÓRDENES"))
+        assertTrue(context.contains("Nunca cambies cifras ni reasignes recursos"))
+        assertFalse(context.contains("INTERLOCUTORES DIRECTOS"))
+    }
+
+    @Test
+    fun imperativeMovementSendsSingleNpcOutOfTheCurrentScene() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = "Belfish, ve a la sala oeste y vigila el panteón.")),
+            currentAction = "Belfish, ve a la sala oeste y vigila el panteón."
+        )
+
+        assertTrue(context.contains("FUERA DE ESCENA"))
+        assertTrue(context.contains("Belfish"))
+    }
+
+
+
+    @Test
+    fun npcOrderedToLeadAGroupLeavesTheCurrentScene() {
+        val command = "Gudran, tú guiarás a los magos negros hacia la entrada norte."
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters + com.hybridai.storyengine.data.StoryCharacter(id = "gudran", name = "Gudran"),
+            history = listOf(ChatMessage(role = "user", text = command)),
+            currentAction = command
+        )
+
+        assertTrue(context.contains("FUERA DE ESCENA"))
+        assertTrue(context.contains("Gudran"))
+    }
+
+    @Test
+    fun seeingAnotherCharacterDoesNotCountAsLeavingTheScene() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = "Murray ve a Belfish junto a la puerta.")),
+            currentAction = "Murray ve a Belfish junto a la puerta."
+        )
+
+        assertFalse(context.contains("FUERA DE ESCENA"))
+    }
+
+    @Test
+    fun reportedOrderToGuardsDoesNotMarkTheObservedNpcAsDeparted() {
+        val command = "Murray ve a Belfish, y luego ordena a los guardias que se marchen."
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = command)),
+            currentAction = command
+        )
+
+        assertFalse(context.contains("FUERA DE ESCENA"))
+    }
+
+    @Test
+    fun explicitlySummonedNpcStaysOffSceneUntilPlayerEstablishesArrival() {
+        val azazel = StoryCharacter(id = "azazel", name = "Azazel")
+        val summon = "Belfish, necesito que me traigas a Azazel."
+        val absentContext = NarratorTurnControlContextBuilder.build(
+            characters = characters + azazel,
+            history = listOf(ChatMessage(role = "user", text = summon)),
+            currentAction = "Murray, responde"
+        )
+
+        assertTrue(absentContext.contains("FUERA DE ESCENA"))
+        assertTrue(absentContext.contains("Azazel"))
+        assertTrue(absentContext.contains("CONVOCATORIA PENDIENTE"))
+
+        val arrival = "(Belfish va a por Azazel y lo trae ante mí.)"
+        val returnedContext = NarratorTurnControlContextBuilder.build(
+            characters = characters + azazel,
+            history = listOf(
+                ChatMessage(role = "user", text = "Belfish se marcha al complejo de entrenamiento."),
+                ChatMessage(role = "user", text = summon),
+                ChatMessage(role = "user", text = arrival)
+            ),
+            currentAction = "Azazel, informa"
+        )
+
+        assertFalse(returnedContext.contains("FUERA DE ESCENA"))
+        assertFalse(returnedContext.contains("CONVOCATORIA PENDIENTE"))
+    }
+
+    @Test
+    fun pluralSummonMarksEveryExplicitlyNamedTargetOffScene() {
+        val gudran = StoryCharacter(id = "gudran", name = "Gudran")
+        val bek = StoryCharacter(id = "bek", name = "Bek")
+        val command = "Traedme a Gudran y a Bek."
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters + gudran + bek,
+            history = listOf(ChatMessage(role = "user", text = command)),
+            currentAction = "Murray, responde"
+        )
+
+        assertTrue(context.contains("FUERA DE ESCENA"))
+        assertTrue(context.contains("CONVOCATORIA PENDIENTE"))
+        assertTrue(context.contains("Gudran"))
+        assertTrue(context.contains("Bek"))
+    }
+
+    @Test
+    fun reportedBringingActionIsNotMisreadAsPlayerSummonOrder() {
+        val azazel = StoryCharacter(id = "azazel", name = "Azazel")
+        val report = "Murray informa que Belfish trae a Azazel."
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters + azazel,
+            history = listOf(ChatMessage(role = "user", text = report)),
+            currentAction = "Murray, responde"
+        )
+
+        assertFalse(context.contains("FUERA DE ESCENA"))
+    }
+
+    @Test
+    fun directAddressAtEndOfLongRawTurnIsNotLostToPromptExcerptLimit() {
+        val raw = "Describo la sala y los preparativos. ".repeat(45) + "Murray, informadme."
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = raw)),
+            currentAction = raw.take(900),
+            rawCurrentInput = raw
+        )
+
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray"))
+    }
+
+    @Test
+    fun requestPhrasedAsNecesitoQueActivatesOrderFidelity() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Azazel, necesito que reforcéis las entradas norte y sur."
+        )
+
+        assertTrue(context.contains("FIDELIDAD A LAS ÓRDENES"))
+    }
+
+    @Test
+    fun coordinatedMarchOrderSendsEveryNamedNpcOutOfTheScene() {
+        val command = "Murray y Belfish, destruid la resistencia fronteriza, podéis llevaros 8000 soldados, marchad inmediatamente."
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = command)),
+            currentAction = command
+        )
+
+        assertTrue(context.contains("FUERA DE ESCENA"))
+        assertTrue(context.contains("Murray"))
+        assertTrue(context.contains("Belfish"))
     }
 
     @Test
