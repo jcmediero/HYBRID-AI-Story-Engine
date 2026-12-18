@@ -34,7 +34,7 @@ internal object NarratorTurnControlContextBuilder {
         "se marcharon", "parte", "partio", "desaparece", "desaparecio", "sale", "salio",
         "abandona", "abandono", "se retira", "se retiran", "se retiro", "se aleja", "se alejo",
         "se dirige", "se dirigio", "se marcha por", "ve a la", "ve al", "ve hacia", "ve hasta", "vete a", "id a", "marcha",
-        "marchad", "marchen", "marchaos", "retirate", "retiren", "retiraos", "dirigete a",
+        "marchad", "marchen", "marchaos", "retirate", "retiren", "retiraos", "dirigete a", "te marches", "te retires", "marchate", "vete", "sal de", "abandona la sala", "abandona el lugar",
         "acude a", "guiad a", "guia a", "guiara a", "guiaras a"
     ).map { PresenceVerb(Regex("(?<![\\p{L}\\p{N}])${Regex.escape(it)}(?![\\p{L}\\p{N}])"), false) }
 
@@ -52,7 +52,7 @@ internal object NarratorTurnControlContextBuilder {
         "\\b(?:dijo que|informa que|afirma que|explica que|cuenta que|pregunta si|vio como|escucho que)\\b"
     )
     private val ORDER_CUE_PATTERN = Regex(
-        "\\b(?:ordeno|ordenad|marchad|marchen|destruye|destruid|destruyan|ataca|atacad|ataquen|defiende|defended|defiendan|vigila|vigilad|vigilen|guia|guiad|guiara|guiaras|ve a la|ve al|ve hacia|ve hasta|vete a|id a|trae|traed|traigan|lleva|llevad|retira|retirad|protege|proteged|refuerza|reforzad|investiga|investigad|comunica|comunicad|convoca|convocad|envia|enviad|asigna|asignad|acompaname|acompanadme)\\b"
+        "\\b(?:quiero que|necesito que|te ordeno que|os ordeno que|ordeno que|ordeno|ordenad|marchad|marchen|destruye|destruid|destruyan|ataca|atacad|ataquen|defiende|defended|defiendan|vigila|vigilad|vigilen|guia|guiad|guiara|guiaras|ve a la|ve al|ve hacia|ve hasta|vete a|id a|trae|traed|traigan|lleva|llevad|retira|retirad|protege|proteged|refuerza|reforzad|investiga|investigad|comunica|comunicad|convoca|convocad|envia|enviad|asigna|asignad|acompaname|acompanadme)\\b"
     )
     private val COORDINATION_WORDS_PATTERN = Regex("\\b(?:y|e|a|al|oye|escucha|digo)\\b")
     private val COORDINATED_ADDRESS_CUE_PATTERN = Regex(
@@ -106,7 +106,13 @@ internal object NarratorTurnControlContextBuilder {
             }
         }
 
-        val addressed = directlyAddressedCharacters(currentAction, preparedCharacters, allNames)
+        // Resolve names against the complete raw turn: latestPlayerAction is capped for prompt size.
+        // Parenthetical directions are meta-instructions, not direct spoken address.
+        val addressingText = rawCurrentInput.takeIf { it.isNotBlank() }?.let {
+            Regex("""\([^()]*\)""").replace(it, " ")
+                .replace(WHITESPACE_PATTERN, " ").trim()
+        } ?: currentAction
+        val addressed = directlyAddressedCharacters(addressingText, preparedCharacters, allNames)
         val lines = mutableListOf<String>()
         // Permanent sovereignty and NPC-autonomy contracts already live in
         // NarratorCoreRules. Do not duplicate them in every turn: keep this
@@ -251,9 +257,8 @@ internal object NarratorTurnControlContextBuilder {
             .let { NON_WORD_PATTERN.replace(it, " ") }
             .trim()
         if (residue.isEmpty()) return true
-        return Regex("\\b(?:y|e)\\b|,").containsMatchIn(text) &&
-            ORDER_CUE_PATTERN.containsMatchIn(text) &&
-            !MARKED_REPORT_PATTERN.containsMatchIn(text)
+        // Do not infer a coordinated departure across an unrelated clause.
+        return false
     }
 
     private fun isExclusivePair(text: String): Boolean =
