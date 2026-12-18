@@ -91,9 +91,9 @@ internal object NarratorPromptBudgeter {
         // Memory and identity blocks are already ordered with the most relevant
         // NPC-specific material first. Prefix compaction preserves that priority.
         while (promptTokens > maxPromptTokens && compactParts.selectedMemoryBlocks.isNotBlank()) {
-            compactParts = compactParts.copy(
-                selectedMemoryBlocks = reduceMemorySection(compactParts.selectedMemoryBlocks)
-            )
+            val reducedMemory = reduceMemorySection(compactParts.selectedMemoryBlocks)
+            if (reducedMemory == compactParts.selectedMemoryBlocks) break
+            compactParts = compactParts.copy(selectedMemoryBlocks = reducedMemory)
             trimmedSections.addIfAbsent("memoria segmentada")
             promptTokens = count()
         }
