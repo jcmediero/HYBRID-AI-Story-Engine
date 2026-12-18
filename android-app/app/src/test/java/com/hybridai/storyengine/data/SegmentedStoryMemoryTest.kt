@@ -637,6 +637,18 @@ class SegmentedStoryMemoryTest {
     }
 
     @Test
+    fun locationCategoryRemainsSharedAndRetrievable() {
+        val location = StoryMemoryBlock(
+            id = "location", category = "location", title = "Fortaleza del norte",
+            content = "La fortaleza se alza sobre el desfiladero.", importance = 4
+        )
+        val result = SegmentedStoryMemory(listOf(location))
+            .selectForScene("fortaleza desfiladero", maxChars = 1000)
+
+        assertTrue(result.contains("Fortaleza del norte"))
+    }
+
+    @Test
     fun unknownMemoryCategoriesFailClosedInsteadOfBecomingSharedKnowledge() {
         val uppercaseSecret = StoryMemoryBlock(
             id = "uppercase-secret", category = "SECRET", owner = "Ana",
