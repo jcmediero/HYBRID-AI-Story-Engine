@@ -53,6 +53,8 @@ class NarratorTurnControlContextBuilderTest {
         assertTrue(context.contains("FORMATO DE RESPUESTA OBLIGATORIO"))
         assertTrue(context.contains("[[D:Murray]]respuesta propia de Murray[[/D]]"))
         assertTrue(context.contains("No repitas la pregunta"))
+        assertTrue(context.contains("\n"))
+        assertFalse(context.contains("\\n"))
     }
 
     @Test
