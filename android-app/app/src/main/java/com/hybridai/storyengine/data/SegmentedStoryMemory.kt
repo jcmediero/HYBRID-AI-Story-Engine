@@ -129,7 +129,7 @@ data class SegmentedStoryMemory(
                 else -> true
             }
         }
-        val ranked = eligibleBlocks.map { block ->
+        val rankedByScore = eligibleBlocks.map { block ->
             // Search beyond the opening paragraph: long memories often place a key
             // name or event well after the first 1,800 characters.
             val searchable = (
@@ -164,6 +164,14 @@ data class SegmentedStoryMemory(
         }.sortedWith(compareByDescending<Pair<StoryMemoryBlock, Int>> { it.second }
             .thenByDescending { it.first.importance }
             .thenByDescending { it.first.updatedAt })
+        // Directly addressed character profiles are a hard priority, not merely a
+        // lexical score boost: an unrelated world block must never crowd them out.
+        val priorityRanked = rankedByScore.filter { (block, _) ->
+            block.category == "character" && block.owner.trim().lowercase() in priorityOwners
+        }
+        val ranked = priorityRanked + rankedByScore.filterNot { (block, _) ->
+            block.category == "character" && block.owner.trim().lowercase() in priorityOwners
+        }
 
         val selected = mutableListOf<StoryMemoryBlock>()
         var chars = 0
