@@ -10,7 +10,10 @@ import java.text.Normalizer
 import java.util.Locale
 import java.util.UUID
 
-private val NARRATIVE_MARKER_PATTERN = Regex("""\[\[(D|A|N):([^\r\n]{1,60}?)\]\]|\[\[/(D|A|N)\]\]""")
+private val NARRATIVE_MARKER_PATTERN = Regex(
+    """\[{1,2}\s*(?:(D|A|N)\s*:\s*([^\r\n\]]{1,60}?)\s*\]{1,2}|\s*/\s*(D|A|N)\s*(?:\]{1,2}|(?=$|[\s.,!?])))""",
+    RegexOption.IGNORE_CASE
+)
 // Also strips common one-bracket / incomplete variants emitted by small local models,
  // such as [/D], [[/D], [D:Name] and [[D:Name].
 private val NARRATIVE_MARKER_SANITIZER = Regex("""(?i)(?:\[{1,2}\s*/?\s*(?:D|A|N)\s*\]{1,2}|\[{1,2}\s*/?\s*(?:D|A|N)\s*:[^\]\r\n]{0,80}\]{1,2})""")
@@ -191,9 +194,16 @@ internal fun splitNarrativeSegments(
         val value = match.groupValues[2].trim()
         val closing = match.groupValues[3]
 
-        if (activeKind == null && opening.isNotBlank()) {
-            appendContent(text.substring(cursor, match.range.first), ChatSegmentKind.NARRATION.key, "")
-            activeKind = when (opening) {
+        if (opening.isNotBlank()) {
+            // A new explicit speaker marker is a hard boundary even when the
+            // previous NPC omitted its closing marker. This prevents one NPC's
+            // malformed output from swallowing every following speaker.
+            if (activeKind == null) {
+                appendContent(text.substring(cursor, match.range.first), ChatSegmentKind.NARRATION.key, "")
+            } else {
+                appendContent(text.substring(bodyStart, match.range.first), activeKind!!, activeSpeaker)
+            }
+            activeKind = when (opening.uppercase(Locale.ROOT)) {
                 "D" -> ChatSegmentKind.CHARACTER_DIALOGUE.key
                 "A" -> when (value.uppercase()) {
                     "PLAYER" -> if (allowPlayerAside) ChatSegmentKind.NARRATOR_ASIDE.key else ChatSegmentKind.NARRATION.key
@@ -203,8 +213,8 @@ internal fun splitNarrativeSegments(
                 "N" -> if (allowNarratorCharacter) ChatSegmentKind.NARRATOR_CHARACTER.key else ChatSegmentKind.NARRATION.key
                 else -> ChatSegmentKind.NARRATION.key
             }
-            activeCode = opening
-            activeSpeaker = when (opening) {
+            activeCode = opening.uppercase(Locale.ROOT)
+            activeSpeaker = when (opening.uppercase(Locale.ROOT)) {
                 "D" -> value.ifBlank { "Personaje" }.take(60)
                 "A" -> when (value.uppercase()) {
                     "PLAYER" -> "Al jugador"
@@ -216,7 +226,7 @@ internal fun splitNarrativeSegments(
             }
             bodyStart = match.range.last + 1
             cursor = bodyStart
-        } else if (activeKind != null && closing == activeCode) {
+        } else if (activeKind != null && closing.equals(activeCode, ignoreCase = true)) {
             appendContent(text.substring(bodyStart, match.range.first), activeKind!!, activeSpeaker)
             activeKind = null
             activeCode = ""
