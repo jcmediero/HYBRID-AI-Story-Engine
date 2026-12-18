@@ -29,10 +29,44 @@ class NarratorPromptBudgeterTest {
         }
 
         assertTrue(result.removedHistoryMessages >= 2)
+        assertTrue(result.history.size >= 4)
         assertTrue(result.history.last().second.contains("HISTORY_6"))
         assertTrue(result.history.zipWithNext().all { (left, right) -> left.first != right.first })
         assertTrue(result.parts.playerAction.contains("Murray, responde ahora."))
         assertTrue(result.promptTokens <= result.maximumPromptTokens)
+    }
+
+
+    @Test
+    fun neverSilentlyRemovesTheFourMostRecentMessagesWhenPromptCannotFit() {
+        val history = (1..6).map { index ->
+            (if (index % 2 == 0) "assistant" else "user") to "RECENT_$index " + "x".repeat(100)
+        }
+        val parts = NarratorPromptParts(
+            continuity = "",
+            selectedMemoryBlocks = "",
+            identities = "",
+            turnDirective = "MANDATORY_DIRECTIVE",
+            playerAction = "MANDATORY_ACTION " + "y".repeat(220)
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            NarratorPromptBudgeter.fit(
+                systemPrompt = "SYSTEM",
+                history = history,
+                parts = parts,
+                maxPromptTokens = 100
+            ) { system, messages -> system.length + messages.sumOf { it.second.length } }
+        }
+
+        assertFalse(result.fits)
+        assertEquals(4, result.history.size)
+        assertEquals(listOf("assistant", "user", "assistant", "user"), result.history.map { it.first })
+        assertTrue(result.history.first().second.length >= 72)
+        assertTrue(result.history.last().second.contains("RECENT_6"))
+        assertTrue(result.parts.playerAction.startsWith("MANDATORY_ACTION"))
+        assertTrue(result.parts.turnDirective.contains("MANDATORY_DIRECTIVE"))
+        assertTrue("historial reciente" in result.trimmedSections)
     }
 
     @Test
