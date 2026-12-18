@@ -54,6 +54,9 @@ class CharacterIdentityContextBuilderTest {
             activeCharacterNames = listOf("Murray", "Belfish")
         )
 
+        assertTrue(context.contains("SEPARACIÓN DE VOCES"))
+        assertTrue(context.contains("No reutilices la misma conclusión"))
+        assertTrue(context.contains("no inventes rasgos canónicos"))
         assertTrue(context.contains("Habla con frases secas."))
         assertTrue(context.contains("Relación confirmada con el protagonista: amigo"))
         assertTrue(context.contains("Conoce las rutas de la frontera."))
