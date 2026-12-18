@@ -151,7 +151,7 @@ data class StoryMemory(
                         tags.opt(it) is String && (tags.optString(it).length <= 24)
                     } &&
                     (0 until knownBy.length()).all {
-                        knownBy.opt(it) is String && (knownBy.optString(it).length <= 32)
+                        knownBy.opt(it) is String && (knownBy.optString(it).length <= 48)
                     }
             }) { "Los bloques de memoria contienen elementos incompletos, mal clasificados o mal formados." }
 
