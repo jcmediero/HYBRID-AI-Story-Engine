@@ -387,7 +387,7 @@ internal object NarratorTurnControlContextBuilder {
     }
 
     private fun endsWithNegation(text: String): Boolean =
-        Regex("""(?:^|\\s)(?:no|nunca|jamas)$""").containsMatchIn(text.trim())
+        Regex("""(?:^|\s)(?:no|nunca|jamas)$""").containsMatchIn(text.trim())
 
     private fun containsOnlyCoordinatedNames(text: String, allNames: List<NamePattern>): Boolean {
         var residue = text
