@@ -20,7 +20,8 @@ class NarratorKnowledgeContextBuilderTest {
             )
         )
         val context = NarratorKnowledgeContextBuilder.build(
-            story, StoryMemory(), archive, "Ecequiel habla con Liana"
+            story, StoryMemory(), archive, "Ecequiel habla con Liana",
+            priorityCharacterNames = listOf("Ecequiel", "Liana")
         )
         assertTrue(context.selectedMemoryBlocks.contains("Liana es la hermana"))
         assertTrue(context.hasCanonicalContinuity)
@@ -124,7 +125,8 @@ class NarratorKnowledgeContextBuilderTest {
             story,
             StoryMemory(),
             archive,
-            "Alexander pide a la consejera que revele lo que sabe."
+            "Alexander pide a la consejera que revele lo que sabe.",
+            priorityCharacterNames = listOf("Liana")
         )
         assertTrue(context.selectedMemoryBlocks.contains("Ficha de Liana"))
         assertTrue(context.selectedMemoryBlocks.contains("Secreto de la corte"))
