@@ -11,7 +11,7 @@ import java.util.Locale
 import java.util.UUID
 
 private val NARRATIVE_MARKER_PATTERN = Regex(
-    """\[{1,2}\s*(?:(D|A|N)\s*:\s*([^\r\n\]]{1,60}?)\s*\]{1,2}|\s*/\s*(D|A|N)\s*\]{0,2})""",
+    """\[{1,2}\s*(?:(D|A|N)\s*:\s*([^\r\n\]]{1,60}?)\s*\]{1,2}|\s*/\s*(D|A|N)\s*(?:\]{1,2}|(?=$|[\s.,!?])))""",
     RegexOption.IGNORE_CASE
 )
 // Also strips common one-bracket / incomplete variants emitted by small local models,
