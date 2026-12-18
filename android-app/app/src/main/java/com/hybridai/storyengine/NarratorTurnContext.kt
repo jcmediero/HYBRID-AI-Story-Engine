@@ -69,7 +69,7 @@ internal fun excerptPlayerActionForPrompt(
 ): String {
     require(maxChars > 0) { "maxChars must be positive" }
     if (text.length <= maxChars) return text
-    val marker = "\\n[...fragmento intermedio omitido...]\\n"
+    val marker = "\n[...fragmento intermedio omitido...]\n"
     if (maxChars <= marker.length) return text.takeLast(maxChars)
     val retained = maxChars - marker.length
     val headChars = (retained + 1) / 2
