@@ -22,7 +22,8 @@ class OrchestratorPromptInstructionsTest {
             "límite de 320 tokens",
             "content hasta 160",
             "change y evidence hasta 120",
-            "tags y known_by hasta 4 elementos"
+            "tags hasta 4 de 24 caracteres",
+            "known_by hasta 4 nombres de 32 caracteres"
         ).forEach { assertTrue("Missing contract term: $it", prompt.contains(it)) }
     }
 }
