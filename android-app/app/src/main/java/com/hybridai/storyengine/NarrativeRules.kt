@@ -127,13 +127,22 @@ internal fun isPersonalityOnlyDirection(instruction: String): Boolean {
  * avoiding repeated prompt tokens and preventing meta text from sounding like dialogue.
  */
 internal fun removePersonalityOnlyParentheticalInstructions(text: String): String {
-    val result = Regex("""\([^()]*\)""").replace(text) { match ->
+    var removedPersonalityDirection = false
+    val result = Regex("""\(([^()]*)\)""").replace(text) { match ->
         val instruction = match.value.substring(1, match.value.length - 1).trim()
-        if (isPersonalityOnlyDirection(instruction)) "" else match.value
+        if (isPersonalityOnlyDirection(instruction)) {
+            removedPersonalityDirection = true
+            ""
+        } else {
+            match.value
+        }
     }
-    // Preserve the player's exact message when nothing was removed. Trim only
-    // whitespace left behind by an actually removed personality-only direction.
-    return if (result == text) text else result.trim()
+    // Preserve the player's exact message, including intentional outer spaces,
+    // whenever no personality-only direction was actually removed.
+    if (!removedPersonalityDirection) return text
+
+    // Normalize only whitespace made redundant by removing a meta-instruction.
+    return result.replace(Regex("""[ \t]{2,}"""), " ").trim()
 }
 
 /**
