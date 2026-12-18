@@ -380,18 +380,36 @@ class MainActivity : FragmentActivity() {
                     maxChars = 500
                 )
                 val instructions = OrchestratorPromptInstructions.toPromptText()
-                val memoryPrompt = OrchestratorPromptBudgeter.build(
-                    instructions = instructions,
-                    pendingEvents = pendingHistory,
-                    optionalSections = listOf(
-                        OrchestratorPromptBudgeter.OptionalSection("PREMISA", story.premise, 200),
-                        OrchestratorPromptBudgeter.OptionalSection("TRASFONDO INICIAL", story.characterBackground, 200),
-                        OrchestratorPromptBudgeter.OptionalSection("ESTADO PREVIO", previousMemory.toPromptText(), 450),
-                        OrchestratorPromptBudgeter.OptionalSection("BLOQUES RELEVANTES", relevantBlocks, 450),
-                        OrchestratorPromptBudgeter.OptionalSection("CONTEXTO RECIENTE", recentHistory.ifBlank { "Ninguno." }, 300),
-                        OrchestratorPromptBudgeter.OptionalSection("STORYLINE (guía flexible)", story.storyline, 350)
+                val orchestratorContextWindow = engine.contextWindow(EngineRole.ORCHESTRATOR)
+                val orchestratorOutputReserve = engine.maxGenerationTokens(EngineRole.ORCHESTRATOR)
+                val orchestratorPromptLimit = (
+                    orchestratorContextWindow - orchestratorOutputReserve - NarratorPromptBudgeter.CONTEXT_SAFETY_MARGIN
+                ).coerceAtLeast(1)
+                val orchestratorBudget = withContext(Dispatchers.IO) {
+                    OrchestratorPromptBudgeter.fitToTokenBudget(
+                        instructions = instructions,
+                        pendingEvents = pendingHistory,
+                        optionalSections = listOf(
+                            OrchestratorPromptBudgeter.OptionalSection("PREMISA", story.premise, 200),
+                            OrchestratorPromptBudgeter.OptionalSection("TRASFONDO INICIAL", story.characterBackground, 200),
+                            OrchestratorPromptBudgeter.OptionalSection("ESTADO PREVIO", previousMemory.toPromptText(), 450),
+                            OrchestratorPromptBudgeter.OptionalSection("BLOQUES RELEVANTES", relevantBlocks, 450),
+                            OrchestratorPromptBudgeter.OptionalSection("CONTEXTO RECIENTE", recentHistory.ifBlank { "Ninguno." }, 300),
+                            OrchestratorPromptBudgeter.OptionalSection("STORYLINE (guía flexible)", story.storyline, 350)
+                        ),
+                        maxPromptTokens = orchestratorPromptLimit,
+                        countTokens = { prompt -> engine.countPromptTokens(prompt, EngineRole.ORCHESTRATOR) }
                     )
-                )
+                }
+                if (!orchestratorBudget.fits) {
+                    throw PromptBudgetExceededException(
+                        promptTokens = orchestratorBudget.promptTokens,
+                        maximumPromptTokens = orchestratorPromptLimit,
+                        contextTokens = orchestratorContextWindow,
+                        reservedOutputTokens = orchestratorOutputReserve
+                    )
+                }
+                val memoryPrompt = orchestratorBudget.prompt
 
                 if (!mayStartOrchestratorWork(
                         turnIsCurrent = turnGate.isCurrent(recoveryTurnId),
