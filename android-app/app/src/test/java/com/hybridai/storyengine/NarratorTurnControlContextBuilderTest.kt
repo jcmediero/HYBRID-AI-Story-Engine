@@ -597,4 +597,16 @@ class NarratorTurnControlContextBuilderTest {
         assertTrue(context.contains("INTERACCIÓN PRIVADA"))
         assertFalse(context.contains("[[D:Belfish]]"))
     }
+
+    @Test
+    fun unpunctuatedWhisperCueAfterNpcNameStillRoutesPrivately() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Murray al oído, necesito contarte algo."
+        )
+
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray"))
+        assertTrue(context.contains("INTERACCIÓN PRIVADA"))
+    }
 }
