@@ -189,6 +189,7 @@ class NarratorTurnControlContextBuilderTest {
 
         assertTrue(absentContext.contains("FUERA DE ESCENA"))
         assertTrue(absentContext.contains("Azazel"))
+        assertTrue(absentContext.contains("CONVOCATORIA PENDIENTE"))
 
         val arrival = "(Belfish va a por Azazel y lo trae ante mí.)"
         val returnedContext = NarratorTurnControlContextBuilder.build(
@@ -202,6 +203,7 @@ class NarratorTurnControlContextBuilderTest {
         )
 
         assertFalse(returnedContext.contains("FUERA DE ESCENA"))
+        assertFalse(returnedContext.contains("CONVOCATORIA PENDIENTE"))
     }
 
     @Test
@@ -216,6 +218,7 @@ class NarratorTurnControlContextBuilderTest {
         )
 
         assertTrue(context.contains("FUERA DE ESCENA"))
+        assertTrue(context.contains("CONVOCATORIA PENDIENTE"))
         assertTrue(context.contains("Gudran"))
         assertTrue(context.contains("Bek"))
     }
