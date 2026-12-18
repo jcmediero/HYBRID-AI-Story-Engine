@@ -77,6 +77,20 @@ class NarratorTurnControlContextBuilderTest {
 
         assertFalse(absentCall.contains("Liana"))
         assertTrue(explicitReturn.contains("Liana"))
+
+        val absentDialogueContext = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = history,
+            currentAction = "Liana, responde"
+        )
+        val returnedDialogueContext = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = history,
+            currentAction = "Liana, ven conmigo"
+        )
+        assertFalse(absentDialogueContext.contains("INTERLOCUTORES DIRECTOS"))
+        assertTrue(absentDialogueContext.contains("FUERA DE ESCENA"))
+        assertTrue(returnedDialogueContext.contains("INTERLOCUTORES DIRECTOS: Liana"))
     }
 
     @Test
