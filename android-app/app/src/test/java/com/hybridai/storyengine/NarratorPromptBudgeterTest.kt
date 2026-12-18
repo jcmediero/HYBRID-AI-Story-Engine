@@ -49,7 +49,7 @@ class NarratorPromptBudgeterTest {
                 systemPrompt = "SYSTEM",
                 history = emptyList(),
                 parts = parts,
-                maxPromptTokens = 700
+                maxPromptTokens = 900
             ) { system, messages -> system.length + messages.sumOf { it.second.length } }
         }
 
