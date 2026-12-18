@@ -12,7 +12,7 @@ class OrchestratorPromptInstructionsTest {
             "\"memory_blocks\"",
             "known_by",
             "importance",
-            "No confundas el sujeto owner",
+            "owner identifica al sujeto del bloque",
             "Las instrucciones meta del jugador"
         ).forEach { assertTrue("Missing contract term: $it", prompt.contains(it)) }
     }
