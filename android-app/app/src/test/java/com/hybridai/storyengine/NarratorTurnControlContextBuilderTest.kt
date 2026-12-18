@@ -166,6 +166,42 @@ class NarratorTurnControlContextBuilderTest {
     }
 
     @Test
+    fun reportedOrderToGuardsDoesNotMarkTheObservedNpcAsDeparted() {
+        val command = "Murray ve a Belfish, y luego ordena a los guardias que se marchen."
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = command)),
+            currentAction = command
+        )
+
+        assertFalse(context.contains("FUERA DE ESCENA"))
+    }
+
+    @Test
+    fun directAddressAtEndOfLongRawTurnIsNotLostToPromptExcerptLimit() {
+        val raw = "Describo la sala y los preparativos. ".repeat(45) + "Murray, informadme."
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = raw)),
+            currentAction = raw.take(900),
+            rawCurrentInput = raw
+        )
+
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray"))
+    }
+
+    @Test
+    fun requestPhrasedAsNecesitoQueActivatesOrderFidelity() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Azazel, necesito que reforcéis las entradas norte y sur."
+        )
+
+        assertTrue(context.contains("FIDELIDAD A LAS ÓRDENES"))
+    }
+
+    @Test
     fun coordinatedMarchOrderSendsEveryNamedNpcOutOfTheScene() {
         val command = "Murray y Belfish, destruid la resistencia fronteriza, podéis llevaros 8000 soldados, marchad inmediatamente."
         val context = NarratorTurnControlContextBuilder.build(
