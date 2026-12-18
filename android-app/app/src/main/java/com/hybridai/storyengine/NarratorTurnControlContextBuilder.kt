@@ -84,7 +84,8 @@ internal object NarratorTurnControlContextBuilder {
         history: List<ChatMessage>,
         currentAction: String,
         rawCurrentInput: String = "",
-        isContinuation: Boolean = false
+        isContinuation: Boolean = false,
+        continuingPrivateTargets: List<String> = emptyList()
     ): String {
         if (characters.isEmpty()) return ""
 
@@ -140,7 +141,13 @@ internal object NarratorTurnControlContextBuilder {
         } ?: currentAction
         val addressed = directlyAddressedCharacters(addressingText, preparedCharacters, allNames)
             .filter { presence[it.character.id] != false }
-        val privateInteraction = PRIVATE_INTERACTION_PATTERN.containsMatchIn(normalize(addressingText))
+        val privateIntentInCurrentAction = PRIVATE_INTERACTION_PATTERN.containsMatchIn(normalize(addressingText))
+        val privateRecipients = when {
+            privateIntentInCurrentAction && addressed.isNotEmpty() -> addressed.map { it.character.name }
+            continuingPrivateTargets.isNotEmpty() -> continuingPrivateTargets.distinct()
+            else -> emptyList()
+        }
+        val privateInteraction = privateIntentInCurrentAction || privateRecipients.isNotEmpty()
         val lines = mutableListOf<String>()
         // Permanent sovereignty and NPC-autonomy contracts already live in
         // NarratorCoreRules. Do not duplicate them in every turn: keep this
@@ -155,10 +162,11 @@ internal object NarratorTurnControlContextBuilder {
                 "[[D:${npc.character.name}]]respuesta propia de ${npc.character.name}[[/D]]"
             }
             lines += "FORMATO DE RESPUESTA OBLIGATORIO: emite un bloque independiente por cada interlocutor, en este orden y con estos nombres canónicos exactos: $requiredSpeakerBlocks. No omitas ni combines voces. Cada NPC responde directamente en voz propia y aporta información, criterio o acción que le corresponda según su ficha y conocimiento. No sustituyas sus respuestas por una paráfrasis del Narrador ni por una descripción de Alexander. No repitas la pregunta. Si un interlocutor está ausente o carece de información, expresa ese impedimento dentro de su propio bloque sin hacerlo aparecer ni inventar datos."
-            if (privateInteraction) {
-                val privateRecipientNames = addressed.joinToString(", ") { it.character.name }
-                lines += "INTERACCIÓN PRIVADA: Destinatarios exclusivos: $privateRecipientNames. Las palabras solo llegan a $privateRecipientNames y su respuesta solo es oída por esos destinatarios. Los demás personajes, aunque estén presentes, no pueden oír, responder, reaccionar ni conocer el contenido salvo que la escena establezca explícitamente que lo han escuchado. No generes respuestas públicas ni reveles el contenido del susurro a otros NPC."
-            }
+        }
+
+        if (privateRecipients.isNotEmpty()) {
+            val privateRecipientNames = privateRecipients.joinToString(", ")
+            lines += "INTERACCIÓN PRIVADA: Destinatarios exclusivos: $privateRecipientNames. Las palabras solo llegan a $privateRecipientNames y su respuesta solo es oída por esos destinatarios. Los demás personajes, aunque estén presentes, no pueden oír, responder, reaccionar ni conocer el contenido salvo que la escena establezca explícitamente que lo han escuchado. No generes respuestas públicas ni reveles el contenido del susurro a otros NPC."
         }
 
         val absent = preparedCharacters.filter { presence[it.character.id] == false }
