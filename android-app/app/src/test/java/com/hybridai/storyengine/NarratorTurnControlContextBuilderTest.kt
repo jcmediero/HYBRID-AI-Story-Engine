@@ -43,21 +43,25 @@ class NarratorTurnControlContextBuilderTest {
     }
 
     @Test
-    fun explicitDepartureOverridesPreviousNpcSpeakerPresence() {
-        val stillPresent = NarratorTurnControlContextBuilder.sceneCharacterNames(
+    fun narratorDialogueAloneDoesNotEstablishNpcPresence() {
+        val unverifiedSpeaker = NarratorTurnControlContextBuilder.sceneCharacterNames(
             characters = characters,
             history = emptyList(),
-            currentAction = "La conversación continúa.",
-            previousNpcSpeakerNames = listOf("Liana")
+            currentAction = "La conversación continúa."
+        )
+        val playerEstablished = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = "Liana aparece ante mí.")),
+            currentAction = "La conversación continúa."
         )
         val departed = NarratorTurnControlContextBuilder.sceneCharacterNames(
             characters = characters,
             history = listOf(ChatMessage(role = "user", text = "Liana se marcha por el pasillo.")),
-            currentAction = "La conversación continúa.",
-            previousNpcSpeakerNames = listOf("Liana")
+            currentAction = "La conversación continúa."
         )
 
-        assertTrue(stillPresent.contains("Liana"))
+        assertFalse(unverifiedSpeaker.contains("Liana"))
+        assertTrue(playerEstablished.contains("Liana"))
         assertFalse(departed.contains("Liana"))
     }
 
