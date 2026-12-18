@@ -651,9 +651,8 @@ class SegmentedStoryMemoryTest {
 
         val result = SegmentedStoryMemory(listOf(uppercaseSecret, unknownCategory))
             .selectForScene(
-                "Ana entra en la sala.",
+                "La sala queda en silencio.",
                 knownCharacterNames = listOf("Ana"),
-                priorityCharacterNames = listOf("Ana"),
                 maxChars = 2000
             )
 
