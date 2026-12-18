@@ -1031,6 +1031,7 @@ class MainActivity : FragmentActivity() {
                     characters = story.characters,
                     archive = memoryArchiveForTurn,
                     personality = personalityMemory,
+                    identities = narrativeMemory,
                     activeCharacterNames = (priorityCharacterNames + previousNpcSpeakers + sceneCharacterNames).distinct(),
                     maxChars = 1800
                 )
