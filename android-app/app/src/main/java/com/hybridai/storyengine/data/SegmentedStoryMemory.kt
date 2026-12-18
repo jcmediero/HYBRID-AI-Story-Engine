@@ -121,7 +121,7 @@ data class SegmentedStoryMemory(
                 "character" -> {
                     val profileVisible = owner.isBlank() || owner in (allowedCharacterProfiles ?: mentionedOwners)
                     val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
-                    val ownerCanKnowProfile = readers.isEmpty() || owner.isBlank() || owner in readers
+                    val ownerCanKnowProfile = readers.isEmpty() || (owner.isNotBlank() && owner in readers)
                     profileVisible && ownerCanKnowProfile
                 }
                 "relationship", "secret", "knowledge" -> {
