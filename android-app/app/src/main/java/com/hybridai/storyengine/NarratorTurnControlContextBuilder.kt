@@ -225,6 +225,7 @@ internal object NarratorTurnControlContextBuilder {
                 .replace(WHITESPACE_PATTERN, " ").trim()
         } ?: currentAction
         val directlyAddressed = directlyAddressedCharacters(addressingText, prepared, allNames)
+            .filter { presence[it.character.id] != false }
         val previousSpeakersStillPresent = prepared.filter { item ->
             presence[item.character.id] != false && item.names.any { name ->
                 previousNpcSpeakerNames.any { normalize(it) == name.normalized }
