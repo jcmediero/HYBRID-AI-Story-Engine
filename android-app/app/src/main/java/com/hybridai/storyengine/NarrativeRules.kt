@@ -41,7 +41,7 @@ internal fun shouldUpdateContinuity(userText: String, memory: StoryMemory): Bool
     if (userText.isBlank()) return false
 
     val parenthetical = extractParentheticalInstructions(userText)
-    if (parenthetical.any { !isPersonalityOnlyDirection(it) }) return true
+    if (parenthetical.any { !isPersonalityOnlyDirection(it) && !isTransientPlayerCorrection(it) }) return true
 
     // Do not let character names or personality words inside an already handled
     // parenthetical direction accidentally trigger continuity processing below.
@@ -81,8 +81,35 @@ internal fun shouldUpdateContinuity(userText: String, memory: StoryMemory): Bool
     return mentionsKnownCharacter && relationshipOrStateChange
 }
 
+/** Accent-insensitive normalization for short player meta-instructions. */
+private fun normalize(value: String): String =
+    Normalizer.normalize(value, Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "")
+        .lowercase(Locale.ROOT)
+
+/**
+ * Explicit corrections to the protagonist's current emotional or physical state
+ * must reach the Narrator, but are not durable world-memory changes.
+ */
+internal fun isTransientPlayerCorrection(instruction: String): Boolean {
+    val normalized = normalize(instruction)
+    val correctionCue = Regex(
+        """\b(?:no\s+(?:era|es|estoy|estaba|siento|sentia|sonaba|suena|transmite|transmitia)|sino|mas\s+bien|en\s+realidad|corrijo|correccion|no\s+interpretes|no\s+lo\s+interpretes|me\s+refiero\s+a)\b"""
+    )
+    val sceneStateCue = Regex(
+        """\b(?:voz|tono|emocion|sentimiento|rabia|furia|furioso|furiosa|ira|angustia|angustiado|angustiada|miedo|temor|calma|calmado|calmada|sereno|serena|enfado|enfadado|enfadada|irritacion|intencion|postura|gesto|expresion|reaccion|sensacion|deseo)\b"""
+    )
+    val durableChangeCue = Regex(
+        """\b(?:derrot\w*|vencid\w*|matad\w*|muert\w*|murio|salvad\w*|rescatad\w*|capturad\w*|liberad\w*|encontrad\w*|descubiert\w*|revelad\w*|perdid\w*|destruid\w*|roto|quemad\w*|entregad\w*|robado|aceptad\w*|rechazad\w*|prometid\w*|aliad\w*|discutid\w*|reconciliad\w*|casad\w*|terminad\w*|llegad\w*|entrad\w*|salid\w*|viajad\w*|abandonad\w*|cambiado\s+de\s+bando|confesad\w*|traicionad\w*|perdonad\w*|sucedid\w*|acontecid\w*)\b"""
+    )
+    return correctionCue.containsMatchIn(normalized) &&
+        sceneStateCue.containsMatchIn(normalized) &&
+        !durableChangeCue.containsMatchIn(normalized)
+}
+
 /** True only when the parenthetical text adjusts tone or personality, not story facts. */
 internal fun isPersonalityOnlyDirection(instruction: String): Boolean {
+    if (isTransientPlayerCorrection(instruction)) return false
     val personalityTerms = Regex(
         """(?iu)personalidad|carácter|caracter|temperamento|bromist|sarcástic|sarcastic|desconfi|reservad|protector|cariños|solemn|cotidian|extrovert|introvert|frí[oa]|distante|afectuos|impacient|sentido del humor|forma de hablar|manera de hablar|confianz|tímid|impulsiv|paciente|amable|seri[oa]|voz|expresiv|direct[oa]|irónic|ironic|optimist|pesimist|educad|groser|hablador|callad|dulce|arisc|despreocupad|ansios|valiente|miedos[oa]|orgullos|humild|más\s+|menos\s+"""
     )
@@ -99,11 +126,24 @@ internal fun isPersonalityOnlyDirection(instruction: String): Boolean {
  * The same directions remain available in the dedicated personality memory,
  * avoiding repeated prompt tokens and preventing meta text from sounding like dialogue.
  */
-internal fun removePersonalityOnlyParentheticalInstructions(text: String): String =
-    Regex("""\([^()]*\)""").replace(text) { match ->
+internal fun removePersonalityOnlyParentheticalInstructions(text: String): String {
+    var removedPersonalityDirection = false
+    val result = Regex("""\(([^()]*)\)""").replace(text) { match ->
         val instruction = match.value.substring(1, match.value.length - 1).trim()
-        if (isPersonalityOnlyDirection(instruction)) "" else match.value
+        if (isPersonalityOnlyDirection(instruction)) {
+            removedPersonalityDirection = true
+            ""
+        } else {
+            match.value
+        }
     }
+    // Preserve the player's exact message, including intentional outer spaces,
+    // whenever no personality-only direction was actually removed.
+    if (!removedPersonalityDirection) return text
+
+    // Normalize only whitespace made redundant by removing a meta-instruction.
+    return result.replace(Regex("""[ \t]{2,}"""), " ").trim()
+}
 
 /**
  * A presentation-only segment. Text is marker-free canonical content; speaker
