@@ -29,10 +29,112 @@ class NarratorPromptBudgeterTest {
         }
 
         assertTrue(result.removedHistoryMessages >= 2)
+        assertTrue(result.history.size >= 4)
         assertTrue(result.history.last().second.contains("HISTORY_6"))
         assertTrue(result.history.zipWithNext().all { (left, right) -> left.first != right.first })
         assertTrue(result.parts.playerAction.contains("Murray, responde ahora."))
         assertTrue(result.promptTokens <= result.maximumPromptTokens)
+    }
+
+
+    @Test
+    fun neverSilentlyRemovesTheFourMostRecentMessagesWhenPromptCannotFit() {
+        val history = (1..6).map { index ->
+            (if (index % 2 == 0) "assistant" else "user") to "RECENT_$index " + "x".repeat(100)
+        }
+        val parts = NarratorPromptParts(
+            continuity = "",
+            selectedMemoryBlocks = "",
+            identities = "",
+            turnDirective = "MANDATORY_DIRECTIVE",
+            playerAction = "MANDATORY_ACTION " + "y".repeat(220)
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            NarratorPromptBudgeter.fit(
+                systemPrompt = "SYSTEM",
+                history = history,
+                parts = parts,
+                maxPromptTokens = 100
+            ) { system, messages -> system.length + messages.sumOf { it.second.length } }
+        }
+
+        assertFalse(result.fits)
+        assertEquals(4, result.history.size)
+        assertEquals(listOf("user", "assistant", "user", "assistant"), result.history.map { it.first })
+        assertTrue(result.history.all { it.second.length >= 72 })
+        assertTrue(result.history.last().second.contains("RECENT_6"))
+        assertTrue(result.parts.playerAction.startsWith("MANDATORY_ACTION"))
+        assertTrue(result.parts.turnDirective.contains("MANDATORY_DIRECTIVE"))
+        assertTrue("historial reciente" in result.trimmedSections)
+    }
+
+
+    @Test
+    fun completeTurnRemovalNeverCrossesTheFourMessageFloor() {
+        val history = (1..5).map { index ->
+            (if (index % 2 == 0) "assistant" else "user") to "ODD_$index " + "x".repeat(90)
+        }
+        val parts = NarratorPromptParts(
+            continuity = "",
+            selectedMemoryBlocks = "",
+            identities = "",
+            turnDirective = "KEEP_DIRECTIVE",
+            playerAction = "KEEP_ACTION " + "y".repeat(200)
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            NarratorPromptBudgeter.fit(
+                systemPrompt = "SYSTEM",
+                history = history,
+                parts = parts,
+                maxPromptTokens = 100
+            ) { system, messages -> system.length + messages.sumOf { it.second.length } }
+        }
+
+        assertFalse(result.fits)
+        assertEquals(5, result.history.size)
+        assertEquals(listOf("user", "assistant", "user", "assistant", "user"), result.history.map { it.first })
+        assertTrue(result.history.all { it.second.length >= 72 })
+    }
+
+
+    @Test
+    fun removesAllAssistantSegmentsFromAnOldestMultiSpeakerTurnTogether() {
+        val history = listOf(
+            "user" to "FIRST_PLAYER_TURN " + "u".repeat(80),
+            "assistant" to "MURRAY_REPLY " + "m".repeat(80),
+            "assistant" to "BELFISH_REPLY " + "b".repeat(80),
+            "assistant" to "LIANA_REPLY " + "l".repeat(80),
+            "user" to "SECOND_PLAYER_TURN " + "v".repeat(35),
+            "assistant" to "SECOND_REPLY " + "r".repeat(35),
+            "user" to "THIRD_PLAYER_TURN " + "w".repeat(35),
+            "assistant" to "THIRD_REPLY " + "s".repeat(35)
+        )
+        val parts = NarratorPromptParts(
+            continuity = "",
+            selectedMemoryBlocks = "",
+            identities = "",
+            turnDirective = "DIRECTIVE",
+            playerAction = "CURRENT_ACTION"
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            NarratorPromptBudgeter.fit(
+                systemPrompt = "SYSTEM",
+                history = history,
+                parts = parts,
+                maxPromptTokens = 500
+            ) { system, messages -> system.length + messages.sumOf { it.second.length } }
+        }
+
+        assertTrue(result.fits)
+        assertEquals(4, result.removedHistoryMessages)
+        assertEquals(4, result.history.size)
+        assertTrue(result.history.first().second.startsWith("SECOND_PLAYER_TURN"))
+        assertTrue(result.history.none { it.second.contains("MURRAY_REPLY") })
+        assertTrue(result.history.none { it.second.contains("BELFISH_REPLY") })
+        assertTrue(result.history.none { it.second.contains("LIANA_REPLY") })
     }
 
     @Test

@@ -66,34 +66,32 @@ internal object NarratorPromptBudgeter {
         var promptTokens = count()
         val initialPromptTokens = promptTokens
 
-        // Remove complete oldest user/assistant turns while retaining at
-        // least four recent messages. Never leave a dangling half-turn by choice.
+        // First discard only the oldest complete turns. The newest four messages
+        // are a hard conversational floor: removing all recent dialogue caused the
+        // Narrator to forget the last NPC reply and the player's immediate orders.
         while (promptTokens > maxPromptTokens &&
-            compactHistory.size >= MIN_RETAINED_HISTORY_MESSAGES + 2
+            compactHistory.size > MIN_RETAINED_HISTORY_MESSAGES
         ) {
-            removeOldestHistoryUnit(compactHistory).forEach { removed ->
-                removedHistoryCharacters += removed.second.length
-            }
+            val unitSize = oldestHistoryUnitSize(compactHistory)
+            if (compactHistory.size - unitSize < MIN_RETAINED_HISTORY_MESSAGES) break
+            val removed = removeOldestHistoryUnit(compactHistory)
+            if (removed.isEmpty()) break
+            removed.forEach { removedHistoryCharacters += it.second.length }
             promptTokens = count()
         }
 
-        // Generic continuity is the first context section sacrificed.
+        // Compact optional context before sacrificing the retained conversation.
+        // Current action, turn controls and explicit player instructions are immutable.
         while (promptTokens > maxPromptTokens && compactParts.continuity.isNotBlank()) {
-            compactParts = compactParts.copy(continuity = reducePrefix(compactParts.continuity))
+            val reduced = reducePrefix(compactParts.continuity)
+            if (reduced == compactParts.continuity) break
+            compactParts = compactParts.copy(continuity = reduced)
             trimmedSections.addIfAbsent("continuidad")
             promptTokens = count()
         }
 
-        // If still over budget, remove older turns in the same role-safe units.
-        while (promptTokens > maxPromptTokens && compactHistory.isNotEmpty()) {
-            removeOldestHistoryUnit(compactHistory).forEach { removed ->
-                removedHistoryCharacters += removed.second.length
-            }
-            promptTokens = count()
-        }
-
-        // Memory and identity blocks are already ordered with the most relevant
-        // NPC-specific material first. Prefix compaction preserves that priority.
+        // Memory and identity blocks are ordered by relevance/recipient priority.
+        // Preserve the knowledge-boundary rules and the beginning of each projection.
         while (promptTokens > maxPromptTokens && compactParts.selectedMemoryBlocks.isNotBlank()) {
             val reducedMemory = reduceMemorySection(compactParts.selectedMemoryBlocks)
             if (reducedMemory == compactParts.selectedMemoryBlocks) break
@@ -103,8 +101,26 @@ internal object NarratorPromptBudgeter {
         }
 
         while (promptTokens > maxPromptTokens && compactParts.identities.isNotBlank()) {
-            compactParts = compactParts.copy(identities = reducePrefix(compactParts.identities))
+            val reduced = reducePrefix(compactParts.identities)
+            if (reduced == compactParts.identities) break
+            compactParts = compactParts.copy(identities = reduced)
             trimmedSections.addIfAbsent("identidades")
+            promptTokens = count()
+        }
+
+        // If optional sections are exhausted, shorten only the oldest retained
+        // message. Keep all four message roles and a useful excerpt from each.
+        while (promptTokens > maxPromptTokens && compactHistory.isNotEmpty()) {
+            val oldestReducibleIndex = compactHistory.indexOfFirst {
+                it.second.length > MIN_RETAINED_HISTORY_CHARS
+            }
+            if (oldestReducibleIndex < 0) break
+            val oldest = compactHistory[oldestReducibleIndex]
+            val reduced = reduceHistoryExcerpt(oldest.second)
+            if (reduced == oldest.second) break
+            removedHistoryCharacters += oldest.second.length - reduced.length
+            compactHistory[oldestReducibleIndex] = oldest.first to reduced
+            trimmedSections.addIfAbsent("historial reciente")
             promptTokens = count()
         }
 
@@ -120,22 +136,44 @@ internal object NarratorPromptBudgeter {
         )
     }
 
+    /**
+     * A single player turn can produce several assistant segments (for example,
+     * separate Murray and Belfish bubbles). Remove the entire oldest turn group,
+     * never just its first NPC reply.
+     */
+    private fun oldestHistoryUnitSize(history: List<Pair<String, String>>): Int {
+        if (history.isEmpty()) return 0
+        val firstRole = history.first().first
+        if (firstRole != "user" && firstRole != "assistant") return 1
+        var count = 1
+        while (count < history.size && history[count].first == "assistant") {
+            count++
+        }
+        return count
+    }
+
     private fun removeOldestHistoryUnit(
         history: MutableList<Pair<String, String>>
     ): List<Pair<String, String>> {
-        if (history.isEmpty()) return emptyList()
-        val firstRole = history[0].first
-        val secondRole = history.getOrNull(1)?.first
-        val removeCount = when {
-            firstRole == "user" && secondRole == "assistant" -> 2
-            firstRole == "assistant" && secondRole == "user" -> 1
-            else -> 1
-        }
+        val removeCount = oldestHistoryUnitSize(history)
+        if (removeCount <= 0) return emptyList()
         return buildList {
             repeat(minOf(removeCount, history.size)) {
                 add(history.removeAt(0))
             }
         }
+    }
+
+    private fun reduceHistoryExcerpt(value: String): String {
+        if (value.length <= MIN_RETAINED_HISTORY_CHARS) return value
+        val targetLength = when {
+            value.length > 600 -> (value.length * 3) / 4
+            value.length > 300 -> value.length / 2
+            value.length > MIN_RETAINED_HISTORY_CHARS + 80 ->
+                (value.length - 80).coerceAtLeast(MIN_RETAINED_HISTORY_CHARS)
+            else -> MIN_RETAINED_HISTORY_CHARS
+        }
+        return value.take(targetLength.coerceAtLeast(MIN_RETAINED_HISTORY_CHARS))
     }
 
     private fun reduceMemorySection(value: String): String {
@@ -185,4 +223,5 @@ internal object NarratorPromptBudgeter {
     }
 
     private const val MIN_RETAINED_HISTORY_MESSAGES = 4
+    private const val MIN_RETAINED_HISTORY_CHARS = 72
 }
