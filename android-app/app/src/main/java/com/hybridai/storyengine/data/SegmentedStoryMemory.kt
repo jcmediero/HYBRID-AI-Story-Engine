@@ -241,9 +241,10 @@ data class SegmentedStoryMemory(
                     "se convierten en hechos por aparecer en la memoria: conserva la duda hasta que la historia aporte " +
                     "pruebas explícitas. No deduzcas parentescos, identidades ni relaciones como confirmados por una " +
                     "pregunta, parecido físico, sospecha o afirmación no verificada. Cada personaje solo conoce lo que " +
-                    "ha presenciado o aprendido. En bloques relationship, secret o knowledge, respeta estrictamente " +
-                    "Conocido por: solo esos personajes pueden conocer el dato. Si no hay lista de conocimiento, no " +
-                    "atribuyas ese dato a personajes no nombrados. No reveles información privada a quien no la conoce."
+                    "ha presenciado o aprendido. En relationship, secret y knowledge, solo conocen los personajes de " +
+                    "Conocido por; lista vacía significa nadie. En world, event, chronology, location, plot y protagonist, " +
+                    "lista vacía significa público; si hay lista, solo esos lectores. En character, la ficha pertenece " +
+                    "al owner. Nunca transfieras conocimiento entre personajes ni reveles datos privados sin autorización."
             )
         }.trim()
     }
