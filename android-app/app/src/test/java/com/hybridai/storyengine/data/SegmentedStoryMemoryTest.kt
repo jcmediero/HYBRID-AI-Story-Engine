@@ -380,7 +380,7 @@ class SegmentedStoryMemoryTest {
         )
 
         assertTrue(result.contains("Ficha de Murray"))
-        assertFalse(result.contains("Ficha de Liana"))
+        assertTrue(!result.contains("Ficha de Liana"))
         assertTrue(result.contains("Frontera de Agnar"))
     }
 
