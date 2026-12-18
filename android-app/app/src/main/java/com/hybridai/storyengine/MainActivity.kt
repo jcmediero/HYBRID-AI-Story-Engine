@@ -1037,7 +1037,7 @@ class MainActivity : FragmentActivity() {
                     characters = story.characters,
                     history = updated,
                     currentAction = latestPlayerAction,
-                    rawCurrentInput = if (addUserMessage || replayExistingUserTurn) promptText else "",
+                    rawCurrentInput = rawCurrentTurnInput,
                     isContinuation = isContinuation
                 )
                 val turnDirective = listOf(baseTurnDirective, turnControlContext)
@@ -1160,7 +1160,7 @@ class MainActivity : FragmentActivity() {
                     append("Limpieza de contexto: frases repetidas del historial assistant eliminadas=${removedRepeatedAssistantSentences}; mensajes históricos conservados=${chatHistory.size}/${NarratorHistoryContextBuilder.DEFAULT_MAX_MESSAGES}; presupuesto de historial=${NarratorHistoryContextBuilder.DEFAULT_MAX_CHARS} caracteres.\n")
                     append("Trasfondo dinámico: ${if (story.characterBackground.isBlank()) "sin trasfondo inicial" else "trasfondo inicial aportado"}; hechos acumulados=${storyMemory.protagonistBackground.length} caracteres; incógnitas=${storyMemory.protagonistBackgroundUnknowns.size}; hipótesis=${storyMemory.protagonistBackgroundHypotheses.size}; activación por pista=${backgroundClueTrigger}.\n")
                     append("Memoria segmentada: bloques almacenados=${memoryArchiveForTurn.blocks.size}; caracteres recuperados=${selectedMemoryBlocks.length}; selección semántica local, presupuesto aplicado=${NarratorKnowledgeContextBuilder.DEFAULT_MAX_CHARS} caracteres.\n")
-                    append("Identidad NPC: menciones exactas=${priorityCharacterNames.joinToString().ifBlank { "ninguna" }}; destinatarios directos=${Regex("""INTERLOCUTORES DIRECTOS: ([^\\n.]+)""").find(turnControlContext)?.groupValues?.get(1).orEmpty().ifBlank { "ninguno" }}; presentes=${sceneCharacterNames.joinToString().ifBlank { "ninguno" }}; identidades inyectadas=${activeIdentityNames.joinToString().ifBlank { "ninguna" }}; modo privado=${privateInteractionTargets.joinToString().ifBlank { "no" }}; catálogo=${characterCatalogContext.length} caracteres; memoria recuperada=${selectedMemoryBlocks.length} caracteres.\\n")
+                    append("Identidad NPC: menciones exactas=${priorityCharacterNames.joinToString().ifBlank { "ninguna" }}; destinatarios directos=${Regex("INTERLOCUTORES DIRECTOS: ([^\\r\\n.]+)").find(turnControlContext)?.groupValues?.get(1).orEmpty().ifBlank { "ninguno" }}; presentes=${sceneCharacterNames.joinToString().ifBlank { "ninguno" }}; identidades inyectadas=${activeIdentityNames.joinToString().ifBlank { "ninguna" }}; modo privado=${privateInteractionTargets.joinToString().ifBlank { "no" }}; catálogo=${characterCatalogContext.length} caracteres; memoria recuperada=${selectedMemoryBlocks.length} caracteres.\n")
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, plainAnswer, 8)}; por sección=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre secciones (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
                     append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(plainAnswer)}.\n")
