@@ -13,8 +13,8 @@ import java.util.UUID
 private val NARRATIVE_MARKER_PATTERN = Regex("""\[\[(D|A|N):([^\r\n]{1,60}?)\]\]|\[\[/(D|A|N)\]\]""")
 // Also strips common one-bracket / incomplete variants emitted by small local models,
  // such as [/D], [[/D], [D:Name] and [[D:Name].
-private val NARRATIVE_MARKER_SANITIZER = Regex("""(?i)(?:\[{1,2}\s*/?\s*(?:D|A|N)\s*\]{1,2}|\[{1,2}\s*/?\s*(?:D|A|N)\s*:[^\]\r\n]{0,80}\s*\]{0,2})""")
-private val NARRATIVE_PARTIAL_MARKER_SANITIZER = Regex("""\[\[/?(?:D|A|N)(?::[^\r\n]*)?\]?$""")
+private val NARRATIVE_MARKER_SANITIZER = Regex("""(?i)(?:\[{1,2}\s*/?\s*(?:D|A|N)\s*\]{1,2}|\[{1,2}\s*/?\s*(?:D|A|N)\s*:[^\]\r\n]{0,80}\]{1,2})""")
+private val NARRATIVE_PARTIAL_MARKER_SANITIZER = Regex("""(?i)\[{1,2}\s*/?\s*(?:D|A|N)(?::[\p{L}\p{N}_ '’-]{0,60})?\s*\]?$""")
 private const val NARRATIVE_SEGMENT_SEPARATOR = "\u001eHYBRID_SEGMENT\u001e"
 
 /**
