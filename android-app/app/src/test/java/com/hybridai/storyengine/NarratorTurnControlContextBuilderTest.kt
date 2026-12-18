@@ -518,4 +518,56 @@ class NarratorTurnControlContextBuilderTest {
         assertTrue(permanentRules.contains("el protagonista pertenece exclusivamente al jugador"))
         assertTrue(permanentRules.contains("los personajes del mundo no son marionetas"))
     }
+
+    @Test
+    fun whisperToNpcRoutesOnlyTheTargetAndMarksTheInteractionPrivate() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Me acerco a Murray y le hablo al oído: necesito contarte algo."
+        )
+
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray"))
+        assertTrue(context.contains("INTERACCIÓN PRIVADA"))
+        assertTrue(context.contains("solo Murray"))
+        assertFalse(context.contains("[[D:Belfish]]"))
+        assertFalse(context.contains("[[D:Liana]]"))
+    }
+
+    @Test
+    fun indirectRequestToNpcResolvesTheActualRecipient() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Le pido a Murray que se acerque para hablar en privado."
+        )
+
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray"))
+        assertTrue(context.contains("INTERACCIÓN PRIVADA"))
+    }
+
+    @Test
+    fun uniqueShortVocativeResolvesToCanonicalNpcName() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Bel, haz lo mismo, ven."
+        )
+
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Belfish"))
+        assertTrue(context.contains("[[D:Belfish]]respuesta propia de Belfish[[/D]]"))
+    }
+
+    @Test
+    fun ambiguousShortVocativeDoesNotGuessBetweenCharacters() {
+        val bell = StoryCharacter(id = "bell", name = "Bell")
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters + bell,
+            history = emptyList(),
+            currentAction = "Bel, responde."
+        )
+
+        assertFalse(context.contains("INTERLOCUTORES DIRECTOS: Belfish"))
+        assertFalse(context.contains("INTERLOCUTORES DIRECTOS: Bell"))
+    }
 }
