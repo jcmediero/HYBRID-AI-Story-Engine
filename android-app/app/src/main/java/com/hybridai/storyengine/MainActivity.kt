@@ -1299,7 +1299,7 @@ class MainActivity : FragmentActivity() {
                         memoryUpdateNotice = " · memoria pendiente: prioridad a la nueva intervención"
                     } else {
                     val orchestratorModelBeforeRun = engine.modelInfo(EngineRole.ORCHESTRATOR)
-                    orchestratorDiagnostics = " · Orquestador INICIADO [$orchestratorModelBeforeRun] · prompt ${orchestratorBudget.initialPromptTokens}→${orchestratorBudget.promptTokens}/${orchestratorPromptLimit} tokens; contexto opcional retirado=${orchestratorBudget.removedOptionalCharacters} caracteres"
+                    orchestratorDiagnostics = " · Orquestador INICIADO [$orchestratorModelBeforeRun]"
                     notice = "Respuesta guardada. Actualizando continuidad…"
                     streamingStatus = "El Orquestador está archivando los cambios importantes…"
                     try {
@@ -1398,6 +1398,7 @@ class MainActivity : FragmentActivity() {
                             )
                         }
                         val memoryPrompt = orchestratorBudget.prompt
+                        orchestratorDiagnostics = " · Orquestador INICIADO [$orchestratorModelBeforeRun] · prompt ${orchestratorBudget.initialPromptTokens}→${orchestratorBudget.promptTokens}/${orchestratorPromptLimit} tokens; contexto opcional retirado=${orchestratorBudget.removedOptionalCharacters} caracteres"
                         if (!mayStartOrchestratorWork(
                                 turnIsCurrent = turnGate.isCurrent(thisTurnId),
                                 storyIsActive = activeStory?.id == story.id,
