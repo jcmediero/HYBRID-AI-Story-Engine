@@ -141,11 +141,27 @@ internal object NarratorPromptBudgeter {
     private fun reduceMemorySection(value: String): String {
         val rulesMarker = "REGLAS DE CERTEZA Y CONOCIMIENTO:"
         val rulesIndex = value.indexOf(rulesMarker)
-        if (rulesIndex < 0) return reducePrefix(value)
-        val memoryContent = value.substring(0, rulesIndex).trimEnd()
-        val knowledgeRules = value.substring(rulesIndex).trim()
+        val memoryContent = if (rulesIndex >= 0) value.substring(0, rulesIndex).trimEnd() else value
+        val knowledgeRules = if (rulesIndex >= 0) value.substring(rulesIndex).trim() else ""
+        val locationMarker = "Estado temporal: último dato de ubicación registrado."
+        val locationMarkerIndex = memoryContent.indexOf(locationMarker)
+        if (locationMarkerIndex >= 0) {
+            val locationStart = memoryContent.lastIndexOf("[LOCATION ·", locationMarkerIndex)
+            if (locationStart >= 0) {
+                val nextBlockStart = memoryContent.indexOf("\n[", locationMarkerIndex)
+                val locationEnd = if (nextBlockStart >= 0) nextBlockStart else memoryContent.length
+                val prefix = memoryContent.substring(0, locationStart).trimEnd()
+                val latestLocationBlock = memoryContent.substring(locationStart, locationEnd).trim()
+                val reducedPrefix = reducePrefix(prefix)
+                return listOf(reducedPrefix, latestLocationBlock, knowledgeRules)
+                    .filter { it.isNotBlank() }
+                    .joinToString("\n\n")
+            }
+        }
         val reducedContent = reducePrefix(memoryContent)
-        return listOf(reducedContent, knowledgeRules).filter { it.isNotBlank() }.joinToString("\n\n")
+        return listOf(reducedContent, knowledgeRules)
+            .filter { it.isNotBlank() }
+            .joinToString("\n\n")
     }
 
     private fun reducePrefix(value: String): String {
