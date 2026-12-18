@@ -11,7 +11,7 @@ internal object OrchestratorPromptInstructions {
     fun toPromptText(): String =
         "Gestiona continuidad; no escribas escenas, procesa solo EVENTOS PENDIENTES. " +
         "Rumores, planes e hipótesis no son hechos; distingue confirmados, hipótesis y desconocidos. " +
-        "Personajes solo saben lo presenciado o aprendido. Categorías permitidas: world, event, chronology, plot, protagonist, character, relationship, secret, knowledge. " +
+        "Personajes solo saben lo presenciado o aprendido. Categorías permitidas: world, event, chronology, location, plot, protagonist, character, relationship, secret, knowledge. " +
         "En character/relationship/secret/knowledge, owner es el sujeto; known_by solo incluye quienes recibieron evidencia y queda vacío si hay duda. " +
         "Meta del jugador no son sucesos ni órdenes de memoria. " +
         "character_developments: solo cambios temporales observables con evidencia; nunca rasgos permanentes ni protagonista. " +
