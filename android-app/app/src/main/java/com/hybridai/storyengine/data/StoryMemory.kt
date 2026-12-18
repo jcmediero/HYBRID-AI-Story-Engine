@@ -63,25 +63,36 @@ data class StoryMemory(
             val objectText = OrchestratorJsonExtractor.extractSingleObject(raw)
                 ?: error("El Orquestador no devolvió un único objeto JSON completo.")
             val json = JSONObject(objectText)
-            val requiredStrings = listOf("summary", "protagonist_background")
-            val requiredArrays = listOf(
-                "characters", "relationships", "facts", "locations", "open_threads",
-                "protagonist_background_unknowns", "protagonist_background_hypotheses",
-                "character_developments", "memory_blocks"
+            val recognizedKeys = listOf(
+                "summary", "protagonist_background", "characters", "relationships",
+                "facts", "locations", "open_threads", "protagonist_background_unknowns",
+                "protagonist_background_hypotheses", "character_developments", "memory_blocks"
             )
-            require(requiredStrings.all { json.opt(it) is String })
-            require(requiredArrays.all { json.optJSONArray(it) != null })
+            require(recognizedKeys.any(json::has)) {
+                "La respuesta no contiene ningún campo de actualización reconocido."
+            }
+
+            listOf("summary", "protagonist_background").forEach { key ->
+                if (json.has(key)) require(json.opt(key) is String) {
+                    "El campo $key debe ser texto."
+                }
+            }
 
             val simpleStringArrays = listOf(
                 "characters", "relationships", "facts", "locations", "open_threads",
                 "protagonist_background_unknowns", "protagonist_background_hypotheses"
             )
-            require(simpleStringArrays.all { key ->
-                val array = json.getJSONArray(key)
-                (0 until array.length()).all { array.opt(it) is String }
-            }) { "Las listas de continuidad contienen elementos con tipos incorrectos." }
+            simpleStringArrays.forEach { key ->
+                if (json.has(key)) {
+                    val array = json.optJSONArray(key)
+                        ?: error("El campo $key debe ser una lista.")
+                    require((0 until array.length()).all { array.opt(it) is String }) {
+                        "La lista $key contiene elementos con tipos incorrectos."
+                    }
+                }
+            }
 
-            val developments = json.getJSONArray("character_developments")
+            val developments = json.optJSONArray("character_developments") ?: JSONArray()
             require((0 until developments.length()).all { index ->
                 val item = developments.optJSONObject(index) ?: return@all false
                 listOf("target", "change", "evidence").all { item.opt(it) is String } &&
@@ -90,7 +101,7 @@ data class StoryMemory(
                     item.optString("evidence").isNotBlank()
             }) { "La evolución de personajes contiene propuestas incompletas." }
 
-            val blocks = json.getJSONArray("memory_blocks")
+            val blocks = json.optJSONArray("memory_blocks") ?: JSONArray()
             require((0 until blocks.length()).all { index ->
                 val item = blocks.optJSONObject(index) ?: return@all false
                 val requiredBlockStrings = listOf("category", "owner", "title", "content", "confidence")
