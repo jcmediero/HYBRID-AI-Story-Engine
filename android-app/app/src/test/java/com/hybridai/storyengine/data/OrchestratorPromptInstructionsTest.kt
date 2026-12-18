@@ -5,7 +5,7 @@ import org.junit.Test
 
 class OrchestratorPromptInstructionsTest {
     @Test
-    fun promptDefinesTheStrictMemorySchemaNeededByTheParser() {
+    fun promptDefinesTheCompactIncrementalMemoryContract() {
         val prompt = OrchestratorPromptInstructions.toPromptText()
         listOf(
             "\"summary\"",
