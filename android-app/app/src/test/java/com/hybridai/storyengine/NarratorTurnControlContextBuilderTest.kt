@@ -529,7 +529,7 @@ class NarratorTurnControlContextBuilderTest {
 
         assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray"))
         assertTrue(context.contains("INTERACCIÓN PRIVADA"))
-        assertTrue(context.contains("solo Murray"))
+        assertTrue(context.contains("solo llegan a Murray"))
         assertFalse(context.contains("[[D:Belfish]]"))
         assertFalse(context.contains("[[D:Liana]]"))
     }
