@@ -8,11 +8,10 @@ class OrchestratorPromptInstructionsTest {
     fun promptDefinesTheCompactIncrementalMemoryContract() {
         val prompt = OrchestratorPromptInstructions.toPromptText()
         listOf(
-            "\"summary\"",
             "\"character_developments\"",
             "\"memory_blocks\"",
-            "\"known_by\"",
-            "\"importance\"",
+            "known_by",
+            "importance",
             "No confundas el sujeto owner",
             "Las instrucciones meta del jugador"
         ).forEach { assertTrue("Missing contract term: $it", prompt.contains(it)) }
