@@ -6,6 +6,38 @@ package com.hybridai.storyengine
  * The system prompt can therefore remain stable between turns, allowing the
  * native engine to reuse a longer exact KV prefix when prior messages match.
  */
+internal data class NarratorTurnDirectiveSections(
+    val contextual: String,
+    val priority: String
+)
+
+/**
+ * Splits dynamic turn controls by execution priority without changing their text.
+ * Direct-speaker, order, privacy and scene-presence constraints are placed after
+ * the player's action so they are the final instructions before generation.
+ */
+internal fun splitNarratorTurnDirective(value: String): NarratorTurnDirectiveSections {
+    val priorityPrefixes = listOf(
+        "FIDELIDAD A LAS ÓRDENES:",
+        "INTERLOCUTORES DIRECTOS:",
+        "FORMATO DE RESPUESTA OBLIGATORIO:",
+        "INTERACCIÓN PRIVADA:",
+        "FUERA DE ESCENA SEGÚN EL ESTADO CANÓNICO:",
+        "CONVOCATORIA PENDIENTE DEL JUGADOR:",
+        "PRESENCIA CONFIRMADA EN EL ESTADO CANÓNICO:",
+        "ÚNICOS PERSONAJES DEL REPARTO PRESENTES EN ESTA ESCENA:"
+    )
+    val contextual = mutableListOf<String>()
+    val priority = mutableListOf<String>()
+    value.lineSequence().map(String::trim).filter(String::isNotBlank).forEach { line ->
+        if (priorityPrefixes.any(line::startsWith)) priority += line else contextual += line
+    }
+    return NarratorTurnDirectiveSections(
+        contextual = contextual.joinToString("\n"),
+        priority = priority.joinToString("\n")
+    )
+}
+
 internal fun buildNarratorTurnMessage(
     continuity: String,
     selectedMemoryBlocks: String,
@@ -15,6 +47,7 @@ internal fun buildNarratorTurnMessage(
     turnDirective: String,
     playerAction: String
 ): String = buildString {
+    val directiveSections = splitNarratorTurnDirective(turnDirective)
     val hasReferenceContext = listOf(
         continuity,
         selectedMemoryBlocks,
@@ -47,13 +80,17 @@ internal fun buildNarratorTurnMessage(
         }
     }
 
-    if (turnDirective.isNotBlank()) {
-        appendLine(turnDirective.trim())
+    if (directiveSections.contextual.isNotBlank()) {
+        appendLine(directiveSections.contextual)
     }
     if (playerAction.isNotBlank()) {
         appendLine("ACCIÓN DEL JUGADOR (responde a esta intervención sin inventar acciones adicionales del protagonista):")
-        append(playerAction.trim())
-    } else if (turnDirective.isBlank()) {
+        appendLine(playerAction.trim())
+    }
+    if (directiveSections.priority.isNotBlank()) {
+        appendLine("DIRECTIVAS PRIORITARIAS DE EJECUCIÓN (aplican a la acción inmediatamente anterior):")
+        append(directiveSections.priority)
+    } else if (playerAction.isBlank() && directiveSections.contextual.isBlank()) {
         append("Continúa desde el último acontecimiento, sin resumir lo anterior.")
     }
 }.trim()
