@@ -75,6 +75,9 @@ internal object NarratorTurnControlContextBuilder {
     private val PRIVATE_INTERACTION_PATTERN = Regex(
         "\\b(?:al oido|en privado|en secreto|a solas|en voz baja|susurra|susurrando|confidencial|confidencialmente|que nadie mas escuche|que nadie oiga|que nadie escuche|sin que los demas escuchen|sin que nadie escuche|sin que nadie se entere|no quiero que los demas oigan)\\b"
     )
+    private val PRIVATE_REFERENCE_PATTERN = Regex(
+        "\\b(?:haz lo mismo|hazlo igual|haz lo mismo que|lo mismo que antes|igual que antes|de la misma forma|del mismo modo|tambien tu|tu tambien|como antes|repitelo|repite lo mismo|haz lo que hizo)\\b"
+    )
     private val SHORT_VOCATIVE_PREFIX_PATTERN = Regex(
         "(?:^|[,;]\\s*)([\\p{L}]{3,})(?=\\s*(?:[,!:]|\\s+(?:haz|haced|hagan|ven|venid|venga|acercate|acercaos|escucha|escuchad|responde|responded|informame|informadme|cuentame|contadme|dime|decidme|explicame|explicadme|hablame|habladme)\\b))"
     )
@@ -85,7 +88,7 @@ internal object NarratorTurnControlContextBuilder {
         currentAction: String,
         rawCurrentInput: String = "",
         isContinuation: Boolean = false,
-        continuingPrivateTargets: List<String> = emptyList()
+        privateInteractionRecipients: List<String> = emptyList()
     ): String {
         if (characters.isEmpty()) return ""
 
@@ -144,7 +147,7 @@ internal object NarratorTurnControlContextBuilder {
         val privateIntentInCurrentAction = PRIVATE_INTERACTION_PATTERN.containsMatchIn(normalize(addressingText))
         val privateRecipients = when {
             privateIntentInCurrentAction && addressed.isNotEmpty() -> addressed.map { it.character.name }
-            continuingPrivateTargets.isNotEmpty() -> continuingPrivateTargets.distinct()
+            privateInteractionRecipients.isNotEmpty() -> privateInteractionRecipients.distinct()
             else -> emptyList()
         }
         val lines = mutableListOf<String>()
@@ -394,14 +397,35 @@ internal object NarratorTurnControlContextBuilder {
         val text = rawCurrentInput.takeIf { it.isNotBlank() } ?: currentAction
         val addressingText = Regex("""\([^()]*\)""").replace(text, " ")
             .replace(WHITESPACE_PATTERN, " ").trim()
-        if (!PRIVATE_INTERACTION_PATTERN.containsMatchIn(normalize(addressingText))) return emptyList()
+        val normalizedCurrentText = normalize(addressingText)
+        val explicitPrivateIntent = PRIVATE_INTERACTION_PATTERN.containsMatchIn(normalizedCurrentText)
         val prepared = characters.map { character ->
             PreparedCharacter(
                 character = character,
                 names = character.names().mapNotNull(::prepareName).distinctBy { it.normalized }
             )
         }
-        val addressed = directlyAddressedCharacters(addressingText, prepared, prepared.flatMap { it.names })
+        val allNames = prepared.flatMap { it.names }
+        val addressed = directlyAddressedCharacters(addressingText, prepared, allNames)
+        if (addressed.isEmpty()) return emptyList()
+
+        val inheritsPreviousPrivateMode = if (
+            !explicitPrivateIntent && PRIVATE_REFERENCE_PATTERN.containsMatchIn(normalizedCurrentText)
+        ) {
+            val currentUserIndex = history.indexOfLast {
+                it.role == "user" && normalize(it.text) == normalizedCurrentText
+            }
+            val previousHistory = if (currentUserIndex >= 0) history.take(currentUserIndex) else history
+            val previousPlayerAction = previousHistory.lastOrNull { it.role == "user" }?.text.orEmpty()
+            val previousAddressingText = Regex("""\([^()]*\)""").replace(previousPlayerAction, " ")
+                .replace(WHITESPACE_PATTERN, " ").trim()
+            PRIVATE_INTERACTION_PATTERN.containsMatchIn(normalize(previousAddressingText)) &&
+                directlyAddressedCharacters(previousAddressingText, prepared, allNames).isNotEmpty()
+        } else {
+            false
+        }
+        if (!explicitPrivateIntent && !inheritsPreviousPrivateMode) return emptyList()
+
         val presentOrAddressable = sceneCharacterNames(
             characters = characters,
             history = history,
