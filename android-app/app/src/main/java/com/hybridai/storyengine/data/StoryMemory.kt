@@ -102,13 +102,19 @@ data class StoryMemory(
             }
 
             val developments = json.optJSONArray("character_developments") ?: JSONArray()
+            require(developments.length() <= 1) {
+                "El Orquestador no puede introducir más de una evolución por lote."
+            }
             require((0 until developments.length()).all { index ->
                 val item = developments.optJSONObject(index) ?: return@all false
+                val target = item.optString("target")
+                val change = item.optString("change")
+                val evidence = item.optString("evidence")
                 listOf("target", "change", "evidence").all { item.opt(it) is String } &&
-                    item.optString("target").isNotBlank() &&
-                    item.optString("change").isNotBlank() &&
-                    item.optString("evidence").isNotBlank()
-            }) { "La evolución de personajes contiene propuestas incompletas." }
+                    target.isNotBlank() && target.length <= 48 &&
+                    change.isNotBlank() && change.length <= 120 &&
+                    evidence.isNotBlank() && evidence.length <= 120
+            }) { "La evolución de personajes está incompleta o supera el presupuesto compacto." }
 
             val blocks = json.optJSONArray("memory_blocks") ?: JSONArray()
             require(blocks.length() <= 2) {
@@ -123,24 +129,29 @@ data class StoryMemory(
                 val requiredBlockStrings = listOf("category", "owner", "title", "content", "confidence")
                 val category = item.optString("category").trim().lowercase()
                 val owner = item.optString("owner").trim()
+                val title = item.optString("title").trim()
+                val content = item.optString("content").trim()
                 val confidence = item.optString("confidence").trim()
                 val importance = item.opt("importance") as? Number
+                val tags = item.optJSONArray("tags")
+                val knownBy = item.optJSONArray("known_by")
                 requiredBlockStrings.all { item.opt(it) is String } &&
                     category in allowedCategories &&
                     (category !in setOf("character", "relationship", "secret", "knowledge") || owner.isNotBlank()) &&
-                    item.optString("title").isNotBlank() &&
-                    item.optString("content").isNotBlank() &&
+                    owner.length <= 48 &&
+                    title.isNotBlank() && title.length <= 48 &&
+                    content.isNotBlank() && content.length <= 160 &&
                     confidence in setOf("confirmed", "hypothesis", "unknown") &&
-                    item.optJSONArray("tags") != null &&
-                    item.optJSONArray("known_by") != null &&
+                    tags != null && tags.length() <= 4 &&
+                    knownBy != null && knownBy.length() <= 4 &&
                     importance != null &&
                     importance.toDouble() % 1.0 == 0.0 &&
                     importance.toInt() in 1..5 &&
-                    (0 until item.getJSONArray("tags").length()).all {
-                        item.getJSONArray("tags").opt(it) is String
+                    (0 until tags.length()).all {
+                        tags.opt(it) is String && (tags.optString(it).length <= 24)
                     } &&
-                    (0 until item.getJSONArray("known_by").length()).all {
-                        item.getJSONArray("known_by").opt(it) is String
+                    (0 until knownBy.length()).all {
+                        knownBy.opt(it) is String && (knownBy.optString(it).length <= 32)
                     }
             }) { "Los bloques de memoria contienen elementos incompletos, mal clasificados o mal formados." }
 
