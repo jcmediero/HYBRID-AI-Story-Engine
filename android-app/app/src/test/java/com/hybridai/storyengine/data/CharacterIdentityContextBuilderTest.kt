@@ -23,6 +23,11 @@ class CharacterIdentityContextBuilderTest {
                 title = "Carácter", content = "Desconfía de los nobles.", importance = 5
             ),
             StoryMemoryBlock(
+                id = "murray-misclassified-private", category = "character", owner = "Murray",
+                title = "Dato que solo sabe Belfish", content = "Belfish conoce una debilidad secreta de Murray.",
+                knownBy = listOf("Belfish"), importance = 5
+            ),
+            StoryMemoryBlock(
                 id = "private-secret", category = "secret", owner = "Murray",
                 title = "Secreto", content = "Belfish desconoce esta información."
             )
@@ -56,6 +61,8 @@ class CharacterIdentityContextBuilderTest {
         assertTrue(context.contains("Desconfía de los nobles."))
         assertFalse(context.contains("Secreto"))
         assertFalse(context.contains("Belfish desconoce esta información."))
+        assertFalse(context.contains("Dato que solo sabe Belfish"))
+        assertFalse(context.contains("Belfish conoce una debilidad secreta de Murray."))
     }
 
     @Test
