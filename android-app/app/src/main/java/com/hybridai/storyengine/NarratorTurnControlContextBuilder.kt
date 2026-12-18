@@ -41,9 +41,16 @@ internal object NarratorTurnControlContextBuilder {
     private val ARRIVAL_VERBS = listOf(
         "aparece", "aparecio", "entro", "entra", "llego", "llega",
         "regresa", "regreso", "volvio", "vuelve", "se acerco",
-        "se unio", "acudio", "acompaname", "acompanadme", "ven", "venid", "unete"
+        "se unio", "acudio", "acompaname", "acompanadme", "ven", "venid", "unete",
+        "lo trae", "la trae", "los trae", "las trae", "lo trajo", "la trajo", "los trajo", "las trajo"
     ).map { PresenceVerb(Regex("(?<![\\p{L}\\p{N}])${Regex.escape(it)}(?![\\p{L}\\p{N}])"), true) }
 
+    private val SUMMON_VERB_PATTERN = Regex(
+        "\\b(?:trae|traeme|traed|traedme|traigan|traiganme|traigas|traigais|convoca|convocad|convoquen|convoques|llama|llamad|llamen|llames|haz venir|haced venir)\\b"
+    )
+    private val SUMMON_IMPERATIVE_PATTERN = Regex(
+        "^\\s*(?:trae|traeme|traed|traedme|traigan|traiganme|convoca|convocad|convoquen|llama|llamad|llamen|haz venir|haced venir)\\b"
+    )
     private val PRESENCE_VERBS = DEPARTURE_VERBS + ARRIVAL_VERBS
     private val EXCLUSIVE_PAIR_PATTERN = Regex(
         "\\bsolo nosotros\\b|\\bsolo tu y yo\\b|\\bsolo ella y yo\\b|\\bsolo el y yo\\b"
@@ -104,6 +111,9 @@ internal object NarratorTurnControlContextBuilder {
                     if (event != null) presence[prepared.character.id] = event
                 }
             }
+            explicitlySummonedCharacterIds(normalized, preparedCharacters).forEach { characterId ->
+                presence[characterId] = false
+            }
         }
 
         // Resolve names against the complete raw turn: latestPlayerAction is capped for prompt size.
@@ -139,6 +149,45 @@ internal object NarratorTurnControlContextBuilder {
             lines += "CONTINUACIÓN SIN NUEVA ACCIÓN DEL JUGADOR: no reinicies la escena ni repitas la respuesta anterior; añade únicamente un avance nuevo y coherente con el estado actual."
         }
         return lines.joinToString("\\n")
+    }
+
+    /**
+     * A named NPC explicitly ordered to bring/召 a character establishes that
+     * target as off-scene until a later player-authored entrance or arrival.
+     * Plain narration such as "Belfish trae a Azazel" is not treated as an order
+     * unless it is an imperative or addressed request.
+     */
+    private fun explicitlySummonedCharacterIds(
+        text: String,
+        characters: List<PreparedCharacter>
+    ): Set<String> {
+        val result = linkedSetOf<String>()
+        val sentenceStarts = Regex("[.!?;]").findAll(text).map { it.range.last + 1 }.toList()
+        characters.forEach { target ->
+            target.names.forEach { targetName ->
+                targetName.boundary.findAll(text).forEach targetLoop@{ targetMatch ->
+                    val sentenceStart = sentenceStarts.lastOrNull { it <= targetMatch.range.first } ?: 0
+                    val prefix = text.substring(sentenceStart, targetMatch.range.first)
+                    val summon = SUMMON_VERB_PATTERN.findAll(prefix).lastOrNull() ?: return@targetLoop
+                    val commandClause = prefix.substring(summon.range.first)
+                    val beforeVerb = prefix.substring(0, summon.range.first)
+                    val imperative = SUMMON_IMPERATIVE_PATTERN.containsMatchIn(
+                        text.substring(sentenceStart, targetMatch.range.last + 1)
+                    )
+                    val addressedCommander = characters.any { commander ->
+                        commander.character.id != target.character.id &&
+                            commander.names.any { it.directPunctuation.containsMatchIn(beforeVerb) }
+                    }
+                    val requested = ORDER_CUE_PATTERN.containsMatchIn(beforeVerb)
+                    if ((imperative || addressedCommander || requested) &&
+                        !commandClause.contains(Regex("[.!?;]"))
+                    ) {
+                        result += target.character.id
+                    }
+                }
+            }
+        }
+        return result
     }
 
     private fun directlyAddressedCharacters(
