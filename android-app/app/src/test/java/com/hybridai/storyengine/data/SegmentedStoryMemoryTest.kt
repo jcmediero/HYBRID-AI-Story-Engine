@@ -308,6 +308,23 @@ class SegmentedStoryMemoryTest {
 
 
     @Test
+    fun mentioningAnAbsentCharacterDoesNotAuthorizeTheirPrivateKnowledge() {
+        val secret = StoryMemoryBlock(
+            id = "azazel-secret", category = "secret", owner = "Azazel",
+            title = "Secreto de Azazel", content = "Azazel conoce la ruta del túnel.",
+            knownBy = listOf("Azazel"), importance = 5
+        )
+        val result = SegmentedStoryMemory(listOf(secret)).selectForScene(
+            sceneText = "Murray ordena a Belfish que traiga a Azazel.",
+            knownCharacterNames = listOf("Murray", "Belfish", "Azazel"),
+            priorityCharacterNames = listOf("Murray", "Belfish"),
+            maxChars = 2000
+        )
+
+        assertTrue(!result.contains("Secreto de Azazel"))
+    }
+
+    @Test
     fun knownReaderCanRetrieveRelationshipMemoryWhenSubjectIsOffScene() {
         val relationship = StoryMemoryBlock(
             id = "shared-secret", category = "relationship", owner = "Leila",
