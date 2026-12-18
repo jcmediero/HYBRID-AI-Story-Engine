@@ -66,11 +66,14 @@ internal object NarratorPromptBudgeter {
         var promptTokens = count()
         val initialPromptTokens = promptTokens
 
-        // First remove only the oldest messages, retaining at least four recent
-        // messages while optional continuity can still be compacted.
-        while (promptTokens > maxPromptTokens && compactHistory.size > MIN_RETAINED_HISTORY_MESSAGES) {
-            val removed = compactHistory.removeAt(0)
-            removedHistoryCharacters += removed.second.length
+        // Remove complete oldest user/assistant turns while retaining at
+        // least four recent messages. Never leave a dangling half-turn by choice.
+        while (promptTokens > maxPromptTokens &&
+            compactHistory.size >= MIN_RETAINED_HISTORY_MESSAGES + 2
+        ) {
+            removeOldestHistoryUnit(compactHistory).forEach { removed ->
+                removedHistoryCharacters += removed.second.length
+            }
             promptTokens = count()
         }
 
@@ -81,10 +84,11 @@ internal object NarratorPromptBudgeter {
             promptTokens = count()
         }
 
-        // If still over budget, discard remaining old history from oldest to newest.
+        // If still over budget, remove older turns in the same role-safe units.
         while (promptTokens > maxPromptTokens && compactHistory.isNotEmpty()) {
-            val removed = compactHistory.removeAt(0)
-            removedHistoryCharacters += removed.second.length
+            removeOldestHistoryUnit(compactHistory).forEach { removed ->
+                removedHistoryCharacters += removed.second.length
+            }
             promptTokens = count()
         }
 
@@ -114,6 +118,24 @@ internal object NarratorPromptBudgeter {
             removedHistoryCharacters = removedHistoryCharacters,
             trimmedSections = trimmedSections
         )
+    }
+
+    private fun removeOldestHistoryUnit(
+        history: MutableList<Pair<String, String>>
+    ): List<Pair<String, String>> {
+        if (history.isEmpty()) return emptyList()
+        val firstRole = history[0].first
+        val secondRole = history.getOrNull(1)?.first
+        val removeCount = when {
+            firstRole == "user" && secondRole == "assistant" -> 2
+            firstRole == "assistant" && secondRole == "user" -> 1
+            else -> 1
+        }
+        return buildList {
+            repeat(minOf(removeCount, history.size)) {
+                add(history.removeAt(0))
+            }
+        }
     }
 
     private fun reduceMemorySection(value: String): String {
