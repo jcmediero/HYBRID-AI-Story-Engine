@@ -101,7 +101,7 @@ class SegmentedStoryMemoryTest {
             )
         )
 
-        val result = memory.selectForScene("Ethequiel puerta sótano origen hermanos", knownCharacterNames = listOf("Ethequiel"), maxChars = 5000)
+        val result = memory.selectForScene("Ethequiel puerta sótano origen hermanos", knownCharacterNames = listOf("Ethequiel"), maxChars = 5000, priorityCharacterNames = listOf("Ethequiel"))
 
         assertTrue(result.contains("HECHO CONFIRMADO"))
         assertTrue(result.contains("DATO DESCONOCIDO"))
@@ -144,13 +144,13 @@ class SegmentedStoryMemoryTest {
         )
 
         val leilaOnly = SegmentedStoryMemory(listOf(ana, relationship, leila))
-            .selectForScene("LEILA entra en la sala.", knownCharacterNames = listOf("Leila", "Ana"), maxChars = 2000)
+            .selectForScene("LEILA entra en la sala.", knownCharacterNames = listOf("Leila", "Ana"), maxChars = 2000, priorityCharacterNames = listOf("Leila"))
         assertTrue(leilaOnly.contains("Ficha de Leila"))
         assertTrue(!leilaOnly.contains("Ficha de Ana"))
         assertTrue(!leilaOnly.contains("Secreto de Ana"))
 
         val both = SegmentedStoryMemory(listOf(ana, relationship, leila))
-            .selectForScene("LEILA habla con ANA.", knownCharacterNames = listOf("Leila", "Ana"), maxChars = 2000)
+            .selectForScene("LEILA habla con ANA.", knownCharacterNames = listOf("Leila", "Ana"), maxChars = 2000, priorityCharacterNames = listOf("Leila", "Ana"))
         assertTrue(both.contains("Ficha de Leila"))
         assertTrue(both.contains("Ficha de Ana"))
         assertTrue(both.contains("Secreto de Ana"))
@@ -250,11 +250,11 @@ class SegmentedStoryMemoryTest {
             knownBy = listOf("Ana"), importance = 5
         )
         val leilaScene = SegmentedStoryMemory(listOf(secret, shared))
-            .selectForScene("Leila entra en la sala.", maxChars = 2000)
+            .selectForScene("Leila entra en la sala.", maxChars = 2000, priorityCharacterNames = listOf("Leila"))
         assertTrue(leilaScene.contains("La alianza secreta"))
         assertTrue(!leilaScene.contains("Vínculo conocido"))
         val anaScene = SegmentedStoryMemory(listOf(secret, shared))
-            .selectForScene("Ana entra en la sala.", maxChars = 2000)
+            .selectForScene("Ana entra en la sala.", maxChars = 2000, priorityCharacterNames = listOf("Ana"))
         assertTrue(!anaScene.contains("La alianza secreta"))
         assertTrue(anaScene.contains("Vínculo conocido"))
     }
@@ -315,7 +315,7 @@ class SegmentedStoryMemoryTest {
             knownBy = listOf("Ana"), importance = 5
         )
         val result = SegmentedStoryMemory(listOf(relationship))
-            .selectForScene("Ana entra en la sala.", maxChars = 2000)
+            .selectForScene("Ana entra en la sala.", maxChars = 2000, priorityCharacterNames = listOf("Ana"))
         assertTrue(result.contains("Alianza que conoce Ana"))
     }
 
@@ -536,9 +536,9 @@ class SegmentedStoryMemoryTest {
             SegmentedStoryMemory().mergeLegacy(legacy, story).toJson()
         )!!
 
-        val anaScene = restored.selectForScene("Ana entra en la sala.", knownCharacterNames = listOf("Ana", "Leila"))
+        val anaScene = restored.selectForScene("Ana entra en la sala.", knownCharacterNames = listOf("Ana", "Leila"), priorityCharacterNames = listOf("Ana"))
         assertTrue(anaScene.contains("Relación 1"))
-        val unrelatedScene = restored.selectForScene("Mara entra en la sala.", knownCharacterNames = listOf("Ana", "Leila"))
+        val unrelatedScene = restored.selectForScene("Mara entra en la sala.", knownCharacterNames = listOf("Ana", "Leila"), priorityCharacterNames = listOf("Mara"))
         assertTrue(!unrelatedScene.contains("Relación 1"))
     }
 
@@ -550,7 +550,7 @@ class SegmentedStoryMemoryTest {
         )
         val story = Story(title = "Prueba", premise = "Fantasía", characterName = "Ethequiel")
         val migrated = SegmentedStoryMemory().mergeLegacy(legacy, story)
-        val result = migrated.selectForScene("Ana entra en la sala.", knownCharacterNames = listOf("Ana"))
+        val result = migrated.selectForScene("Ana entra en la sala.", knownCharacterNames = listOf("Ana"), priorityCharacterNames = listOf("Ana"))
         assertTrue(!result.contains("Relación 1"))
     }
 
@@ -585,7 +585,8 @@ class SegmentedStoryMemoryTest {
         val migrated = SegmentedStoryMemory().mergeLegacy(legacy, story)
         val result = migrated.selectForScene(
             "Ethequiel entra en la fortaleza.",
-            knownCharacterNames = listOf(story.characterName)
+            knownCharacterNames = listOf(story.characterName),
+            priorityCharacterNames = listOf(story.characterName)
         )
         assertTrue(result.contains("Relación 1"))
     }
