@@ -41,7 +41,7 @@ internal fun shouldUpdateContinuity(userText: String, memory: StoryMemory): Bool
     if (userText.isBlank()) return false
 
     val parenthetical = extractParentheticalInstructions(userText)
-    if (parenthetical.any { !isPersonalityOnlyDirection(it) }) return true
+    if (parenthetical.any { !isPersonalityOnlyDirection(it) && !isTransientPlayerCorrection(it) }) return true
 
     // Do not let character names or personality words inside an already handled
     // parenthetical direction accidentally trigger continuity processing below.
@@ -81,8 +81,28 @@ internal fun shouldUpdateContinuity(userText: String, memory: StoryMemory): Bool
     return mentionsKnownCharacter && relationshipOrStateChange
 }
 
+/**
+ * Explicit corrections to the protagonist's current emotional or physical state
+ * must reach the Narrator, but are not durable world-memory changes.
+ */
+internal fun isTransientPlayerCorrection(instruction: String): Boolean {
+    val correctionCue = Regex(
+        """(?iu)\\b(?:no\\s+(?:era|es|estoy|estaba|siento|sentia|sonaba|suena|transmite|transmitia)|sino|mas\\s+bien|en\\s+realidad|corrijo|correccion|no\\s+interpretes|no\\s+lo\\s+interpretes|me\\s+refiero\\s+a)\\b"""
+    )
+    val sceneStateCue = Regex(
+        """(?iu)\\b(?:voz|tono|emocion|sentimiento|rabia|furia|furioso|furiosa|ira|angustia|angustiado|angustiada|miedo|temor|calma|calmado|calmada|sereno|serena|enfado|enfadado|enfadada|irritacion|intencion|postura|gesto|expresion|reaccion|sensacion|deseo)\\b"""
+    )
+    val durableChangeCue = Regex(
+        """(?iu)\\b(?:derrot|vencid|matad|muert|salvad|rescatad|capturad|liberad|encontrad|descubiert|revelad|perdid|destruid|roto|quemad|entregad|robado|aceptad|rechazad|prometid|aliad|discutid|reconciliad|casad|terminad|llegad|entrad|salid|viajad|abandonad|cambiado\\s+de\\s+bando|confesad|traicionad|perdonad|sucedid|acontecid)\\b"""
+    )
+    return correctionCue.containsMatchIn(instruction) &&
+        sceneStateCue.containsMatchIn(instruction) &&
+        !durableChangeCue.containsMatchIn(instruction)
+}
+
 /** True only when the parenthetical text adjusts tone or personality, not story facts. */
 internal fun isPersonalityOnlyDirection(instruction: String): Boolean {
+    if (isTransientPlayerCorrection(instruction)) return false
     val personalityTerms = Regex(
         """(?iu)personalidad|carácter|caracter|temperamento|bromist|sarcástic|sarcastic|desconfi|reservad|protector|cariños|solemn|cotidian|extrovert|introvert|frí[oa]|distante|afectuos|impacient|sentido del humor|forma de hablar|manera de hablar|confianz|tímid|impulsiv|paciente|amable|seri[oa]|voz|expresiv|direct[oa]|irónic|ironic|optimist|pesimist|educad|groser|hablador|callad|dulce|arisc|despreocupad|ansios|valiente|miedos[oa]|orgullos|humild|más\s+|menos\s+"""
     )
