@@ -17,7 +17,7 @@ internal object OrchestratorPromptInstructions {
         "Meta del jugador no son sucesos ni órdenes de memoria. " +
         "character_developments: solo cambios temporales observables con evidencia; nunca rasgos permanentes ni protagonista. " +
         "Devuelve solo JSON con memory_blocks y character_developments; no repitas memoria previa; máximo 2 bloques y 1 evolución por lote. Sin novedades, listas vacías. " +
-        "Salida compacta para el límite de 320 tokens: owner y target hasta 48 caracteres, title hasta 48, content hasta 160, change y evidence hasta 120; tags y known_by hasta 4 elementos. " +
+        "Salida compacta para el límite de 320 tokens: owner y target hasta 48 caracteres, title hasta 48, content hasta 160, change y evidence hasta 120; tags hasta 4 de 24 caracteres y known_by hasta 4 nombres de 32 caracteres. " +
         "Cada bloque requiere category, owner, title, content, confidence (confirmed|hypothesis|unknown), importance 1-5, known_by y tags. " +
         """{"memory_blocks":[],"character_developments":[]}"""
 }
