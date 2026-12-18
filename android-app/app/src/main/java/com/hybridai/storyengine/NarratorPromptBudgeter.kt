@@ -72,11 +72,11 @@ internal object NarratorPromptBudgeter {
         while (promptTokens > maxPromptTokens &&
             compactHistory.size > MIN_RETAINED_HISTORY_MESSAGES
         ) {
-            val beforeSize = compactHistory.size
-            removeOldestHistoryUnit(compactHistory).forEach { removed ->
-                removedHistoryCharacters += removed.second.length
-            }
-            if (compactHistory.size == beforeSize) break
+            val unitSize = oldestHistoryUnitSize(compactHistory)
+            if (compactHistory.size - unitSize < MIN_RETAINED_HISTORY_MESSAGES) break
+            val removed = removeOldestHistoryUnit(compactHistory)
+            if (removed.isEmpty()) break
+            removed.forEach { removedHistoryCharacters += it.second.length }
             promptTokens = count()
         }
 
@@ -134,6 +134,17 @@ internal object NarratorPromptBudgeter {
             removedHistoryCharacters = removedHistoryCharacters,
             trimmedSections = trimmedSections
         )
+    }
+
+    private fun oldestHistoryUnitSize(history: List<Pair<String, String>>): Int {
+        if (history.isEmpty()) return 0
+        val firstRole = history[0].first
+        val secondRole = history.getOrNull(1)?.first
+        return when {
+            firstRole == "user" && secondRole == "assistant" -> 2
+            firstRole == "assistant" && secondRole == "user" -> 1
+            else -> 1
+        }
     }
 
     private fun removeOldestHistoryUnit(
