@@ -38,7 +38,7 @@ class NarratorPromptBudgeterTest {
     fun compactsOptionalContextButNeverCutsPlayerActionOrTurnDirective() {
         val parts = NarratorPromptParts(
             continuity = "CONTINUITY " + "c".repeat(500),
-            selectedMemoryBlocks = "MURRAY_PRIVATE_MEMORY " + "m".repeat(500),
+            selectedMemoryBlocks = "MURRAY_PRIVATE_MEMORY " + "m".repeat(400) + "\nREGLAS DE CERTEZA Y CONOCIMIENTO: no transfieras secretos.",
             identities = "MURRAY_IDENTITY " + "i".repeat(500),
             turnDirective = "PRIVATE WHISPER: only Murray can hear.",
             playerAction = "Murray, te hablo al oído."
@@ -57,6 +57,7 @@ class NarratorPromptBudgeterTest {
         assertTrue(result.parts.turnDirective.contains("only Murray can hear"))
         assertTrue(result.parts.playerAction.contains("Murray, te hablo al oído."))
         assertTrue(result.parts.selectedMemoryBlocks.startsWith("MURRAY_PRIVATE_MEMORY"))
+        assertTrue(result.parts.selectedMemoryBlocks.contains("REGLAS DE CERTEZA Y CONOCIMIENTO"))
         assertTrue(result.parts.identities.startsWith("MURRAY_IDENTITY"))
         assertTrue(result.promptTokens <= result.maximumPromptTokens)
     }
