@@ -1022,7 +1022,6 @@ class MainActivity : FragmentActivity() {
                 // Bound the actual role-separated history, not just its diagnostic preview.
                 // Prioritize the newest sanitized turns and trim only the oldest retained excerpt.
                 val chatHistory = NarratorHistoryContextBuilder.select(sanitizedHistory)
-                val structuredHistoryChars = chatHistory.sumOf { it.second.length }
                 val baseTurnDirective = when {
                     isOpening -> NarrativeDiscoveryPhase.openingDirective(story.premise.isNotBlank())
                     isContinuation -> "CONTINUACIÓN: retoma el punto exacto donde quedó la escena, sin recapitular."
@@ -1061,7 +1060,7 @@ class MainActivity : FragmentActivity() {
                     characterIdentityContext.takeIf { it.isNotBlank() },
                     characterCatalogContext.takeIf { it.isNotBlank() && characterIdentityContext.isBlank() }
                 ).filterNotNull().joinToString("\n\n")
-                val turnMessage = buildNarratorTurnMessage(
+                val promptParts = NarratorPromptParts(
                     continuity = if (hasCanonicalContinuity) continuity else "",
                     selectedMemoryBlocks = selectedMemoryBlocks,
                     identities = combinedIdentityContext,
@@ -1071,8 +1070,37 @@ class MainActivity : FragmentActivity() {
                     turnDirective = turnDirective,
                     playerAction = latestPlayerAction
                 )
-                val chatMessages = chatHistory.toMutableList()
+                val narratorContextWindow = engine.contextWindow(EngineRole.NARRATOR)
+                val narratorOutputReserve = engine.maxGenerationTokens(EngineRole.NARRATOR)
+                val maximumPromptTokens = minOf(
+                    NarratorPromptBudgeter.PREFERRED_MAX_PROMPT_TOKENS,
+                    narratorContextWindow - narratorOutputReserve - NarratorPromptBudgeter.CONTEXT_SAFETY_MARGIN
+                ).coerceAtLeast(1)
+                val promptBudgetResult = withContext(Dispatchers.IO) {
+                    NarratorPromptBudgeter.fit(
+                        systemPrompt = narratorSystemPrompt,
+                        history = chatHistory,
+                        parts = promptParts,
+                        maxPromptTokens = maximumPromptTokens
+                    ) { systemPrompt, messages ->
+                        engine.countPromptTokens(
+                            encodeStructuredChatPrompt(systemPrompt, messages),
+                            EngineRole.NARRATOR
+                        )
+                    }
+                }
+                if (!promptBudgetResult.fits) {
+                    throw PromptBudgetExceededException(
+                        promptTokens = promptBudgetResult.promptTokens,
+                        maximumPromptTokens = maximumPromptTokens,
+                        contextTokens = narratorContextWindow,
+                        reservedOutputTokens = narratorOutputReserve
+                    )
+                }
+                val turnMessage = promptBudgetResult.parts.buildMessage()
+                val chatMessages = promptBudgetResult.history.toMutableList()
                 chatMessages += "user" to turnMessage
+                val structuredHistoryChars = promptBudgetResult.history.sumOf { it.second.length }
                 // Human-readable form is retained only for aggregate diagnostics.
                 // The native layer receives actual system/user/assistant messages.
                 val narratorPrompt = buildString {
@@ -1120,11 +1148,17 @@ class MainActivity : FragmentActivity() {
                     story.characterDescription.takeIf { it.isNotBlank() }?.let { "DESCRIPCIÓN: ${it.take(700)}" },
                     story.characterBackground.takeIf { it.isNotBlank() }?.let { "TRASFONDO: ${it.take(700)}" }
                 ).filterNotNull().joinToString("\n")
-                if (hasCanonicalContinuity) promptSections["CONTINUIDAD"] = continuity
-                if (selectedMemoryBlocks.isNotBlank()) promptSections["MEMORIA_SEGMENTADA"] = selectedMemoryBlocks
-                if (combinedIdentityContext.isNotBlank()) promptSections["IDENTIDADES"] = combinedIdentityContext
-                if (narratorInstructions.isNotEmpty()) {
-                    promptSections["INSTRUCCIONES"] = narratorInstructions.joinToString("\n")
+                if (promptBudgetResult.parts.continuity.isNotBlank()) {
+                    promptSections["CONTINUIDAD"] = promptBudgetResult.parts.continuity
+                }
+                if (promptBudgetResult.parts.selectedMemoryBlocks.isNotBlank()) {
+                    promptSections["MEMORIA_SEGMENTADA"] = promptBudgetResult.parts.selectedMemoryBlocks
+                }
+                if (promptBudgetResult.parts.identities.isNotBlank()) {
+                    promptSections["IDENTIDADES"] = promptBudgetResult.parts.identities
+                }
+                if (promptBudgetResult.parts.playerInstructions.isNotEmpty()) {
+                    promptSections["INSTRUCCIONES"] = promptBudgetResult.parts.playerInstructions.joinToString("\n")
                 }
                 promptSections["ESCENA_RECIENTE"] = recent
                 if (latestPlayerAction.isNotBlank()) {
@@ -1157,7 +1191,8 @@ class MainActivity : FragmentActivity() {
                     append("Prompt Narrador: ${narratorPrompt.length} caracteres; saltos reales=${narratorPrompt.count { it == '\n' }}; marcadores \n literales=${countLiteralNewlineMarkers(narratorPrompt)}.\n")
                     append("Historial: ${updated.size} mensajes totales; candidatos previos=${promptHistoryMessages.size}; ${if (latestPlayerAction.isNotBlank()) "última intervención separada" else "sin intervención nueva"}; duplicados exactos entre los últimos diez=${duplicateRecentMessages}.\n")
                     append("Formato Narrador: chat estructurado con 1 mensaje system y ${chatMessages.size} mensajes user/assistant; historial incluido=${structuredHistoryChars} caracteres; roles preservados.\n")
-                    append("Limpieza de contexto: frases repetidas del historial assistant eliminadas=${removedRepeatedAssistantSentences}; mensajes históricos conservados=${chatHistory.size}/${NarratorHistoryContextBuilder.DEFAULT_MAX_MESSAGES}; presupuesto de historial=${NarratorHistoryContextBuilder.DEFAULT_MAX_CHARS} caracteres.\n")
+                    append("Presupuesto exacto: prompt inicial=${promptBudgetResult.initialPromptTokens} tokens; final=${promptBudgetResult.promptTokens}/${maximumPromptTokens}; contexto=${narratorContextWindow}; reserva de salida=${narratorOutputReserve}; mensajes antiguos retirados=${promptBudgetResult.removedHistoryMessages}; caracteres históricos retirados=${promptBudgetResult.removedHistoryCharacters}; secciones compactadas=${promptBudgetResult.trimmedSections.joinToString().ifBlank { "ninguna" }}.\n")
+                    append("Limpieza de contexto: frases repetidas del historial assistant eliminadas=${removedRepeatedAssistantSentences}; mensajes históricos conservados=${promptBudgetResult.history.size}/${NarratorHistoryContextBuilder.DEFAULT_MAX_MESSAGES}; presupuesto de historial=${NarratorHistoryContextBuilder.DEFAULT_MAX_CHARS} caracteres.\n")
                     append("Trasfondo dinámico: ${if (story.characterBackground.isBlank()) "sin trasfondo inicial" else "trasfondo inicial aportado"}; hechos acumulados=${storyMemory.protagonistBackground.length} caracteres; incógnitas=${storyMemory.protagonistBackgroundUnknowns.size}; hipótesis=${storyMemory.protagonistBackgroundHypotheses.size}; activación por pista=${backgroundClueTrigger}.\n")
                     append("Memoria segmentada: bloques almacenados=${memoryArchiveForTurn.blocks.size}; caracteres recuperados=${selectedMemoryBlocks.length}; selección semántica local, presupuesto aplicado=${NarratorKnowledgeContextBuilder.DEFAULT_MAX_CHARS} caracteres.\n")
                     append("Identidad NPC: menciones exactas=${priorityCharacterNames.joinToString().ifBlank { "ninguna" }}; destinatarios directos=${Regex("INTERLOCUTORES DIRECTOS: ([^\\r\\n.]+)").find(turnControlContext)?.groupValues?.get(1).orEmpty().ifBlank { "ninguno" }}; presentes=${sceneCharacterNames.joinToString().ifBlank { "ninguno" }}; identidades inyectadas=${activeIdentityNames.joinToString().ifBlank { "ninguna" }}; modo privado=${privateInteractionTargets.joinToString().ifBlank { "no" }}; catálogo=${characterCatalogContext.length} caracteres; memoria recuperada=${selectedMemoryBlocks.length} caracteres.\n")
