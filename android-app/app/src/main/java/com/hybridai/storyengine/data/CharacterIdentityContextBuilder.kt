@@ -21,7 +21,14 @@ internal object CharacterIdentityContextBuilder {
 
         val activeKeys = activeCharacterNames.map(StoryCharacterCatalog::normalizeName)
             .filter { it.isNotBlank() }.toSet()
-        val active = characters.filter { character ->
+        // Preserve the caller's priority order. Direct recipients are passed first,
+        // followed by other player-established scene participants.
+        val active = activeCharacterNames.mapNotNull { requestedName ->
+            characters.firstOrNull { character ->
+                (listOf(character.name) + character.aliases)
+                    .any { StoryCharacterCatalog.normalizeName(it) == StoryCharacterCatalog.normalizeName(requestedName) }
+            }
+        }.distinctBy { it.id }.filter { character ->
             (listOf(character.name) + character.aliases)
                 .map(StoryCharacterCatalog::normalizeName)
                 .any { it in activeKeys }
@@ -99,12 +106,14 @@ internal object CharacterIdentityContextBuilder {
             }.trim()
             val remaining = maxChars - output.length
             if (remaining <= 0) break
-            if (section.length <= remaining) {
-                output.append(section).append("\n\n")
-            } else if (remaining >= MIN_SECTION_CHARS) {
-                output.append(section.take(remaining))
-                break
-            }
+            // Share the remaining identity budget across all active NPCs instead
+            // of allowing the first catalog entry to consume every character.
+            // Because active is priority-ordered, directly addressed speakers keep
+            // the first and largest slices when the cast is larger than the budget.
+            val remainingProfiles = active.size - active.indexOf(character)
+            val sectionBudget = if (remainingProfiles <= 1) remaining
+                else (remaining / remainingProfiles).coerceAtLeast(MIN_SECTION_CHARS)
+            output.append(section.take(minOf(remaining, sectionBudget))).append("\n\n")
         }
         return output.toString().trim().take(maxChars)
     }
