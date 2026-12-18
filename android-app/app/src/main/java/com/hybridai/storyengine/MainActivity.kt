@@ -879,7 +879,7 @@ class MainActivity : FragmentActivity() {
                 }.takeLast(NarratorHistoryContextBuilder.DEFAULT_MAX_CHARS)
                 val latestPlayerAction = if (addUserMessage || replayExistingUserTurn) {
                     Regex("""\([^()]*\)""").replace(promptText, " ")
-                        .replace(Regex("""\s+"""), " ").trim().let(::excerptPlayerActionForPrompt)
+                        .replace(Regex("""\s+"""), " ").trim().let { excerptPlayerActionForPrompt(it) }
                 } else {
                     ""
                 }
