@@ -62,6 +62,24 @@ class NarratorTurnControlContextBuilderTest {
     }
 
     @Test
+    fun directAddressDoesNotReactivateAnNpcExplicitlyOutOfScene() {
+        val history = listOf(ChatMessage(role = "user", text = "Liana se marcha por el pasillo."))
+        val absentCall = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = history,
+            currentAction = "Liana, responde"
+        )
+        val explicitReturn = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = history,
+            currentAction = "Liana, ven conmigo"
+        )
+
+        assertFalse(absentCall.contains("Liana"))
+        assertTrue(explicitReturn.contains("Liana"))
+    }
+
+    @Test
     fun directAddressPrioritizesTheNamedNpcResponse() {
         val context = NarratorTurnControlContextBuilder.build(
             characters = characters,
