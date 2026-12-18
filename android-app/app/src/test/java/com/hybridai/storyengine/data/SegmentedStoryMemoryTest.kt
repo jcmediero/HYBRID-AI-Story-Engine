@@ -636,4 +636,29 @@ class SegmentedStoryMemoryTest {
         assertEquals(firstPass.blocks.map { it.id }.toSet(), replay.blocks.map { it.id }.toSet())
     }
 
+    @Test
+    fun unknownMemoryCategoriesFailClosedInsteadOfBecomingSharedKnowledge() {
+        val uppercaseSecret = StoryMemoryBlock(
+            id = "uppercase-secret", category = "SECRET", owner = "Ana",
+            title = "Secreto de Ana", content = "Ana conoce la identidad del espía.",
+            knownBy = listOf("Ana"), importance = 5
+        )
+        val unknownCategory = StoryMemoryBlock(
+            id = "unknown-category", category = "mystery_private", owner = "Ana",
+            title = "Dato sin clasificar", content = "El espía trabaja para el consejo.",
+            knownBy = listOf("Ana"), importance = 5
+        )
+
+        val result = SegmentedStoryMemory(listOf(uppercaseSecret, unknownCategory))
+            .selectForScene(
+                "Ana entra en la sala.",
+                knownCharacterNames = listOf("Ana"),
+                priorityCharacterNames = listOf("Ana"),
+                maxChars = 2000
+            )
+
+        assertTrue(!result.contains("Secreto de Ana"))
+        assertTrue(!result.contains("Dato sin clasificar"))
+    }
+
 }
