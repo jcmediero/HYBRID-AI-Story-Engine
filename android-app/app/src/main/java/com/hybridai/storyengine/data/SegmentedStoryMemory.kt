@@ -186,9 +186,27 @@ data class SegmentedStoryMemory(
         val priorityRanked = rankedByScore.filter { (block, _) ->
             block.category.trim().lowercase() == "character" && block.owner.trim().lowercase() in priorityOwners
         }
-        val ranked = priorityRanked + rankedByScore.filterNot { (block, _) ->
-            block.category.trim().lowercase() == "character" && block.owner.trim().lowercase() in priorityOwners
+        // Keep the latest authorized location fact at the front even when the
+        // current wording does not repeat the place name. Older locations are
+        // retrieved only when the scene explicitly refers to them.
+        val priorityLocation = rankedByScore.withIndex()
+            .filter { it.value.first.category.trim().equals("location", ignoreCase = true) }
+            .maxWithOrNull(
+                compareBy<IndexedValue<Pair<StoryMemoryBlock, Int>>> { it.value.first.updatedAt }
+                    .thenBy { blocks.indexOf(it.value.first) }
+            )?.value
+        val priorityLocationId = priorityLocation?.first?.id
+        val secondaryLocationBlocks = rankedByScore.filter { (block, _) ->
+            block.category.trim().equals("location", ignoreCase = true) &&
+                block.id != priorityLocationId &&
+                tokenize(block.title + " " + block.content + " " + block.tags.joinToString(" "))
+                    .any { it in queryTokens }
         }
+        val ranked = priorityRanked + listOfNotNull(priorityLocation) + secondaryLocationBlocks +
+            rankedByScore.filterNot { (block, _) ->
+                (block.category.trim().lowercase() == "character" && block.owner.trim().lowercase() in priorityOwners) ||
+                    block.category.trim().equals("location", ignoreCase = true)
+            }
 
         val selected = mutableListOf<StoryMemoryBlock>()
         var chars = 0
@@ -199,10 +217,17 @@ data class SegmentedStoryMemory(
                 originalBlock.owner.trim().lowercase() in priorityOwners
             // Keep each directly addressed NPC's own profile near the front and
             // bounded, so one oversized biography cannot crowd out another speaker.
-            val block = if (isPriorityProfile && priorityProfilesAdded < MAX_PRIORITY_CHARACTER_PROFILES) {
-                originalBlock.copy(content = originalBlock.content.take(MAX_PRIORITY_PROFILE_CHARS))
-            } else {
-                originalBlock
+            val isPriorityLocation = originalBlock.id == priorityLocationId
+            val block = when {
+                isPriorityProfile && priorityProfilesAdded < MAX_PRIORITY_CHARACTER_PROFILES ->
+                    originalBlock.copy(content = originalBlock.content.take(MAX_PRIORITY_PROFILE_CHARS))
+                isPriorityLocation ->
+                    originalBlock.copy(
+                        content = originalBlock.content.take(
+                            minOf(MAX_PRIORITY_LOCATION_CHARS, (maxChars - chars).coerceAtLeast(0))
+                        )
+                    )
+                else -> originalBlock
             }
             // A large, less relevant block must not hide a later compact block
             // that still fits the soft budget.
@@ -229,6 +254,9 @@ data class SegmentedStoryMemory(
                     else -> "CERTEZA: ${block.confidence}"
                 }
                 appendLine("[${block.category.uppercase()} · ${block.title} · $certaintyLabel]")
+                if (block.id == priorityLocationId) {
+                    appendLine("Estado temporal: último dato de ubicación registrado. Solo un evento posterior explícito puede sustituir esta referencia.")
+                }
                 if (block.owner.isNotBlank()) appendLine("Responsable: ${block.owner}")
                 if (block.knownBy.isNotEmpty()) {
                     appendLine("Conocido por: ${block.knownBy.joinToString(", ")}")
@@ -317,6 +345,7 @@ data class SegmentedStoryMemory(
         private const val MAX_SEARCHABLE_CONTENT_CHARS = 12000
         private const val MAX_PRIORITY_CHARACTER_PROFILES = 3
         private const val MAX_PRIORITY_PROFILE_CHARS = 700
+        private const val MAX_PRIORITY_LOCATION_CHARS = 320
         private const val MAX_BLOCKS = 500
 
         private fun tokenize(value: String): Set<String> =
