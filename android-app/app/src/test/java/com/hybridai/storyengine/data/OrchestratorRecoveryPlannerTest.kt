@@ -200,4 +200,12 @@ class OrchestratorRecoveryPlannerTest {
         assertEquals(listOf(1L, 2L), batch.pendingMessages.map { it.sequence })
         assertEquals(2L, batch.nextCursor)
     }
+
+    @Test
+    fun defaultBatchSizeMatchesCompactTwoEventOutputBudget() {
+        val batch = OrchestratorRecoveryPlanner.plan(messages(5), lastProcessedSequence = 0L)
+        assertEquals(listOf(1L, 2L), batch.pendingMessages.map { it.sequence })
+        assertEquals(2L, batch.nextCursor)
+        assertTrue(batch.hasMorePending)
+    }
 }
