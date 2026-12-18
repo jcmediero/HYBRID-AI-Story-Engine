@@ -40,7 +40,8 @@ internal object CharacterIdentityContextBuilder {
         }
         val output = StringBuilder(
             "REPARTO REGISTRADO: ${roster.take(360)}\n" +
-                "IDENTIDADES INDIVIDUALES ACTIVAS (cada bloque pertenece exclusivamente a su personaje; nunca transfieras rasgos, recuerdos, voz, conocimientos ni opiniones entre NPC):\n"
+                "IDENTIDADES INDIVIDUALES ACTIVAS (cada bloque pertenece exclusivamente a su personaje; nunca transfieras rasgos, recuerdos, voz, conocimientos ni opiniones entre NPC):\n" +
+                "SEPARACIÓN DE VOCES: cada NPC responde desde su personalidad, experiencias, objetivos y conocimientos propios. No reutilices la misma conclusión, argumento, metáfora ni frase entre NPC; busca perspectivas genuinamente distintas. Si no hay un estilo de habla establecido, no inventes rasgos canónicos: mantén una voz natural coherente con su ficha.\n"
         )
         for (character in active) {
             val section = buildString {
