@@ -32,7 +32,7 @@ internal object CharacterIdentityContextBuilder {
             character.name + if (character.aliases.isEmpty()) "" else " (${character.aliases.joinToString(", ")})"
         }
         val output = StringBuilder(
-            "REPARTO REGISTRADO: ${roster.take(360)}\\n" +
+            "REPARTO REGISTRADO: ${roster.take(360)}\n" +
                 "IDENTIDADES INDIVIDUALES ACTIVAS (cada bloque pertenece exclusivamente a su personaje; nunca transfieras rasgos, recuerdos, voz, conocimientos ni opiniones entre NPC):\\n"
         )
         for (character in active) {
