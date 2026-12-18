@@ -53,6 +53,7 @@ import com.hybridai.storyengine.data.OrchestratorMemoryMerger
 import com.hybridai.storyengine.data.OrchestratorPromptInstructions
 import com.hybridai.storyengine.data.NarratorKnowledgeContextBuilder
 import com.hybridai.storyengine.data.CharacterCatalogContextBuilder
+import com.hybridai.storyengine.data.CharacterIdentityContextBuilder
 import com.hybridai.storyengine.data.StorylinePromptBuilder
 import com.hybridai.storyengine.data.OrchestratorRecoveryEligibility
 import com.hybridai.storyengine.data.RecoveryMessage
@@ -1021,9 +1022,17 @@ class MainActivity : FragmentActivity() {
                     maxChars = 2200,
                     priorityNames = priorityCharacterNames
                 )
+                val characterIdentityContext = CharacterIdentityContextBuilder.build(
+                    characters = story.characters,
+                    archive = memoryArchiveForTurn,
+                    personality = personalityMemory,
+                    activeCharacterNames = (priorityCharacterNames + previousNpcSpeakers).distinct(),
+                    maxChars = 1800
+                )
                 val combinedIdentityContext = listOf(
                     identityContinuity.takeIf { narrativeMemory.characters.isNotEmpty() },
-                    characterCatalogContext.takeIf { it.isNotBlank() }
+                    characterIdentityContext.takeIf { it.isNotBlank() },
+                    characterCatalogContext.takeIf { it.isNotBlank() && characterIdentityContext.isBlank() }
                 ).filterNotNull().joinToString("\n\n")
                 val turnMessage = buildNarratorTurnMessage(
                     continuity = if (hasCanonicalContinuity) continuity else "",
@@ -1085,7 +1094,7 @@ class MainActivity : FragmentActivity() {
                 ).filterNotNull().joinToString("\n")
                 if (hasCanonicalContinuity) promptSections["CONTINUIDAD"] = continuity
                 if (selectedMemoryBlocks.isNotBlank()) promptSections["MEMORIA_SEGMENTADA"] = selectedMemoryBlocks
-                if (narrativeMemory.characters.isNotEmpty()) promptSections["IDENTIDADES"] = identityContinuity
+                if (combinedIdentityContext.isNotBlank()) promptSections["IDENTIDADES"] = combinedIdentityContext
                 if (personalityMemory.directives.isNotEmpty()) promptSections["PERSONALIDAD"] = personalityContinuity
                 if (narratorInstructions.isNotEmpty()) {
                     promptSections["INSTRUCCIONES"] = narratorInstructions.joinToString("\n")
