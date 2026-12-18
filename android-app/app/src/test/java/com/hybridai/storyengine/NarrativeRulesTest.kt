@@ -10,7 +10,7 @@ class NarrativeRulesTest {
     @Test
     fun explicitCorrectionToCurrentVoiceAndEmotionIsNotDiscardedAsPersonality() {
         val correction = "Mi voz no era angustia, sino una orden con rabia desbocada"
-        val playerMessage = " (\$correction) "
+        val playerMessage = " (" + correction + ") "
 
         assertTrue(isTransientPlayerCorrection(correction))
         assertFalse(isPersonalityOnlyDirection(correction))
