@@ -359,10 +359,9 @@ internal object NarratorTurnControlContextBuilder {
                         val reportedByAnother = allNames.any { other ->
                             other.normalized != name.normalized && other.boundary.containsMatchIn(precedingClause)
                         } && MARKED_REPORT_PATTERN.containsMatchIn(precedingClause)
-                        if ((!anotherCharacter || coordinatedGroup || bringsAnotherCharacter) && !reportedAction && !reportedByAnother &&
-                            !between.trim().endsWith("no") && !between.trim().endsWith("nunca")
-                        ) {
-                            events += Event(nameMatch.range.first + afterMatch.range.first, verb.present)
+                        if ((!anotherCharacter || coordinatedGroup || bringsAnotherCharacter) && !reportedAction && !reportedByAnother) {
+                            val negated = endsWithNegation(between)
+                            events += Event(nameMatch.range.first + afterMatch.range.first, if (negated) !verb.present else verb.present)
                         }
                     }
                     val beforeMatch = verb.pattern.findAll(before).lastOrNull()
@@ -372,10 +371,12 @@ internal object NarratorTurnControlContextBuilder {
                             other.normalized != name.normalized && other.boundary.containsMatchIn(between)
                         }
                         val coordinatedGroup = anotherCharacter && containsOnlyCoordinatedNames(between, allNames)
-                        if ((!anotherCharacter || coordinatedGroup) && !between.contains("no ") && !between.contains("nunca ")) {
+                        if (!anotherCharacter || coordinatedGroup) {
+                            val negationPrefix = before.substring(0, beforeMatch.range.first)
+                            val negated = endsWithNegation(negationPrefix)
                             events += Event(
                                 nameMatch.range.first - (before.length - beforeMatch.range.first),
-                                verb.present
+                                if (negated) !verb.present else verb.present
                             )
                         }
                     }
@@ -384,6 +385,9 @@ internal object NarratorTurnControlContextBuilder {
         }
         return events.maxByOrNull { it.position }?.present
     }
+
+    private fun endsWithNegation(text: String): Boolean =
+        Regex("""(?:^|\\s)(?:no|nunca|jamas)$""").containsMatchIn(text.trim())
 
     private fun containsOnlyCoordinatedNames(text: String, allNames: List<NamePattern>): Boolean {
         var residue = text
