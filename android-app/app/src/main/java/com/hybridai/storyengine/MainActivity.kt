@@ -516,6 +516,13 @@ class MainActivity : FragmentActivity() {
             } catch (error: GenerationLimitException) {
                 recordActivity(story.id, "Recuperación limitada", error.diagnostics)
                 if (activeStory?.id == story.id) notice = "La recuperación sigue pendiente; se alcanzó el límite de generación."
+            } catch (error: PromptBudgetExceededException) {
+                recordActivity(
+                    story.id,
+                    "Recuperación pendiente por presupuesto de contexto",
+                    "Tokens=${error.promptTokens}; máximo=${error.maximumPromptTokens}; contexto=${error.contextTokens}; reserva salida=${error.reservedOutputTokens}"
+                )
+                if (activeStory?.id == story.id) notice = "La recuperación sigue pendiente: el lote obligatorio no cabe en el contexto seguro. No se ha avanzado el cursor."
             } catch (error: EngineGenerationException) {
                 recordActivity(story.id, "Error al recuperar memoria", error.diagnostics)
                 if (activeStory?.id == story.id) notice = "No se pudo completar la recuperación. Los mensajes siguen pendientes."
@@ -1472,6 +1479,15 @@ class MainActivity : FragmentActivity() {
                         recordActivity(story.id, "Orquestador alcanzó el límite", error.diagnostics)
                         orchestratorDiagnostics = " · Orquestador LIMITADO [$orchestratorModelBeforeRun] · ${error.diagnostics.ifBlank { "métricas no disponibles" }}"
                         memoryUpdateNotice = " · memoria pendiente: el Orquestador alcanzó su límite de generación"
+                    } catch (error: PromptBudgetExceededException) {
+                        orchestratorActive = false
+                        recordActivity(
+                            story.id,
+                            "Orquestador pendiente por presupuesto de contexto",
+                            "Tokens=${error.promptTokens}; máximo=${error.maximumPromptTokens}; contexto=${error.contextTokens}; reserva salida=${error.reservedOutputTokens}"
+                        )
+                        orchestratorDiagnostics = " · Orquestador NO INICIADO: el lote obligatorio excede el presupuesto seguro"
+                        memoryUpdateNotice = " · memoria pendiente; no se ha avanzado el cursor"
                     } catch (error: EngineGenerationException) {
                         orchestratorActive = false
                         recordActivity(story.id, "Error del Orquestador", error.message.orEmpty() + " " + error.diagnostics)
