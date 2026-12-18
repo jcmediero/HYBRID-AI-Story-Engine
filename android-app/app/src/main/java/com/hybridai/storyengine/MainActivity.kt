@@ -865,13 +865,20 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                 }
-                val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation &&
-                    (pendingMemoryUpdate || continuityTrigger || backgroundClueTrigger || scheduledMemoryReviewDue)
+                val shouldRunOrchestrator = shouldRunOrchestratorForTurn(
+                    orchestratorLoaded = orchestratorLoaded,
+                    isOpening = isOpening,
+                    isContinuation = isContinuation,
+                    pendingMemoryUpdate = pendingMemoryUpdate,
+                    continuityTrigger = continuityTrigger,
+                    backgroundClueTrigger = backgroundClueTrigger,
+                    scheduledMemoryReviewDue = scheduledMemoryReviewDue
+                )
                 val orchestratorSkipReason = when {
                     !orchestratorLoaded -> "modelo no cargado"
                     isOpening -> "apertura inicial"
-                    isContinuation -> "continuación manual"
-                    !pendingMemoryUpdate && !continuityTrigger && !backgroundClueTrigger && !scheduledMemoryReviewDue -> "el turno no requiere actualizar la continuidad"
+                    isContinuation && !pendingMemoryUpdate -> "continuación manual sin recuperación pendiente"
+                    !pendingMemoryUpdate && (isContinuation || (!continuityTrigger && !backgroundClueTrigger && !scheduledMemoryReviewDue)) -> "el turno no requiere actualizar la continuidad"
                     else -> ""
                 }
                 notice = if (shouldRunOrchestrator) "El Orquestador está revisando un cambio importante…" else "El Narrador está preparando la escena…"
