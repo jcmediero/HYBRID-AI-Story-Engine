@@ -167,14 +167,16 @@ internal object NarratorTurnControlContextBuilder {
     /**
      * Returns NPCs whose identities should be available for the current scene.
      * This is deliberately separate from dialogue routing: being present does
-     * not force an NPC to speak. Only player-authored presence events and direct
-     * address are considered; narrator prose cannot establish canonical presence.
+     * not force an NPC to speak. Player-authored presence events override prior
+     * speakers; a previously speaking NPC remains active unless the player has
+     * explicitly established that they left or are still being summoned.
      */
     fun sceneCharacterNames(
         characters: List<StoryCharacter>,
         history: List<ChatMessage>,
         currentAction: String,
-        rawCurrentInput: String = ""
+        rawCurrentInput: String = "",
+        previousNpcSpeakerNames: List<String> = emptyList()
     ): List<String> {
         if (characters.isEmpty()) return emptyList()
         val prepared = characters.map { character ->
@@ -223,8 +225,14 @@ internal object NarratorTurnControlContextBuilder {
                 .replace(WHITESPACE_PATTERN, " ").trim()
         } ?: currentAction
         val directlyAddressed = directlyAddressedCharacters(addressingText, prepared, allNames)
+        val previousSpeakersStillPresent = prepared.filter { item ->
+            presence[item.character.id] != false && item.names.any { name ->
+                previousNpcSpeakerNames.any { normalize(it) == name.normalized }
+            }
+        }
         return (directlyAddressed.map { it.character.name } +
-            prepared.filter { presence[it.character.id] == true }.map { it.character.name })
+            prepared.filter { presence[it.character.id] == true }.map { it.character.name } +
+            previousSpeakersStillPresent.map { it.character.name })
             .distinct()
     }
 
