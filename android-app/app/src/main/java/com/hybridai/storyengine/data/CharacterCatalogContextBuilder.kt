@@ -34,6 +34,20 @@ internal object CharacterCatalogContextBuilder {
             .joinToString(" ")
     }
 
+    fun previousNpcSpeakers(
+        previousMessages: List<ChatMessage>,
+        maxSpeakers: Int = 4
+    ): List<String> {
+        require(maxSpeakers >= 0) { "maxSpeakers must not be negative" }
+        return previousMessages.asReversed()
+            .takeWhile { it.role == "assistant" }
+            .filter { ChatSegmentKind.fromKey(it.segmentKind) == ChatSegmentKind.CHARACTER_DIALOGUE }
+            .map { it.speakerName.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(maxSpeakers)
+    }
+
     fun mentionedCanonicalNames(story: Story, text: String): List<String> {
         if (text.isBlank()) return emptyList()
         return story.characters.filter { character ->
