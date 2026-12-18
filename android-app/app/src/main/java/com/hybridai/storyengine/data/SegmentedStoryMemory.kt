@@ -112,13 +112,14 @@ data class SegmentedStoryMemory(
         // their existing mention and knownBy authorization checks.
         val eligibleBlocks = blocks.filter { block ->
             val owner = block.owner.trim().lowercase()
-            when (block.category) {
+            val category = block.category.trim().lowercase()
+            when (category) {
                 // Owned character profiles are scene-scoped. If no character is
                 // explicitly present, do not inject every profile into the Narrator.
                 // Owner-less generic blocks remain eligible as shared context.
                 "character" -> owner.isBlank() || owner in (allowedCharacterProfiles ?: mentionedOwners)
                 "relationship", "secret", "knowledge" -> {
-                    if (block.legacyRelationship && block.category == "relationship") {
+                    if (block.legacyRelationship && category == "relationship") {
                         // Legacy records have no trustworthy reader list. Recover only
                         // when a named participant is present in the scene and in the fact.
                         knownCharacterNames.any { name ->
@@ -129,7 +130,10 @@ data class SegmentedStoryMemory(
                         mentionedOwners.isNotEmpty() && readers.any { it in mentionedOwners }
                     }
                 }
-                else -> true
+                // Only explicitly public categories are shared. Unknown categories
+                // fail closed so a misclassified secret cannot become world knowledge.
+                "world", "event", "chronology", "plot", "protagonist" -> true
+                else -> false
             }
         }
         val rankedByScore = eligibleBlocks.map { block ->
@@ -145,9 +149,10 @@ data class SegmentedStoryMemory(
             val namedCharacter = knownCharacterNames.any { name ->
                 name.isNotBlank() && mentionsPhrase(name) && block.owner.equals(name, true)
             }
-            val priorityCharacter = block.category == "character" &&
+            val category = block.category.trim().lowercase()
+            val priorityCharacter = category == "character" &&
                 block.owner.trim().lowercase() in priorityOwners
-            val categoryBoost = when (block.category) {
+            val categoryBoost = when (category) {
                 "character" -> when {
                     priorityCharacter -> 50
                     namedCharacter -> 12
@@ -170,10 +175,10 @@ data class SegmentedStoryMemory(
         // Directly addressed character profiles are a hard priority, not merely a
         // lexical score boost: an unrelated world block must never crowd them out.
         val priorityRanked = rankedByScore.filter { (block, _) ->
-            block.category == "character" && block.owner.trim().lowercase() in priorityOwners
+            block.category.trim().lowercase() == "character" && block.owner.trim().lowercase() in priorityOwners
         }
         val ranked = priorityRanked + rankedByScore.filterNot { (block, _) ->
-            block.category == "character" && block.owner.trim().lowercase() in priorityOwners
+            block.category.trim().lowercase() == "character" && block.owner.trim().lowercase() in priorityOwners
         }
 
         val selected = mutableListOf<StoryMemoryBlock>()
@@ -181,7 +186,7 @@ data class SegmentedStoryMemory(
         var priorityProfilesAdded = 0
         for ((originalBlock, score) in ranked) {
             if (score <= 0) continue
-            val isPriorityProfile = originalBlock.category == "character" &&
+            val isPriorityProfile = originalBlock.category.trim().lowercase() == "character" &&
                 originalBlock.owner.trim().lowercase() in priorityOwners
             // Keep each directly addressed NPC's own profile near the front and
             // bounded, so one oversized biography cannot crowd out another speaker.
