@@ -115,7 +115,7 @@ data class StoryMemory(
                 "El Orquestador no puede introducir más de dos bloques por lote."
             }
             val allowedCategories = setOf(
-                "world", "event", "chronology", "plot", "protagonist",
+                "world", "event", "chronology", "location", "plot", "protagonist",
                 "character", "relationship", "secret", "knowledge"
             )
             require((0 until blocks.length()).all { index ->
