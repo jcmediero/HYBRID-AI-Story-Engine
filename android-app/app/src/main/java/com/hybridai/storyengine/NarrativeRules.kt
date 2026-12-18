@@ -194,9 +194,16 @@ internal fun splitNarrativeSegments(
         val value = match.groupValues[2].trim()
         val closing = match.groupValues[3]
 
-        if (activeKind == null && opening.isNotBlank()) {
-            appendContent(text.substring(cursor, match.range.first), ChatSegmentKind.NARRATION.key, "")
-            activeKind = when (opening) {
+        if (opening.isNotBlank()) {
+            // A new explicit speaker marker is a hard boundary even when the
+            // previous NPC omitted its closing marker. This prevents one NPC's
+            // malformed output from swallowing every following speaker.
+            if (activeKind == null) {
+                appendContent(text.substring(cursor, match.range.first), ChatSegmentKind.NARRATION.key, "")
+            } else {
+                appendContent(text.substring(bodyStart, match.range.first), activeKind!!, activeSpeaker)
+            }
+            activeKind = when (opening.uppercase(Locale.ROOT)) {
                 "D" -> ChatSegmentKind.CHARACTER_DIALOGUE.key
                 "A" -> when (value.uppercase()) {
                     "PLAYER" -> if (allowPlayerAside) ChatSegmentKind.NARRATOR_ASIDE.key else ChatSegmentKind.NARRATION.key
