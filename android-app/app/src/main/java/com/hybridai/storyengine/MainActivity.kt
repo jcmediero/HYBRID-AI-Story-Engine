@@ -896,10 +896,22 @@ class MainActivity : FragmentActivity() {
                         vault.writeSegmentedStoryMemory(story.id, memoryArchiveForTurn)
                     }
                 }
-                val previousNarratorReply = updated
+                val previousAssistantMessages = updated
                     .dropLast(if (addUserMessage) 1 else 0)
+                val previousNarratorReply = previousAssistantMessages
                     .lastOrNull { it.role == "assistant" && it.segmentKind != ChatSegmentKind.NARRATOR_ASIDE.key }
                     ?.toNarratorContextText().orEmpty()
+                val previousNpcSpeakers = previousAssistantMessages.asReversed()
+                    .takeWhile { it.role == "assistant" }
+                    .filter { ChatSegmentKind.fromKey(it.segmentKind) == ChatSegmentKind.CHARACTER_DIALOGUE }
+                    .map { it.speakerName.trim() }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .take(4)
+                val characterSceneText = CharacterCatalogContextBuilder.sceneTextForCharacterSelection(
+                    currentPlayerAction = promptText,
+                    previousSpeakerNames = previousNpcSpeakers
+                )
                 val sceneLookupText = SceneMemoryContextBuilder.build(promptText, previousNarratorReply)
                 val priorityCharacterNames = CharacterCatalogContextBuilder.mentionedCanonicalNames(
                     story,
@@ -1008,7 +1020,7 @@ class MainActivity : FragmentActivity() {
                     .joinToString("\n")
                 val characterCatalogContext = CharacterCatalogContextBuilder.build(
                     story = story,
-                    sceneText = sceneLookupText,
+                    sceneText = characterSceneText,
                     maxChars = 2200,
                     priorityNames = priorityCharacterNames
                 )
