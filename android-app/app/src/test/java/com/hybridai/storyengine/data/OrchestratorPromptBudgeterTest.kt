@@ -36,4 +36,49 @@ class OrchestratorPromptBudgeterTest {
             // Expected: caller must leave the recovery cursor unchanged.
         }
     }
+
+    @Test
+    fun exactTokenBudgetTrimsOptionalSectionsButPreservesEveryPendingEvent() {
+        val pending = "USER: " + "P".repeat(280) + "\\nASSISTANT: " + "Q".repeat(280)
+        val instructions = "CORE INSTRUCTIONS AND REQUIRED JSON SCHEMA"
+        val result = kotlinx.coroutines.runBlocking {
+            OrchestratorPromptBudgeter.fitToTokenBudget(
+                instructions = instructions,
+                pendingEvents = pending,
+                optionalSections = listOf(
+                    OrchestratorPromptBudgeter.OptionalSection("PREMISA", "HIGH_PRIORITY " + "H".repeat(300), 320),
+                    OrchestratorPromptBudgeter.OptionalSection("STORYLINE", "LOW_PRIORITY " + "L".repeat(800), 800)
+                ),
+                maxPromptTokens = 800,
+                countTokens = { it.length }
+            )
+        }
+
+        assertTrue(result.fits)
+        assertTrue(result.prompt.contains(pending))
+        assertTrue(result.prompt.contains(instructions))
+        assertTrue(result.prompt.contains("HIGH_PRIORITY"))
+        assertTrue(result.removedOptionalCharacters > 0)
+        assertTrue(result.promptTokens <= result.maximumPromptTokens)
+    }
+
+    @Test
+    fun exactTokenBudgetFailsClosedWhenMandatoryRecoveryBatchIsTooLarge() {
+        val pending = "USER: " + "P".repeat(800)
+        val result = kotlinx.coroutines.runBlocking {
+            OrchestratorPromptBudgeter.fitToTokenBudget(
+                instructions = "CORE INSTRUCTIONS",
+                pendingEvents = pending,
+                optionalSections = listOf(
+                    OrchestratorPromptBudgeter.OptionalSection("STORYLINE", "OPTIONAL", 100)
+                ),
+                maxPromptTokens = 200,
+                countTokens = { it.length }
+            )
+        }
+
+        assertTrue(!result.fits)
+        assertTrue(result.prompt.contains(pending))
+        assertTrue(result.prompt.contains("CORE INSTRUCTIONS"))
+    }
 }
