@@ -916,7 +916,8 @@ class MainActivity : FragmentActivity() {
                     characters = story.characters,
                     history = updated,
                     currentAction = latestPlayerAction,
-                    rawCurrentInput = if (addUserMessage || replayExistingUserTurn) promptText else ""
+                    rawCurrentInput = if (addUserMessage || replayExistingUserTurn) promptText else "",
+                    previousNpcSpeakerNames = previousNpcSpeakers
                 )
                 val narratorKnowledge = NarratorKnowledgeContextBuilder.build(
                     story,
@@ -1034,7 +1035,7 @@ class MainActivity : FragmentActivity() {
                     archive = memoryArchiveForTurn,
                     personality = personalityMemory,
                     identities = narrativeMemory,
-                    activeCharacterNames = (priorityCharacterNames + previousNpcSpeakers + sceneCharacterNames).distinct(),
+                    activeCharacterNames = (priorityCharacterNames + sceneCharacterNames).distinct(),
                     maxChars = 1800
                 )
                 val combinedIdentityContext = listOf(
