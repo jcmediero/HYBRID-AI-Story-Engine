@@ -158,8 +158,13 @@ internal object NarratorTurnControlContextBuilder {
         if (awaitingArrival.isNotEmpty()) {
             lines += "CONVOCATORIA PENDIENTE DEL JUGADOR: ${awaitingArrival.joinToString(", ") { it.character.name }}. La orden solicita traerlos a esta escena; narra que la convocatoria se pone en marcha o un impedimento coherente, pero no finjas que ya han llegado ni les atribuyas diálogo antes de su entrada."
         }
-        if (present.isNotEmpty() && isExclusivePair(normalize(rawCurrentInput.ifBlank { currentAction }))) {
-            lines += "ÚNICOS PERSONAJES DEL REPARTO PRESENTES EN ESTA ESCENA: ${present.joinToString(", ") { it.character.name }}. Respeta esta exclusividad."
+        if (present.isNotEmpty()) {
+            val currentInput = normalize(rawCurrentInput.ifBlank { currentAction })
+            if (isExclusivePair(currentInput)) {
+                lines += "ÚNICOS PERSONAJES DEL REPARTO PRESENTES EN ESTA ESCENA: ${present.joinToString(", ") { it.character.name }}. Respeta esta exclusividad."
+            } else {
+                lines += "PRESENCIA CONFIRMADA POR EL JUGADOR: ${present.joinToString(", ") { it.character.name }}. Están en la escena actual; su presencia no obliga a que hablen."
+            }
         }
 
         if (isContinuation) {
