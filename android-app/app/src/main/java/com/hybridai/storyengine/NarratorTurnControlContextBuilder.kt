@@ -355,7 +355,26 @@ internal object NarratorTurnControlContextBuilder {
             if (candidates.size == 1) matched += candidates.single().character.id
         }
 
+        fun firstMentionPosition(prepared: PreparedCharacter): Int {
+            val exactPosition = prepared.names.mapNotNull { it.boundary.find(text)?.range?.first }.minOrNull()
+                ?: Int.MAX_VALUE
+            val shortPrefixPosition = SHORT_VOCATIVE_PREFIX_PATTERN.findAll(text)
+                .filter { match ->
+                    val prefix = match.groupValues[1]
+                    val candidates = characters.filter { candidate ->
+                        candidate.names.any { name ->
+                            name.normalized.startsWith(prefix) && name.normalized.length > prefix.length
+                        }
+                    }
+                    candidates.size == 1 && candidates.single().character.id == prepared.character.id
+                }
+                .map { it.range.first }
+                .minOrNull() ?: Int.MAX_VALUE
+            return minOf(exactPosition, shortPrefixPosition)
+        }
+
         return characters.filter { it.character.id in matched }
+            .sortedBy(::firstMentionPosition)
     }
 
     fun privateInteractionTargetNames(
