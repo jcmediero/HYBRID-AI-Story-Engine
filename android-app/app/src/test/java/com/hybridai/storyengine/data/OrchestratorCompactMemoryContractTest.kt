@@ -62,6 +62,8 @@ class OrchestratorCompactMemoryContractTest {
         assertTrue(prompt.contains("known_by"))
         assertTrue(prompt.contains("evidencia"))
         assertTrue(prompt.contains("memory_blocks"))
-        assertTrue(prompt.length < 1400)
+        // Alpha110 adds explicit world-movement and correction rules while
+        // keeping the on-device Orchestrator contract below 1,500 characters.
+        assertTrue(prompt.length < 1500)
     }
 }

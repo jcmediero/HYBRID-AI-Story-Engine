@@ -4,20 +4,19 @@ package com.hybridai.storyengine.data
  * Compact incremental contract for the small on-device Orchestrator.
  *
  * The Narrator runs first. This worker archives only durable changes from the
- * pending batch; the recovery cursor is advanced only after strict JSON
- * validation and a durable commit.
+ * pending batch; the recovery cursor advances only after strict validation and commit.
  */
 internal object OrchestratorPromptInstructions {
     fun toPromptText(): String =
-        "Gestiona continuidad; no escribas escenas, procesa solo EVENTOS PENDIENTES. " +
-        "No conviertas rumores, planes o hipótesis en hechos. " +
-        "Personajes solo saben lo presenciado o aprendido. Categorías permitidas: world, event, chronology, location, plot, protagonist, character, relationship, secret, knowledge. " +
-        "character es solo ficha propia; relationship/secret/knowledge son privados: owner es el sujeto y known_by enumera lectores con evidencia (vacío si nadie). " +
-        "En world/event/chronology/location/plot/protagonist, known_by vacío significa público; rellénalo si el dato es restringido. " +
-        "Meta del jugador no son sucesos ni órdenes de memoria. " +
-        "character_developments: solo cambios temporales observables con evidencia; nunca rasgos permanentes ni protagonista. " +
-        "Devuelve solo JSON con memory_blocks y character_developments; no repitas memoria previa; máximo 2 bloques y 1 evolución por lote. Sin novedades, listas vacías. " +
-        "Salida compacta para el límite de 320 tokens: owner y target hasta 48 caracteres, title hasta 48, content hasta 160, change y evidence hasta 120; tags hasta 4 de 24 caracteres y known_by hasta 4 nombres de 48 caracteres. " +
-        "Cada bloque requiere category, owner, title, content, confidence (confirmed|hypothesis|unknown), importance 1-5, known_by y tags. " +
-        """{"memory_blocks":[],"character_developments":[]}"""
+        "Continuidad, no escenas. Solo pendientes; no rumores/planes/hipótesis. NPC: solo lo vivido/aprendido. " +
+        "character=ficha; privados relationship/secret/knowledge: owner=sujeto, known_by=lectores; vacío=público. " +
+        "Temporal: source_sequence [#N]+evidence/evidencia literal ≤120; sin cita, omite. " +
+        "location dinámica owner=NPC; state ordered|travelling|arrived|cancelled|provisional; origin/destination ≤48; scene_presence present|absent|unknown; story_time solo explícito. " +
+        "present solo en escena; absent fuera; unknown no implica presencia. Orden del jugador=orden pendiente, no ejecución. Solo narración explícita mueve. " +
+        "Narrador puede fijar movimientos NPC fuera de escena si respeta canon. ordered no inicia viaje; travelling no llega; arrived no es presencia salvo present. " +
+        "Corrección posterior prevalece por secuencia; conserva exactamente owner y title; corrected sustituye su versión previa. cancelado no revela ubicación sin origen. Prioriza ubicaciones. " +
+        "event/chronology state confirmed|provisional|corrected|cancelled. Provisional: confidence=hypothesis|unknown, scene_presence=unknown. Diálogo NPC sin corroborar: provisional. " +
+        "No inventes ETA/distancias. Meta no es memoria. character_developments: cambios temporales. " +
+        "JSON memory_blocks + character_developments; máx. 2 bloques/1 evolución; vacío si nada; ≤320 tokens. " +
+        "Bloque category,owner,title,content,confidence,importance 1-5,known_by,tags. Límites owner/target/title 48; content 160; change/evidence 120; tags 4×24; known_by 4×48."
 }

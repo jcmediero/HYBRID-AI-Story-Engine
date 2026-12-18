@@ -2,15 +2,17 @@ package com.hybridai.storyengine
 
 import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.StoryCharacter
+import com.hybridai.storyengine.data.StoryMemoryBlock
+import com.hybridai.storyengine.data.WorldEventRecord
 import java.text.Normalizer
 import java.util.Locale
 
 /**
  * Adds a small deterministic control layer to the Narrator turn.
  *
- * Only player-authored messages are used to project explicit entrances/exits.
- * The model's own narration is deliberately excluded as a source of canonical
- * presence, because a hallucinated entrance must not validate itself later.
+ * Player-authored entrances/exits are projected deterministically. Narrator-created
+ * transitions are accepted only through the evidence-validated event ledger; raw
+ * assistant prose is never treated as canonical presence on its own.
  */
 internal object NarratorTurnControlContextBuilder {
 
@@ -55,6 +57,22 @@ internal object NarratorTurnControlContextBuilder {
         "^\\s*(?:trae|traeme|traed|traedme|traigan|traiganme|convoca|convocad|convoquen|llama|llamad|llamen|haz venir|haced venir)\\b"
     )
     private val PRESENCE_VERBS = DEPARTURE_VERBS + ARRIVAL_VERBS
+    // A vocative imperative is an order, not proof that the NPC has moved.
+    private val DIRECT_PRESENCE_ORDER_PATTERN = Regex(
+        """^\s*[, :]\s*(?:tu\s+)?(?:ve(?:\s+(?:a\s+la|al|hacia|hasta))?|vete(?:\s+a)?|id(?:\s+a)?|marcha|marchad|marchen|marchaos|retirate|retiren|retiraos|dirigete|te\s+marches|te\s+retires|marchate|sal|salid|sale|parte|partid|abandona|abandonad|acude|acudid|guia|guiad|guiara|guiaras|entra|entrad|entren|llega|llegad|lleguen|pasa|pasad|pasen|presentate|presentaos|incorporate|incorporaos|unete|unios|acercate|acercaos|vuelve|regresa|destruye|destruid|destruyan|ataca|atacad|ataquen|defiende|defended|defiendan|vigila|vigilad|vigilen|protege|proteged|protejan|refuerza|reforzad|refuercen|investiga|investigad|investiguen|comunica|comunicad|comuniquen|convoca|convocad|convoquen|envia|enviad|envien|asigna|asignad|asignen|prepara|preparad|preparen|despliega|desplegad|desplieguen|construye|construid|construyan|recluta|reclutad|recluten|reune|reunid|reunan|negocia|negociad|negocien|escolta|escoltad|escolten|captura|capturad|capturen|abre|abrid|abran|cierra|cerrad|cierren|evacua|evacuad|evacuen|reparte|repartid|repartan|divide|dividid|dividan|reagrupa|reagrupad|reagrupen|espera|esperad|esperen|manten|mantened|mantengan|reten|retened|retengan|custodia|custodiad|custodien)\b"""
+    )
+    private val UNAMBIGUOUS_MOVEMENT_ORDER_PATTERN = Regex(
+        """^\s*(?:[, :]\s*)?(?:vete(?:\s+a)?|dirigete(?:\s+a)?|te\s+marches|te\s+retires|marchate|marchad|marchen|marchaos|retirate|retiren|retiraos|unete|unios|acercate|acercaos|guiad|id(?:\s+a)?)\b"""
+    )
+    private val DIRECT_SUMMON_AFTER_NAME_PATTERN = Regex(
+        """^\s*[, :]?\s*(?:(?:ven|venid)\s+(?:a(?:\s+(?:la|el))?|al|hacia|hasta|aqui|aca)|(?:entra|entrad|entren)\s+(?:en|a|al))\b"""
+    )
+    private val VOCATIVE_SUMMON_WITH_PUNCTUATION_PATTERN = Regex(
+        """^\s*[, :]\s*(?:acude|acudid|vuelve|regresa|entra|entrad|entren|llega|llegad|lleguen|pasa|pasad|pasen)\s+(?:a|al|en|hacia|hasta)\b"""
+    )
+    private val SUMMON_BEFORE_NAME_PATTERN = Regex(
+        """\b(?:ven|venid)\s+(?:a(?:\s+(?:la|el))?|al|hacia|hasta|aqui|aca)[^.!?]{0,40}[, :]\s*$"""
+    )
     private val EXCLUSIVE_PAIR_PATTERN = Regex(
         "\\bsolo nosotros\\b|\\bsolo tu y yo\\b|\\bsolo ella y yo\\b|\\bsolo el y yo\\b"
     )
@@ -62,7 +80,10 @@ internal object NarratorTurnControlContextBuilder {
         "\\b(?:dijo que|informa que|afirma que|explica que|cuenta que|pregunta si|vio como|escucho que|ve a|mira a|observa a|encuentra a|llama a|ordena a|manda a|pide a|habla con)\\b"
     )
     private val ORDER_CUE_PATTERN = Regex(
-        "\\b(?:quiero que|necesito que|te ordeno que|os ordeno que|ordeno que|ordeno|ordenad|marchad|marchen|destruye|destruid|destruyan|ataca|atacad|ataquen|defiende|defended|defiendan|vigila|vigilad|vigilen|guia|guiad|guiara|guiaras|ve a la|ve al|ve hacia|ve hasta|vete a|id a|trae|traed|traigan|lleva|llevad|retira|retirad|protege|proteged|refuerza|reforzad|investiga|investigad|comunica|comunicad|convoca|convocad|envia|enviad|asigna|asignad|acompaname|acompanadme|prepara|preparad|preparen|despliega|desplegad|desplieguen|construye|construid|construyan|recluta|reclutad|recluten|reune|reunid|reunan|negocia|negociad|negocien|escolta|escoltad|escolten|captura|capturad|capturen|abre|abrid|abran|cierra|cerrad|cierren|evacua|evacuad|evacuen|reparte|repartid|repartan|divide|dividid|dividan|reagrupa|reagrupad|reagrupen|espera|esperad|esperen|manten|mantened|mantengan|reten|retened|retengan|custodia|custodiad|custodien)\\b"
+        "\\b(?:quiero que|necesito que|te ordeno que|os ordeno que|ordeno que|ordeno|ordenad|marchad|marchen|ven|venid|acude|acudid|entra|entrad|entren|llega|llegad|lleguen|pasa|pasad|pasen|presentate|presentaos|incorporate|incorporaos|vuelve|regresa|acercate|acercaos|unete|unios|destruye|destruid|destruyan|ataca|atacad|ataquen|defiende|defended|defiendan|vigila|vigilad|vigilen|guia|guiad|guiara|guiaras|ve a la|ve al|ve hacia|ve hasta|vete a|id a|trae|traed|traigan|lleva|llevad|retira|retirad|protege|proteged|refuerza|reforzad|investiga|investigad|comunica|comunicad|convoca|convocad|envia|enviad|asigna|asignad|acompaname|acompanadme|prepara|preparad|preparen|despliega|desplegad|desplieguen|construye|construid|construyan|recluta|reclutad|recluten|reune|reunid|reunan|negocia|negociad|negocien|escolta|escoltad|escolten|captura|capturad|capturen|abre|abrid|abran|cierra|cerrad|cierren|evacua|evacuad|evacuen|reparte|repartid|repartan|divide|dividid|dividan|reagrupa|reagrupad|reagrupen|espera|esperad|esperen|manten|mantened|mantengan|reten|retened|retengan|custodia|custodiad|custodien)\\b"
+    )
+    private val MOVEMENT_ORDER_CUE_PATTERN = Regex(
+        """\b(?:vete(?:\s+a)?|id(?:\s+a)?|dirigete(?:\s+a)?|te\s+marches|te\s+retires|marchate|marchad|marchen|marchaos|retirate|retiren|retiraos|salid|partid|abandonad|evacuad|retirad|desplazate|desplazaos)\b"""
     )
     private val COORDINATION_WORDS_PATTERN = Regex("\\b(?:y|e|a|al|oye|escucha|digo)\\b")
     private val COORDINATED_ADDRESS_CUE_PATTERN = Regex(
@@ -88,7 +109,8 @@ internal object NarratorTurnControlContextBuilder {
         currentAction: String,
         rawCurrentInput: String = "",
         isContinuation: Boolean = false,
-        privateInteractionRecipients: List<String> = emptyList()
+        privateInteractionRecipients: List<String> = emptyList(),
+        worldEventBlocks: List<StoryMemoryBlock> = emptyList()
     ): String {
         if (characters.isEmpty()) return ""
 
@@ -102,39 +124,16 @@ internal object NarratorTurnControlContextBuilder {
         }
         val allNames = preparedCharacters.flatMap { it.names }
 
-        val playerTexts = history.asSequence()
-            .filter { it.role == "user" }
-            .map { it.text }
-            .toMutableList()
         val effectiveCurrentText = rawCurrentInput.ifBlank { currentAction }
-        if (effectiveCurrentText.isNotBlank() && playerTexts.lastOrNull() != effectiveCurrentText) {
-            playerTexts += effectiveCurrentText
-        }
-
-        val presence = linkedMapOf<String, Boolean>()
-        val pendingSummons = linkedSetOf<String>()
-        playerTexts.forEach { text ->
-            val normalized = normalize(text)
-            explicitlySummonedCharacterIds(normalized, preparedCharacters).forEach { characterId ->
-                presence[characterId] = false
-                pendingSummons += characterId
-            }
-            if (isExclusivePair(normalized)) {
-                preparedCharacters.forEach { prepared ->
-                    val isPresent = prepared.names.any { it.boundary.containsMatchIn(normalized) }
-                    presence[prepared.character.id] = isPresent
-                    if (isPresent) pendingSummons.remove(prepared.character.id)
-                }
-            } else {
-                preparedCharacters.forEach { prepared ->
-                    val event = latestPresenceEvent(normalized, prepared.names, allNames)
-                    if (event != null) {
-                        presence[prepared.character.id] = event
-                        if (event) pendingSummons.remove(prepared.character.id)
-                    }
-                }
-            }
-        }
+        val projection = projectPresence(
+            prepared = preparedCharacters,
+            allNames = allNames,
+            history = history,
+            currentText = effectiveCurrentText,
+            worldEventBlocks = worldEventBlocks
+        )
+        val presence = projection.presence
+        val pendingSummons = projection.pendingSummons
 
         // Resolve names against the complete raw turn: latestPlayerAction is capped for prompt size.
         // Parenthetical directions are meta-instructions, not direct spoken address.
@@ -175,17 +174,17 @@ internal object NarratorTurnControlContextBuilder {
         val present = preparedCharacters.filter { presence[it.character.id] == true }
         val awaitingArrival = preparedCharacters.filter { it.character.id in pendingSummons && presence[it.character.id] == false }
         if (absent.isNotEmpty()) {
-            lines += "FUERA DE ESCENA SEGÚN LA ÚLTIMA ACCIÓN DEL JUGADOR: ${absent.joinToString(", ") { it.character.name }}. No los hagas aparecer, hablar ni actuar en esta escena hasta que el jugador establezca explícitamente su regreso o entrada."
+            lines += "FUERA DE ESCENA SEGÚN EL ESTADO CANÓNICO: ${absent.joinToString(", ") { it.character.name }}. No los hagas aparecer, hablar ni actuar en esta escena hasta que una entrada posterior del jugador o un acontecimiento narrado con evidencia confirme su regreso."
         }
         if (awaitingArrival.isNotEmpty()) {
-            lines += "CONVOCATORIA PENDIENTE DEL JUGADOR: ${awaitingArrival.joinToString(", ") { it.character.name }}. La orden solicita traerlos a esta escena; narra que la convocatoria se pone en marcha o un impedimento coherente, pero no finjas que ya han llegado ni les atribuyas diálogo antes de su entrada."
+            lines += "CONVOCATORIA PENDIENTE DEL JUGADOR: ${awaitingArrival.joinToString(", ") { it.character.name }}. La orden solicita traerlos a esta escena; narra que la convocatoria se pone en marcha o un impedimento coherente, pero no finjas que ya han llegado ni les atribuyas diálogo antes de que el jugador o un acontecimiento confirmado establezca su entrada."
         }
         if (present.isNotEmpty()) {
             val currentInput = normalize(rawCurrentInput.ifBlank { currentAction })
             if (isExclusivePair(currentInput)) {
                 lines += "ÚNICOS PERSONAJES DEL REPARTO PRESENTES EN ESTA ESCENA: ${present.joinToString(", ") { it.character.name }}. Respeta esta exclusividad."
             } else {
-                lines += "PRESENCIA CONFIRMADA POR EL JUGADOR: ${present.joinToString(", ") { it.character.name }}. Están en la escena actual; su presencia no obliga a que hablen."
+                lines += "PRESENCIA CONFIRMADA EN EL ESTADO CANÓNICO: ${present.joinToString(", ") { it.character.name }}. Están en la escena actual; su presencia no obliga a que hablen."
             }
         }
 
@@ -198,15 +197,16 @@ internal object NarratorTurnControlContextBuilder {
     /**
      * Returns NPCs whose identities should be available for the current scene.
      * This is deliberately separate from dialogue routing: being present does
-     * not force an NPC to speak. Only player-authored presence events and direct
-     * address establish scene membership; narrator-generated dialogue cannot
-     * make its own earlier, potentially mistaken entrance canonical.
+     * not force an NPC to speak. Player presence statements and evidence-validated
+     * world events establish scene membership; raw narrator prose and NPC claims
+     * cannot validate their own potentially mistaken entrances.
      */
     fun sceneCharacterNames(
         characters: List<StoryCharacter>,
         history: List<ChatMessage>,
         currentAction: String,
-        rawCurrentInput: String = ""
+        rawCurrentInput: String = "",
+        worldEventBlocks: List<StoryMemoryBlock> = emptyList()
     ): List<String> {
         if (characters.isEmpty()) return emptyList()
         val prepared = characters.map { character ->
@@ -216,39 +216,15 @@ internal object NarratorTurnControlContextBuilder {
             )
         }
         val allNames = prepared.flatMap { it.names }
-        val playerTexts = history.asSequence()
-            .filter { it.role == "user" }
-            .map { it.text }
-            .toMutableList()
         val effectiveCurrentText = rawCurrentInput.ifBlank { currentAction }
-        if (effectiveCurrentText.isNotBlank() && playerTexts.lastOrNull() != effectiveCurrentText) {
-            playerTexts += effectiveCurrentText
-        }
-
-        val presence = linkedMapOf<String, Boolean>()
-        val pendingSummons = linkedSetOf<String>()
-        playerTexts.forEach { text ->
-            val normalized = normalize(text)
-            explicitlySummonedCharacterIds(normalized, prepared).forEach { characterId ->
-                presence[characterId] = false
-                pendingSummons += characterId
-            }
-            if (isExclusivePair(normalized)) {
-                prepared.forEach { item ->
-                    val isPresent = item.names.any { it.boundary.containsMatchIn(normalized) }
-                    presence[item.character.id] = isPresent
-                    if (isPresent) pendingSummons.remove(item.character.id)
-                }
-            } else {
-                prepared.forEach { item ->
-                    val event = latestPresenceEvent(normalized, item.names, allNames)
-                    if (event != null) {
-                        presence[item.character.id] = event
-                        if (event) pendingSummons.remove(item.character.id)
-                    }
-                }
-            }
-        }
+        val projection = projectPresence(
+            prepared = prepared,
+            allNames = allNames,
+            history = history,
+            currentText = effectiveCurrentText,
+            worldEventBlocks = worldEventBlocks
+        )
+        val presence = projection.presence
 
         val addressingText = rawCurrentInput.takeIf { it.isNotBlank() }?.let {
             Regex("""\([^()]*\)""").replace(it, " ")
@@ -262,10 +238,10 @@ internal object NarratorTurnControlContextBuilder {
     }
 
     /**
-     * A named NPC explicitly ordered to bring or summon a character establishes that
-     * target as off-scene until a later player-authored entrance or arrival.
-     * Plain narration such as "Belfish trae a Azazel" is not treated as an order
-     * unless it is an imperative or addressed request.
+     * A bring/summon order or a vocative "come here" command keeps an absent target
+     * off-scene until a later confirmed arrival. It never erases an already-confirmed
+     * presence merely because the player issued a movement order.
+     * Plain narration such as "Belfish trae a Azazel" is not treated as an order.
      */
     private fun explicitlySummonedCharacterIds(
         text: String,
@@ -291,6 +267,31 @@ internal object NarratorTurnControlContextBuilder {
                     val requested = ORDER_CUE_PATTERN.containsMatchIn(beforeVerb)
                     if ((imperative || addressedCommander || requested) &&
                         !commandClause.contains(Regex("[.!?;]"))
+                    ) {
+                        result += target.character.id
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    private fun explicitlyVocativeSummonCharacterIds(
+        text: String,
+        characters: List<PreparedCharacter>
+    ): Set<String> {
+        val result = linkedSetOf<String>()
+        characters.forEach { target ->
+            target.names.forEach { targetName ->
+                targetName.boundary.findAll(text).forEach { targetMatch ->
+                    val after = text.substring(
+                        targetMatch.range.last + 1,
+                        minOf(text.length, targetMatch.range.last + 81)
+                    )
+                    val before = text.substring(maxOf(0, targetMatch.range.first - 81), targetMatch.range.first)
+                    if (DIRECT_SUMMON_AFTER_NAME_PATTERN.containsMatchIn(after) ||
+                        VOCATIVE_SUMMON_WITH_PUNCTUATION_PATTERN.containsMatchIn(after) ||
+                        SUMMON_BEFORE_NAME_PATTERN.containsMatchIn(before)
                     ) {
                         result += target.character.id
                     }
@@ -392,7 +393,8 @@ internal object NarratorTurnControlContextBuilder {
         characters: List<StoryCharacter>,
         history: List<ChatMessage>,
         currentAction: String,
-        rawCurrentInput: String = ""
+        rawCurrentInput: String = "",
+        worldEventBlocks: List<StoryMemoryBlock> = emptyList()
     ): List<String> {
         val text = rawCurrentInput.takeIf { it.isNotBlank() } ?: currentAction
         val addressingText = Regex("""\([^()]*\)""").replace(text, " ")
@@ -430,9 +432,118 @@ internal object NarratorTurnControlContextBuilder {
             characters = characters,
             history = history,
             currentAction = currentAction,
-            rawCurrentInput = rawCurrentInput
+            rawCurrentInput = rawCurrentInput,
+            worldEventBlocks = worldEventBlocks
         ).toSet()
         return addressed.map { it.character.name }.filter { it in presentOrAddressable }.distinct()
+    }
+
+    private data class PlayerInput(val text: String, val sequence: Long)
+
+    private data class PresenceProjection(
+        val presence: LinkedHashMap<String, Boolean>,
+        val pendingSummons: LinkedHashSet<String>
+    )
+
+    /**
+     * Merge explicit player statements with validated narrator events in story order.
+     * Raw assistant messages are never parsed here; only event records with a source
+     * sequence and exact evidence can update scene membership.
+     */
+    private fun projectPresence(
+        prepared: List<PreparedCharacter>,
+        allNames: List<NamePattern>,
+        history: List<ChatMessage>,
+        currentText: String,
+        worldEventBlocks: List<StoryMemoryBlock>
+    ): PresenceProjection {
+        val playerInputs = history.filter { it.role == "user" }.mapIndexed { index, message ->
+            PlayerInput(message.text, message.sequence.takeIf { it > 0L } ?: (index + 1L))
+        }.toMutableList()
+        if (currentText.isNotBlank() && playerInputs.lastOrNull()?.text != currentText) {
+            val nextSequence = maxOf(
+                history.maxOfOrNull { it.sequence } ?: 0L,
+                playerInputs.maxOfOrNull { it.sequence } ?: 0L
+            ) + 1L
+            playerInputs += PlayerInput(currentText, nextSequence)
+        }
+
+        val presence = linkedMapOf<String, Boolean>()
+        val presenceSequence = linkedMapOf<String, Long>()
+        val pendingSummons = linkedSetOf<String>()
+        playerInputs.forEach { input ->
+            val normalized = normalize(input.text)
+            val summonedIds = explicitlySummonedCharacterIds(normalized, prepared) +
+                explicitlyVocativeSummonCharacterIds(normalized, prepared)
+            summonedIds.forEach { characterId ->
+                if (presence[characterId] != true) {
+                    presence[characterId] = false
+                    presenceSequence[characterId] = input.sequence
+                    pendingSummons += characterId
+                }
+            }
+            if (isExclusivePair(normalized)) {
+                prepared.forEach { item ->
+                    val isPresent = item.names.any { it.boundary.containsMatchIn(normalized) }
+                    presence[item.character.id] = isPresent
+                    presenceSequence[item.character.id] = input.sequence
+                    if (isPresent) pendingSummons.remove(item.character.id)
+                }
+            } else {
+                prepared.forEach { item ->
+                    // A direct summons is a pending instruction, not a completed arrival.
+                    if (item.character.id in summonedIds) return@forEach
+                    val event = latestPresenceEvent(normalized, item.names, allNames)
+                    if (event != null) {
+                        presence[item.character.id] = event
+                        presenceSequence[item.character.id] = input.sequence
+                        if (event) pendingSummons.remove(item.character.id)
+                    }
+                }
+            }
+        }
+
+        worldEventBlocks.asSequence()
+            .filter { it.category.equals("location", ignoreCase = true) }
+            .mapNotNull { block -> block.worldEvent?.let { block to it } }
+            .filter { (block, event) ->
+                event.isValidForCategory(block.category, block.confidence) &&
+                    block.confidence == "confirmed" &&
+                    event.sourceRole in setOf("player", "narrator")
+            }
+            .sortedWith(
+                compareBy<Pair<StoryMemoryBlock, WorldEventRecord>> { it.second.sourceSequence }
+                    .thenBy { it.second.sourceOffset }
+            )
+            .forEach { (block, event) ->
+                val owner = normalize(block.owner)
+                val target = prepared.firstOrNull { item -> item.names.any { it.normalized == owner } }
+                    ?: return@forEach
+                if (event.sourceSequence < (presenceSequence[target.character.id] ?: 0L)) return@forEach
+                val present = when (event.state) {
+                    // An order can confirm that the NPC is here, but can never make
+                    // an already-present NPC disappear before the Narrator executes it.
+                    "ordered" -> true.takeIf { event.scenePresence == "present" }
+                    "cancelled" -> when (event.scenePresence) {
+                        "present" -> true
+                        "absent" -> false
+                        else -> null
+                    }
+                    // A trip or arrival only counts as present in this scene when
+                    // scenePresence explicitly says so. Unknown is not a scene entry.
+                    "travelling", "arrived" -> event.scenePresence == "present"
+                    else -> null // A provisional plan alone never changes scene presence.
+                }
+                if (present != null) {
+                    presenceSequence[target.character.id] = event.sourceSequence
+                    presence[target.character.id] = present
+                }
+                if (present == true || event.state == "cancelled") {
+                    pendingSummons.remove(target.character.id)
+                }
+            }
+
+        return PresenceProjection(presence, pendingSummons)
     }
 
     /** Returns true for an entrance and false for a departure, if either is explicit. */
@@ -459,6 +570,14 @@ internal object NarratorTurnControlContextBuilder {
                             Regex("\\b(?:va a por|fue a por|vuelve con|regresa con)\\b").containsMatchIn(between) &&
                             verb.pattern.pattern.contains("trae")
                         val reportedAction = MARKED_REPORT_PATTERN.containsMatchIn(between)
+                        val directOrderPrefix = DIRECT_PRESENCE_ORDER_PATTERN.find(after)
+                            ?: UNAMBIGUOUS_MOVEMENT_ORDER_PATTERN.find(after)
+                        val orderVerbAtPresenceMatch =
+                            MOVEMENT_ORDER_CUE_PATTERN.findAll(after)
+                                .any { it.range.first == afterMatch.range.first }
+                        val directMovementOrder =
+                            (directOrderPrefix != null && afterMatch.range.first <= directOrderPrefix.range.last) ||
+                                orderVerbAtPresenceMatch
                         val precedingClause = before.substringAfterLast('.', before)
                             .substringAfterLast(';').substringAfterLast(':')
                         val reportedByAnother = allNames.any { other ->
@@ -467,6 +586,7 @@ internal object NarratorTurnControlContextBuilder {
                         if ((!anotherCharacter || coordinatedGroup || bringsAnotherCharacter) &&
                             !reportedAction &&
                             !reportedByAnother &&
+                            !directMovementOrder &&
                             !isAmbiguousVisualMovement(verb, between)
                         ) {
                             val negated = endsWithNegation(between)
@@ -480,7 +600,8 @@ internal object NarratorTurnControlContextBuilder {
                             other.normalized != name.normalized && other.boundary.containsMatchIn(between)
                         }
                         val coordinatedGroup = anotherCharacter && containsOnlyCoordinatedNames(between, allNames)
-                        if (!anotherCharacter || coordinatedGroup) {
+                        val trailingVocative = Regex("""^\s*[, :]\s*$""").matches(between)
+                        if ((!anotherCharacter || coordinatedGroup) && !trailingVocative) {
                             val negationPrefix = before.substring(0, beforeMatch.range.first)
                             val negated = endsWithNegation(negationPrefix)
                             events += Event(
