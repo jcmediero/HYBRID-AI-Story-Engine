@@ -74,6 +74,8 @@ class CharacterIdentityContextBuilderTest {
         )
 
         assertTrue(context.contains("PERSONAJE · Lía"))
+        assertTrue(context.contains("\n"))
+        assertFalse(context.contains("\\n"))
         assertFalse(context.contains("PERSONAJE · Murray"))
     }
 
