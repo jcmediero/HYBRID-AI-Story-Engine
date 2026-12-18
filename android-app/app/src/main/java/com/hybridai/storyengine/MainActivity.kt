@@ -924,7 +924,8 @@ class MainActivity : FragmentActivity() {
                     sceneLookupText,
                     maxChars = NarratorKnowledgeContextBuilder.DEFAULT_MAX_CHARS,
                     priorityCharacterNames = priorityCharacterNames,
-                    characterProfileNames = (priorityCharacterNames + previousNpcSpeakers).distinct()
+                    characterProfileNames = (listOf(story.characterName) + priorityCharacterNames + previousNpcSpeakers)
+                        .filter { it.isNotBlank() }.distinct()
                 )
                 val selectedMemoryBlocks = narratorKnowledge.selectedMemoryBlocks
                 val playerInstructions = extractParentheticalInstructions(promptText)
