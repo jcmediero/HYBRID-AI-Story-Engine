@@ -66,7 +66,7 @@ class NarratorCoreRulesTest {
         assertTrue(prompt.contains("una desobediencia o giro importante necesita una causa verosímil"))
         assertTrue(prompt.contains("el mundo y los NPC pueden evolucionar aunque el protagonista no esté presente"))
         assertTrue(prompt.contains("el protagonista pertenece exclusivamente al jugador"))
-        assertTrue(prompt.contains("deja siempre sin resolver cómo responde el protagonista"))
+        assertTrue(prompt.contains("deja sin resolver cómo responde el protagonista"))
         assertTrue(prompt.contains("ni narrar que este cede"))
     }
 }
