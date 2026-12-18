@@ -30,6 +30,7 @@ class NarratorPromptBudgeterTest {
 
         assertTrue(result.removedHistoryMessages >= 2)
         assertTrue(result.history.last().second.contains("HISTORY_6"))
+        assertTrue(result.history.zipWithNext().all { (left, right) -> left.first != right.first })
         assertTrue(result.parts.playerAction.contains("Murray, responde ahora."))
         assertTrue(result.promptTokens <= result.maximumPromptTokens)
     }
@@ -40,6 +41,7 @@ class NarratorPromptBudgeterTest {
             continuity = "CONTINUITY " + "c".repeat(500),
             selectedMemoryBlocks = "MURRAY_PRIVATE_MEMORY " + "m".repeat(400) + "\nREGLAS DE CERTEZA Y CONOCIMIENTO: no transfieras secretos.",
             identities = "MURRAY_IDENTITY " + "i".repeat(500),
+            playerInstructions = listOf("PROTAGONIST_SOVEREIGNTY: Never invent the player's actions, thoughts, feelings, or decisions."),
             turnDirective = "PRIVATE WHISPER: only Murray can hear.",
             playerAction = "Murray, te hablo al oído."
         )
@@ -49,12 +51,13 @@ class NarratorPromptBudgeterTest {
                 systemPrompt = "SYSTEM",
                 history = emptyList(),
                 parts = parts,
-                maxPromptTokens = 1100
+                maxPromptTokens = 1200
             ) { system, messages -> system.length + messages.sumOf { it.second.length } }
         }
 
         assertTrue(result.trimmedSections.isNotEmpty())
         assertTrue(result.parts.turnDirective.contains("only Murray can hear"))
+        assertTrue(result.parts.playerInstructions.any { it.contains("PROTAGONIST_SOVEREIGNTY") })
         assertTrue(result.parts.playerAction.contains("Murray, te hablo al oído."))
         assertTrue(result.parts.selectedMemoryBlocks.startsWith("MURRAY_PRIVATE_MEMORY"))
         assertTrue(result.parts.selectedMemoryBlocks.contains("REGLAS DE CERTEZA Y CONOCIMIENTO"))
