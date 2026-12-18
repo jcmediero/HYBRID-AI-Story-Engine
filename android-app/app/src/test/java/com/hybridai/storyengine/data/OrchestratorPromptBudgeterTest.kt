@@ -39,7 +39,7 @@ class OrchestratorPromptBudgeterTest {
 
     @Test
     fun exactTokenBudgetTrimsOptionalSectionsButPreservesEveryPendingEvent() {
-        val pending = "USER: " + "P".repeat(280) + "\\nASSISTANT: " + "Q".repeat(280)
+        val pending = "USER: " + "P".repeat(280) + "\nASSISTANT: " + "Q".repeat(280)
         val instructions = "CORE INSTRUCTIONS AND REQUIRED JSON SCHEMA"
         val result = kotlinx.coroutines.runBlocking {
             OrchestratorPromptBudgeter.fitToTokenBudget(
