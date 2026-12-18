@@ -897,17 +897,13 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 val previousAssistantMessages = updated
-                    .dropLast(if (addUserMessage) 1 else 0)
+                    .dropLast(if (addUserMessage || replayExistingUserTurn) 1 else 0)
                 val previousNarratorReply = previousAssistantMessages
                     .lastOrNull { it.role == "assistant" && it.segmentKind != ChatSegmentKind.NARRATOR_ASIDE.key }
                     ?.toNarratorContextText().orEmpty()
-                val previousNpcSpeakers = previousAssistantMessages.asReversed()
-                    .takeWhile { it.role == "assistant" }
-                    .filter { ChatSegmentKind.fromKey(it.segmentKind) == ChatSegmentKind.CHARACTER_DIALOGUE }
-                    .map { it.speakerName.trim() }
-                    .filter { it.isNotBlank() }
-                    .distinct()
-                    .take(4)
+                val previousNpcSpeakers = CharacterCatalogContextBuilder.previousNpcSpeakers(
+                    previousAssistantMessages
+                )
                 val characterSceneText = CharacterCatalogContextBuilder.sceneTextForCharacterSelection(
                     currentPlayerAction = promptText,
                     previousSpeakerNames = previousNpcSpeakers
