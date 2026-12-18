@@ -43,10 +43,14 @@ class CharacterIdentityContextBuilderTest {
             characters = listOf(murray, belfish),
             archive = archive,
             personality = personality,
+            identities = NarrativeMemory(characters = listOf(
+                CharacterIdentity(name = "Murray", relationshipToProtagonist = "amigo", confidence = "confirmed")
+            )),
             activeCharacterNames = listOf("Murray", "Belfish")
         )
 
         assertTrue(context.contains("Habla con frases secas."))
+        assertTrue(context.contains("Relación confirmada con el protagonista: amigo"))
         assertTrue(context.contains("Conoce las rutas de la frontera."))
         assertTrue(context.contains("Ha empezado a confiar en Murray."))
         assertTrue(context.contains("Desconfía de los nobles."))
