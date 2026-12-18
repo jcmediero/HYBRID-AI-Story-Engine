@@ -916,8 +916,7 @@ class MainActivity : FragmentActivity() {
                     characters = story.characters,
                     history = updated,
                     currentAction = latestPlayerAction,
-                    rawCurrentInput = if (addUserMessage || replayExistingUserTurn) promptText else "",
-                    previousNpcSpeakerNames = previousNpcSpeakers
+                    rawCurrentInput = if (addUserMessage || replayExistingUserTurn) promptText else ""
                 )
                 val narratorKnowledge = NarratorKnowledgeContextBuilder.build(
                     story,
