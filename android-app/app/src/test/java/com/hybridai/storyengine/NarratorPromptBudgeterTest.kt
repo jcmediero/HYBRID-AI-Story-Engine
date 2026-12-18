@@ -1,0 +1,88 @@
+package com.hybridai.storyengine
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NarratorPromptBudgeterTest {
+    @Test
+    fun removesOldestHistoryBeforeTouchingRecentTurns() {
+        val history = (1..6).map { index ->
+            (if (index % 2 == 0) "assistant" else "user") to "HISTORY_$index " + "x".repeat(35)
+        }
+        val parts = NarratorPromptParts(
+            continuity = "C".repeat(260),
+            selectedMemoryBlocks = "",
+            identities = "",
+            turnDirective = "DIRECT SPEAKER: Murray",
+            playerAction = "Murray, responde ahora."
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            NarratorPromptBudgeter.fit(
+                systemPrompt = "SYSTEM",
+                history = history,
+                parts = parts,
+                maxPromptTokens = 500
+            ) { system, messages -> system.length + messages.sumOf { it.second.length } }
+        }
+
+        assertTrue(result.removedHistoryMessages >= 2)
+        assertTrue(result.history.last().second.contains("HISTORY_6"))
+        assertTrue(result.parts.playerAction.contains("Murray, responde ahora."))
+        assertTrue(result.promptTokens <= result.maximumPromptTokens)
+    }
+
+    @Test
+    fun compactsOptionalContextButNeverCutsPlayerActionOrTurnDirective() {
+        val parts = NarratorPromptParts(
+            continuity = "CONTINUITY " + "c".repeat(500),
+            selectedMemoryBlocks = "MURRAY_PRIVATE_MEMORY " + "m".repeat(500),
+            identities = "MURRAY_IDENTITY " + "i".repeat(500),
+            turnDirective = "PRIVATE WHISPER: only Murray can hear.",
+            playerAction = "Murray, te hablo al oído."
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            NarratorPromptBudgeter.fit(
+                systemPrompt = "SYSTEM",
+                history = emptyList(),
+                parts = parts,
+                maxPromptTokens = 700
+            ) { system, messages -> system.length + messages.sumOf { it.second.length } }
+        }
+
+        assertTrue(result.trimmedSections.isNotEmpty())
+        assertTrue(result.parts.turnDirective.contains("only Murray can hear"))
+        assertTrue(result.parts.playerAction.contains("Murray, te hablo al oído."))
+        assertTrue(result.parts.selectedMemoryBlocks.startsWith("MURRAY_PRIVATE_MEMORY"))
+        assertTrue(result.parts.identities.startsWith("MURRAY_IDENTITY"))
+        assertTrue(result.promptTokens <= result.maximumPromptTokens)
+    }
+
+    @Test
+    fun reportsUnfitWhenMandatoryPlayerActionCannotFitWithoutTruncation() {
+        val action = "MANDATORY_ACTION " + "x".repeat(500)
+        val parts = NarratorPromptParts(
+            continuity = "",
+            selectedMemoryBlocks = "",
+            identities = "",
+            turnDirective = "MANDATORY_DIRECTIVE",
+            playerAction = action
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            NarratorPromptBudgeter.fit(
+                systemPrompt = "SYSTEM " + "s".repeat(300),
+                history = emptyList(),
+                parts = parts,
+                maxPromptTokens = 100
+            ) { system, messages -> system.length + messages.sumOf { it.second.length } }
+        }
+
+        assertFalse(result.fits)
+        assertEquals(action, result.parts.playerAction)
+        assertTrue(result.parts.turnDirective.contains("MANDATORY_DIRECTIVE"))
+    }
+}
