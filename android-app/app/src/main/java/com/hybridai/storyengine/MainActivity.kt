@@ -422,7 +422,11 @@ class MainActivity : FragmentActivity() {
 
                 orchestratorActive = true
                 ownsOrchestratorSlot = true
-                recordActivity(story.id, "Orquestador reanudado", "Recuperando memoria pendiente tras reabrir la historia")
+                recordActivity(
+                    story.id,
+                    "Orquestador reanudado",
+                    "Recuperando memoria pendiente. Prompt=${orchestratorBudget.initialPromptTokens}→${orchestratorBudget.promptTokens}/${orchestratorPromptLimit} tokens; opcional retirado=${orchestratorBudget.removedOptionalCharacters} caracteres."
+                )
                 if (activeStory?.id == story.id) {
                     notice = "Recuperando la continuidad pendiente de esta historia…"
                 }
@@ -1291,7 +1295,7 @@ class MainActivity : FragmentActivity() {
                         memoryUpdateNotice = " · memoria pendiente: prioridad a la nueva intervención"
                     } else {
                     val orchestratorModelBeforeRun = engine.modelInfo(EngineRole.ORCHESTRATOR)
-                    orchestratorDiagnostics = " · Orquestador INICIADO [$orchestratorModelBeforeRun]"
+                    orchestratorDiagnostics = " · Orquestador INICIADO [$orchestratorModelBeforeRun] · prompt ${orchestratorBudget.initialPromptTokens}→${orchestratorBudget.promptTokens}/${orchestratorPromptLimit} tokens; contexto opcional retirado=${orchestratorBudget.removedOptionalCharacters} caracteres"
                     notice = "Respuesta guardada. Actualizando continuidad…"
                     streamingStatus = "El Orquestador está archivando los cambios importantes…"
                     try {
