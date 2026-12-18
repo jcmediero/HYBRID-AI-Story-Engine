@@ -122,6 +122,32 @@ class CharacterCatalogContextBuilderTest {
         assertTrue(context.contains("FICHA INDIVIDUAL · Lía"))
     }
 
+    @Test
+    fun identitySelectionUsesCurrentActionAndActualPreviousNpcSpeakers() {
+        val sceneText = CharacterCatalogContextBuilder.sceneTextForCharacterSelection(
+            currentPlayerAction = "Murray y Belfish, informadme.",
+            previousSpeakerNames = listOf("Liana", "Liana", "Azazel")
+        )
+
+        assertEquals("Murray y Belfish, informadme. Liana Azazel", sceneText)
+        assertFalse(sceneText.contains("Barrac"))
+    }
+
+    @Test
+    fun identitySelectionBoundsPreviousSpeakerNames() {
+        val sceneText = CharacterCatalogContextBuilder.sceneTextForCharacterSelection(
+            currentPlayerAction = "¿Qué opinas?",
+            previousSpeakerNames = listOf("Liana", "Azazel", "Gudran", "Bek", "Murray"),
+            maxPreviousSpeakers = 3
+        )
+
+        assertTrue(sceneText.contains("Liana"))
+        assertTrue(sceneText.contains("Azazel"))
+        assertTrue(sceneText.contains("Gudran"))
+        assertFalse(sceneText.contains("Bek"))
+        assertFalse(sceneText.contains("Murray"))
+    }
+
     private fun storyWithCharacters(): Story {
         val murray = StoryCharacterCatalog.create(
             "story-1",
