@@ -42,10 +42,12 @@ class OrchestratorCompactMemoryContractTest {
         val unknownCategory = """{"memory_blocks":[{"category":"mystery_private","owner":"Ana","title":"Dato","content":"Secreto","confidence":"confirmed","importance":4,"known_by":["Ana"],"tags":[]}],"character_developments":[]}"""
         val threeBlocks = """{"memory_blocks":[{"category":"world","owner":"","title":"A","content":"a","confidence":"confirmed","importance":3,"known_by":[],"tags":[]},{"category":"world","owner":"","title":"B","content":"b","confidence":"confirmed","importance":3,"known_by":[],"tags":[]},{"category":"world","owner":"","title":"C","content":"c","confidence":"confirmed","importance":3,"known_by":[],"tags":[]}],"character_developments":[]}"""
         val missingPrivateOwner = """{"memory_blocks":[{"category":"secret","owner":"","title":"Secreto","content":"Dato privado","confidence":"confirmed","importance":3,"known_by":["Ana"],"tags":[]}],"character_developments":[]}"""
+        val invalidConfidence = """{"memory_blocks":[{"category":"secret","owner":"Ana","title":"Secreto","content":"Dato privado","confidence":"rumor","importance":3,"known_by":["Ana"],"tags":[]}],"character_developments":[]}"""
 
         assertNull(StoryMemory.fromOrchestratorJson(unknownCategory))
         assertNull(StoryMemory.fromOrchestratorJson(threeBlocks))
         assertNull(StoryMemory.fromOrchestratorJson(missingPrivateOwner))
+        assertNull(StoryMemory.fromOrchestratorJson(invalidConfidence))
     }
 
     @Test
