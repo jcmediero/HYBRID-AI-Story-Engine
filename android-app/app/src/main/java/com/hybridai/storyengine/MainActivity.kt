@@ -67,6 +67,7 @@ import com.hybridai.storyengine.engine.ThermalProtectionException
 import com.hybridai.storyengine.engine.BackgroundWorkDeferredException
 import com.hybridai.storyengine.engine.GenerationCancelledException
 import com.hybridai.storyengine.engine.GenerationLimitException
+import com.hybridai.storyengine.engine.PromptBudgetExceededException
 
 private val activityPersistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -1518,6 +1519,16 @@ class MainActivity : FragmentActivity() {
                 } else {
                     notice = "Se alcanzó el límite de generación sin texto visible." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 }
+            } catch (error: PromptBudgetExceededException) {
+                recordActivity(
+                    story.id,
+                    "Prompt del Narrador fuera de presupuesto",
+                    "Tokens=${error.promptTokens}; máximo=${error.maximumPromptTokens}; contexto=${error.contextTokens}; reserva salida=${error.reservedOutputTokens}"
+                )
+                streamingText = ""
+                streamingStatus = ""
+                notice = "No se inició la generación: el contenido obligatorio no cabe en el presupuesto seguro del modelo. " +
+                    "Prompt=${error.promptTokens}, máximo=${error.maximumPromptTokens}, contexto=${error.contextTokens}, reserva=${error.reservedOutputTokens}."
             } catch (error: EngineGenerationException) {
                 recordActivity(story.id, "Error del Narrador", error.message.orEmpty() + " " + error.diagnostics)
                 streamingText = ""
