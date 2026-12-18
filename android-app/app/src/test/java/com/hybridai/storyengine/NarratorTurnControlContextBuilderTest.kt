@@ -13,6 +13,36 @@ class NarratorTurnControlContextBuilderTest {
     private val characters = listOf(murray, belfish, liana)
 
     @Test
+    fun sceneIdentitySelectionIncludesPlayerEstablishedPresentNpcWithoutForcingDialogue() {
+        val history = listOf(ChatMessage(role = "user", text = "Murray aparece ante mí."))
+        val names = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = history,
+            currentAction = "La sala queda en silencio."
+        )
+        val dialogueContext = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = history,
+            currentAction = "La sala queda en silencio."
+        )
+
+        assertTrue(names.contains("Murray"))
+        assertFalse(dialogueContext.contains("INTERLOCUTORES DIRECTOS"))
+    }
+
+    @Test
+    fun sceneIdentitySelectionExcludesNpcExplicitlySentAway() {
+        val history = listOf(ChatMessage(role = "user", text = "Liana se marcha por el pasillo."))
+        val names = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = history,
+            currentAction = "La sala queda en silencio."
+        )
+
+        assertFalse(names.contains("Liana"))
+    }
+
+    @Test
     fun directAddressPrioritizesTheNamedNpcResponse() {
         val context = NarratorTurnControlContextBuilder.build(
             characters = characters,
