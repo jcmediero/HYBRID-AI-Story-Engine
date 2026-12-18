@@ -168,7 +168,7 @@ internal object NarratorTurnControlContextBuilder {
 
         if (privateRecipients.isNotEmpty()) {
             val privateRecipientNames = privateRecipients.joinToString(", ")
-            lines += "INTERACCIÓN PRIVADA: Destinatarios exclusivos: $privateRecipientNames. Las palabras solo llegan a $privateRecipientNames y su respuesta solo es oída por esos destinatarios. Los demás personajes, aunque estén presentes, no pueden oír, responder, reaccionar ni conocer el contenido salvo que la escena establezca explícitamente que lo han escuchado. No generes respuestas públicas ni reveles el contenido del susurro a otros NPC."
+            lines += "INTERACCIÓN PRIVADA: Destinatarios exclusivos: $privateRecipientNames. Las palabras solo llegan a $privateRecipientNames y su respuesta solo es oída por esos destinatarios. Los demás personajes, aunque estén presentes, no pueden oír, responder, reaccionar ni conocer el contenido salvo que la escena establezca explícitamente que lo han escuchado. No generes respuestas públicas ni reveles el contenido del susurro a otros NPC. Las conversaciones privadas previas con otros personajes siguen siendo secretas: no transfieras su contenido a este destinatario salvo que el jugador se lo comunique explícitamente en esta intervención."
         }
 
         val absent = preparedCharacters.filter { presence[it.character.id] == false }
