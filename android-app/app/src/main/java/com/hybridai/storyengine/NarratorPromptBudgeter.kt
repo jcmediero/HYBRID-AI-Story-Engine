@@ -92,7 +92,7 @@ internal object NarratorPromptBudgeter {
         // NPC-specific material first. Prefix compaction preserves that priority.
         while (promptTokens > maxPromptTokens && compactParts.selectedMemoryBlocks.isNotBlank()) {
             compactParts = compactParts.copy(
-                selectedMemoryBlocks = reducePrefix(compactParts.selectedMemoryBlocks)
+                selectedMemoryBlocks = reduceMemorySection(compactParts.selectedMemoryBlocks)
             )
             trimmedSections.addIfAbsent("memoria segmentada")
             promptTokens = count()
@@ -114,6 +114,16 @@ internal object NarratorPromptBudgeter {
             removedHistoryCharacters = removedHistoryCharacters,
             trimmedSections = trimmedSections
         )
+    }
+
+    private fun reduceMemorySection(value: String): String {
+        val rulesMarker = "REGLAS DE CERTEZA Y CONOCIMIENTO:"
+        val rulesIndex = value.indexOf(rulesMarker)
+        if (rulesIndex < 0) return reducePrefix(value)
+        val memoryContent = value.substring(0, rulesIndex).trimEnd()
+        val knowledgeRules = value.substring(rulesIndex).trim()
+        val reducedContent = reducePrefix(memoryContent)
+        return listOf(reducedContent, knowledgeRules).filter { it.isNotBlank() }.joinToString("\n\n")
     }
 
     private fun reducePrefix(value: String): String {
