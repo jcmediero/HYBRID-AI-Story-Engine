@@ -111,11 +111,15 @@ internal object NarratorPromptBudgeter {
         // If optional sections are exhausted, shorten only the oldest retained
         // message. Keep all four message roles and a useful excerpt from each.
         while (promptTokens > maxPromptTokens && compactHistory.isNotEmpty()) {
-            val oldest = compactHistory.first()
+            val oldestReducibleIndex = compactHistory.indexOfFirst {
+                it.second.length > MIN_RETAINED_HISTORY_CHARS
+            }
+            if (oldestReducibleIndex < 0) break
+            val oldest = compactHistory[oldestReducibleIndex]
             val reduced = reduceHistoryExcerpt(oldest.second)
             if (reduced == oldest.second) break
             removedHistoryCharacters += oldest.second.length - reduced.length
-            compactHistory[0] = oldest.first to reduced
+            compactHistory[oldestReducibleIndex] = oldest.first to reduced
             trimmedSections.addIfAbsent("historial reciente")
             promptTokens = count()
         }
