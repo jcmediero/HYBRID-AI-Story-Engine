@@ -108,6 +108,8 @@ class SegmentedStoryMemoryTest {
         assertTrue(result.contains("HIPÓTESIS NO CONFIRMADA"))
         assertTrue(result.contains("nunca se convierten en hechos"))
         assertTrue(result.contains("No deduzcas parentescos, identidades"))
+        assertTrue(result.contains("lista vacía significa nadie"))
+        assertTrue(result.contains("lista vacía significa público"))
     }
 
     @Test
