@@ -914,6 +914,12 @@ class MainActivity : FragmentActivity() {
                     story,
                     if (addUserMessage || replayExistingUserTurn) promptText else latestPlayerAction
                 )
+                val sceneCharacterNames = NarratorTurnControlContextBuilder.sceneCharacterNames(
+                    characters = story.characters,
+                    history = updated,
+                    currentAction = latestPlayerAction,
+                    rawCurrentInput = if (addUserMessage || replayExistingUserTurn) promptText else ""
+                )
                 val narratorKnowledge = NarratorKnowledgeContextBuilder.build(
                     story,
                     memoryBeforeTurn,
@@ -921,7 +927,7 @@ class MainActivity : FragmentActivity() {
                     sceneLookupText,
                     maxChars = NarratorKnowledgeContextBuilder.DEFAULT_MAX_CHARS,
                     priorityCharacterNames = priorityCharacterNames,
-                    characterProfileNames = (priorityCharacterNames + previousNpcSpeakers).distinct()
+                    characterProfileNames = (priorityCharacterNames + previousNpcSpeakers + sceneCharacterNames).distinct()
                 )
                 val selectedMemoryBlocks = narratorKnowledge.selectedMemoryBlocks
                 val playerInstructions = extractParentheticalInstructions(promptText)
@@ -1021,12 +1027,6 @@ class MainActivity : FragmentActivity() {
                     sceneText = characterSceneText,
                     maxChars = 2200,
                     priorityNames = priorityCharacterNames
-                )
-                val sceneCharacterNames = NarratorTurnControlContextBuilder.sceneCharacterNames(
-                    characters = story.characters,
-                    history = updated,
-                    currentAction = latestPlayerAction,
-                    rawCurrentInput = if (addUserMessage || replayExistingUserTurn) promptText else ""
                 )
                 val characterIdentityContext = CharacterIdentityContextBuilder.build(
                     characters = story.characters,
