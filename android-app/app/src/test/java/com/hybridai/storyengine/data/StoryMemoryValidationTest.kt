@@ -110,4 +110,24 @@ class StoryMemoryValidationTest {
     fun legacyPersistedMemoryParserRemainsBackwardCompatible() {
         assertNotNull(StoryMemory.fromJson("""{"summary":"Recuerdo antiguo","facts":["dato"]}"""))
     }
+
+    @Test
+    fun rejectsMoreThanOneCharacterDevelopmentPerCompactBatch() {
+        val malformed = completeEmptyResponse.replace(
+            "\"character_developments\": [],",
+            "\"character_developments\": [" +
+                "{\"target\":\"Mara\",\"change\":\"Cambio uno\",\"evidence\":\"Prueba uno\"}," +
+                "{\"target\":\"Ivo\",\"change\":\"Cambio dos\",\"evidence\":\"Prueba dos\"}],"
+        )
+        assertNull(StoryMemory.fromOrchestratorJson(malformed))
+    }
+
+    @Test
+    fun rejectsMemoryBlockContentThatExceedsCompactOutputLimit() {
+        val oversized = completeEmptyResponse.replace(
+            "\"memory_blocks\": []",
+            "\"memory_blocks\": [{\"category\":\"event\",\"owner\":\"\",\"title\":\"Hecho\",\"content\":\"${"x".repeat(161)}\",\"confidence\":\"confirmed\",\"importance\":3,\"known_by\":[],\"tags\":[]}]"
+        )
+        assertNull(StoryMemory.fromOrchestratorJson(oversized))
+    }
 }
