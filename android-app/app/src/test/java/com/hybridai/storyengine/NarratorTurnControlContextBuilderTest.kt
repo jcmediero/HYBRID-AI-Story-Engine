@@ -551,7 +551,7 @@ class NarratorTurnControlContextBuilderTest {
         val context = NarratorTurnControlContextBuilder.build(
             characters = characters,
             history = emptyList(),
-            currentAction = "Bel, haz lo mismo, ven."
+            currentAction = "Bel, haz lo misml, ven."
         )
 
         assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Belfish"))
@@ -641,7 +641,7 @@ class NarratorTurnControlContextBuilderTest {
         val history = listOf(
             ChatMessage(role = "user", text = "Murray, te hablo al oído. Esto es confidencial."),
             ChatMessage(role = "assistant", text = "Murray responde en voz baja."),
-            ChatMessage(role = "user", text = "Bel, haz lo mismo, ven.")
+            ChatMessage(role = "user", text = "Bel, haz lo misml, ven.")
         )
         val currentAction = history.last().text
         val privateTargets = NarratorTurnControlContextBuilder.privateInteractionTargetNames(
