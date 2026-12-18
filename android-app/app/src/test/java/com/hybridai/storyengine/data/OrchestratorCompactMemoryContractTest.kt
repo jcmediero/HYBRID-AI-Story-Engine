@@ -49,6 +49,12 @@ class OrchestratorCompactMemoryContractTest {
     }
 
     @Test
+    fun acceptsLegacyLocationCategoryAsSharedMemory() {
+        val location = """{"memory_blocks":[{"category":"location","owner":"","title":"Fortaleza del norte","content":"La fortaleza está sobre el desfiladero.","confidence":"confirmed","importance":4,"known_by":[],"tags":["fortaleza"]}],"character_developments":[]}"""
+        assertNotNull(StoryMemory.fromOrchestratorJson(location))
+    }
+
+    @Test
     fun compactPromptKeepsKnowledgeAndEvidenceRules() {
         val prompt = OrchestratorPromptInstructions.toPromptText()
         assertTrue(prompt.contains("known_by"))
