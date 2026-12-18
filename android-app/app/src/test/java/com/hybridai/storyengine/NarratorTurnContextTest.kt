@@ -63,6 +63,34 @@ class NarratorTurnContextTest {
     }
 
     @Test
+    fun placesDirectSpeakerAndSceneControlsAfterThePlayerAction() {
+        val result = buildNarratorTurnMessage(
+            continuity = "La frontera sigue en disputa.",
+            selectedMemoryBlocks = "",
+            identities = "Murray es un general lagarto.",
+            personality = "",
+            playerInstructions = emptyList(),
+            turnDirective = listOf(
+                "CONTINUACIÓN: retoma el punto exacto.",
+                "FIDELIDAD A LAS ÓRDENES: conserva las cantidades.",
+                "INTERLOCUTORES DIRECTOS: Murray, Belfish.",
+                "FORMATO DE RESPUESTA OBLIGATORIO: emite un bloque por interlocutor.",
+                "FUERA DE ESCENA SEGÚN EL ESTADO CANÓNICO: Liana."
+            ).joinToString("\n"),
+            playerAction = "Murray y Belfish, informadme por separado."
+        )
+
+        val actionIndex = result.indexOf("Murray y Belfish, informadme por separado.")
+        val priorityIndex = result.indexOf("DIRECTIVAS PRIORITARIAS DE EJECUCIÓN")
+        assertTrue(actionIndex >= 0)
+        assertTrue(priorityIndex > actionIndex)
+        assertTrue(result.contains("INTERLOCUTORES DIRECTOS: Murray, Belfish."))
+        assertTrue(result.contains("FUERA DE ESCENA SEGÚN EL ESTADO CANÓNICO: Liana."))
+        assertFalse(result.substring(priorityIndex).contains("CONTINUACIÓN:"))
+        assertTrue(result.indexOf("CONTEXTO DE REFERENCIA") < actionIndex)
+    }
+
+    @Test
     fun detectsRegenerationAsReplayOfExistingPlayerAction() {
         assertTrue(isExistingPlayerTurnReplay(
             addUserMessage = false,
