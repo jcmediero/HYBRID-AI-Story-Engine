@@ -103,6 +103,17 @@ class NativeLlamaEngine(
         withContext(Dispatchers.IO) {
             require(prompt.isNotBlank()) { "El prompt está vacío." }
             mutex.withLock {
+                val thermalStatus = currentThermalStatus()
+                if (role == EngineRole.ORCHESTRATOR && shouldDeferBackgroundWork(thermalStatus)) {
+                    throw BackgroundWorkDeferredException(
+                        preflightMetricsLabel(role.name, "conteo de tokens aplazado por política térmica", thermalStatus)
+                    )
+                }
+                if (isCriticalThermalStatus(thermalStatus)) {
+                    throw ThermalProtectionException(
+                        diagnostics = preflightMetricsLabel(role.name, "conteo de tokens bloqueado por temperatura", thermalStatus)
+                    )
+                }
                 val handle = handles[role] ?: error("No hay un modelo cargado para el rol $role.")
                 val count = bridge.nativeCountPromptTokens(handle, prompt)
                 if (count < 0) {
