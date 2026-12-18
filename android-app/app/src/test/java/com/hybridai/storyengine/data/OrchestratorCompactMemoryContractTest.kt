@@ -62,6 +62,6 @@ class OrchestratorCompactMemoryContractTest {
         assertTrue(prompt.contains("known_by"))
         assertTrue(prompt.contains("evidencia"))
         assertTrue(prompt.contains("memory_blocks"))
-        assertTrue(prompt.length < 1100)
+        assertTrue(prompt.length < 1400)
     }
 }

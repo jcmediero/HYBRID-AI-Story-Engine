@@ -67,6 +67,7 @@ import com.hybridai.storyengine.engine.ThermalProtectionException
 import com.hybridai.storyengine.engine.BackgroundWorkDeferredException
 import com.hybridai.storyengine.engine.GenerationCancelledException
 import com.hybridai.storyengine.engine.GenerationLimitException
+import com.hybridai.storyengine.engine.PromptBudgetExceededException
 
 private val activityPersistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -332,7 +333,7 @@ class MainActivity : FragmentActivity() {
                 val plan = OrchestratorRecoveryPlanner.plan(
                     messages = recoveryMessages,
                     lastProcessedSequence = snapshot.recoveryCursor,
-                    maxBatchSize = 3,
+                    maxBatchSize = 2,
                     maxBatchChars = 1600,
                     recentContextSize = 6
                 )
@@ -379,18 +380,36 @@ class MainActivity : FragmentActivity() {
                     maxChars = 500
                 )
                 val instructions = OrchestratorPromptInstructions.toPromptText()
-                val memoryPrompt = OrchestratorPromptBudgeter.build(
-                    instructions = instructions,
-                    pendingEvents = pendingHistory,
-                    optionalSections = listOf(
-                        OrchestratorPromptBudgeter.OptionalSection("PREMISA", story.premise, 200),
-                        OrchestratorPromptBudgeter.OptionalSection("TRASFONDO INICIAL", story.characterBackground, 200),
-                        OrchestratorPromptBudgeter.OptionalSection("ESTADO PREVIO", previousMemory.toPromptText(), 450),
-                        OrchestratorPromptBudgeter.OptionalSection("BLOQUES RELEVANTES", relevantBlocks, 450),
-                        OrchestratorPromptBudgeter.OptionalSection("CONTEXTO RECIENTE", recentHistory.ifBlank { "Ninguno." }, 300),
-                        OrchestratorPromptBudgeter.OptionalSection("STORYLINE (guía flexible)", story.storyline, 350)
+                val orchestratorContextWindow = engine.contextWindow(EngineRole.ORCHESTRATOR)
+                val orchestratorOutputReserve = engine.maxGenerationTokens(EngineRole.ORCHESTRATOR)
+                val orchestratorPromptLimit = (
+                    orchestratorContextWindow - orchestratorOutputReserve - NarratorPromptBudgeter.CONTEXT_SAFETY_MARGIN
+                ).coerceAtLeast(1)
+                val orchestratorBudget = withContext(Dispatchers.IO) {
+                    OrchestratorPromptBudgeter.fitToTokenBudget(
+                        instructions = instructions,
+                        pendingEvents = pendingHistory,
+                        optionalSections = listOf(
+                            OrchestratorPromptBudgeter.OptionalSection("PREMISA", story.premise, 200),
+                            OrchestratorPromptBudgeter.OptionalSection("TRASFONDO INICIAL", story.characterBackground, 200),
+                            OrchestratorPromptBudgeter.OptionalSection("ESTADO PREVIO", previousMemory.toPromptText(), 450),
+                            OrchestratorPromptBudgeter.OptionalSection("BLOQUES RELEVANTES", relevantBlocks, 450),
+                            OrchestratorPromptBudgeter.OptionalSection("CONTEXTO RECIENTE", recentHistory.ifBlank { "Ninguno." }, 300),
+                            OrchestratorPromptBudgeter.OptionalSection("STORYLINE (guía flexible)", story.storyline, 350)
+                        ),
+                        maxPromptTokens = orchestratorPromptLimit,
+                        countTokens = { prompt -> engine.countPromptTokens(prompt, EngineRole.ORCHESTRATOR) }
                     )
-                )
+                }
+                if (!orchestratorBudget.fits) {
+                    throw PromptBudgetExceededException(
+                        promptTokens = orchestratorBudget.promptTokens,
+                        maximumPromptTokens = orchestratorPromptLimit,
+                        contextTokens = orchestratorContextWindow,
+                        reservedOutputTokens = orchestratorOutputReserve
+                    )
+                }
+                val memoryPrompt = orchestratorBudget.prompt
 
                 if (!mayStartOrchestratorWork(
                         turnIsCurrent = turnGate.isCurrent(recoveryTurnId),
@@ -403,7 +422,11 @@ class MainActivity : FragmentActivity() {
 
                 orchestratorActive = true
                 ownsOrchestratorSlot = true
-                recordActivity(story.id, "Orquestador reanudado", "Recuperando memoria pendiente tras reabrir la historia")
+                recordActivity(
+                    story.id,
+                    "Orquestador reanudado",
+                    "Recuperando memoria pendiente. Prompt=${orchestratorBudget.initialPromptTokens}→${orchestratorBudget.promptTokens}/${orchestratorPromptLimit} tokens; opcional retirado=${orchestratorBudget.removedOptionalCharacters} caracteres."
+                )
                 if (activeStory?.id == story.id) {
                     notice = "Recuperando la continuidad pendiente de esta historia…"
                 }
@@ -497,6 +520,13 @@ class MainActivity : FragmentActivity() {
             } catch (error: GenerationLimitException) {
                 recordActivity(story.id, "Recuperación limitada", error.diagnostics)
                 if (activeStory?.id == story.id) notice = "La recuperación sigue pendiente; se alcanzó el límite de generación."
+            } catch (error: PromptBudgetExceededException) {
+                recordActivity(
+                    story.id,
+                    "Recuperación pendiente por presupuesto de contexto",
+                    "Tokens=${error.promptTokens}; máximo=${error.maximumPromptTokens}; contexto=${error.contextTokens}; reserva salida=${error.reservedOutputTokens}"
+                )
+                if (activeStory?.id == story.id) notice = "La recuperación sigue pendiente: el lote obligatorio no cabe en el contexto seguro. No se ha avanzado el cursor."
             } catch (error: EngineGenerationException) {
                 recordActivity(story.id, "Error al recuperar memoria", error.diagnostics)
                 if (activeStory?.id == story.id) notice = "No se pudo completar la recuperación. Los mensajes siguen pendientes."
@@ -839,13 +869,20 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                 }
-                val shouldRunOrchestrator = orchestratorLoaded && !isOpening && !isContinuation &&
-                    (pendingMemoryUpdate || continuityTrigger || backgroundClueTrigger || scheduledMemoryReviewDue)
+                val shouldRunOrchestrator = shouldRunOrchestratorForTurn(
+                    orchestratorLoaded = orchestratorLoaded,
+                    isOpening = isOpening,
+                    isContinuation = isContinuation,
+                    pendingMemoryUpdate = pendingMemoryUpdate,
+                    continuityTrigger = continuityTrigger,
+                    backgroundClueTrigger = backgroundClueTrigger,
+                    scheduledMemoryReviewDue = scheduledMemoryReviewDue
+                )
                 val orchestratorSkipReason = when {
                     !orchestratorLoaded -> "modelo no cargado"
                     isOpening -> "apertura inicial"
-                    isContinuation -> "continuación manual"
-                    !pendingMemoryUpdate && !continuityTrigger && !backgroundClueTrigger && !scheduledMemoryReviewDue -> "el turno no requiere actualizar la continuidad"
+                    isContinuation && !pendingMemoryUpdate -> "continuación manual sin recuperación pendiente"
+                    !pendingMemoryUpdate && (isContinuation || (!continuityTrigger && !backgroundClueTrigger && !scheduledMemoryReviewDue)) -> "el turno no requiere actualizar la continuidad"
                     else -> ""
                 }
                 notice = if (shouldRunOrchestrator) "El Orquestador está revisando un cambio importante…" else "El Narrador está preparando la escena…"
@@ -905,17 +942,48 @@ class MainActivity : FragmentActivity() {
                     story,
                     if (addUserMessage || replayExistingUserTurn) promptText else latestPlayerAction
                 )
+                val rawCurrentTurnInput = if (addUserMessage || replayExistingUserTurn) promptText else ""
+                val sceneControlInput = rawCurrentTurnInput.ifBlank {
+                    if (isContinuation) updated.lastOrNull { it.role == "user" }?.text.orEmpty() else ""
+                }
                 val sceneCharacterNames = NarratorTurnControlContextBuilder.sceneCharacterNames(
                     characters = story.characters,
                     history = updated,
                     currentAction = latestPlayerAction,
-                    rawCurrentInput = if (addUserMessage || replayExistingUserTurn) promptText else ""
+                    rawCurrentInput = sceneControlInput
                 )
+                val privateInteractionTargets = NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+                    characters = story.characters,
+                    history = updated,
+                    currentAction = latestPlayerAction,
+                    rawCurrentInput = sceneControlInput
+                )
+                // A whisper gets only the recipient's private knowledge and identity.
+                // Other scene participants remain present but are not given access to
+                // the private target's conversation context.
+                val knowledgeReaderNames = if (privateInteractionTargets.isNotEmpty()) {
+                    (listOf(story.characterName) + privateInteractionTargets).distinct()
+                } else {
+                    (listOf(story.characterName) + sceneCharacterNames).distinct()
+                }
+                val activeIdentityNames = if (privateInteractionTargets.isNotEmpty()) {
+                    privateInteractionTargets
+                } else {
+                    sceneCharacterNames
+                }
                 // Only player-established or currently addressed characters may influence
                 // catalog selection; prior Narrator dialogue is not presence evidence.
                 val characterSceneText = CharacterCatalogContextBuilder.sceneTextForCharacterSelection(
-                    currentPlayerAction = promptText,
-                    previousSpeakerNames = sceneCharacterNames
+                    currentPlayerAction = if (privateInteractionTargets.isNotEmpty()) {
+                        privateInteractionTargets.joinToString(" ")
+                    } else {
+                        promptText
+                    },
+                    previousSpeakerNames = if (privateInteractionTargets.isNotEmpty()) {
+                        privateInteractionTargets
+                    } else {
+                        sceneCharacterNames
+                    }
                 )
                 val narratorKnowledge = NarratorKnowledgeContextBuilder.build(
                     story,
@@ -925,7 +993,7 @@ class MainActivity : FragmentActivity() {
                     maxChars = NarratorKnowledgeContextBuilder.DEFAULT_MAX_CHARS,
                     // Only the protagonist and current-scene NPCs can authorize private memory blocks.
                     // Mentions alone do not authorize private memories; only the protagonist and current-scene NPCs do.
-                    priorityCharacterNames = (listOf(story.characterName) + sceneCharacterNames).distinct(),
+                    priorityCharacterNames = knowledgeReaderNames,
                     // Character-owned biography is now supplied by CharacterIdentityContextBuilder.
                     // Keep this selector focused on shared events and authorized private knowledge.
                     characterProfileNames = emptyList()
@@ -1002,7 +1070,6 @@ class MainActivity : FragmentActivity() {
                 // Bound the actual role-separated history, not just its diagnostic preview.
                 // Prioritize the newest sanitized turns and trim only the oldest retained excerpt.
                 val chatHistory = NarratorHistoryContextBuilder.select(sanitizedHistory)
-                val structuredHistoryChars = chatHistory.sumOf { it.second.length }
                 val baseTurnDirective = when {
                     isOpening -> NarrativeDiscoveryPhase.openingDirective(story.premise.isNotBlank())
                     isContinuation -> "CONTINUACIÓN: retoma el punto exacto donde quedó la escena, sin recapitular."
@@ -1017,31 +1084,36 @@ class MainActivity : FragmentActivity() {
                     characters = story.characters,
                     history = updated,
                     currentAction = latestPlayerAction,
-                    rawCurrentInput = if (addUserMessage || replayExistingUserTurn) promptText else "",
-                    isContinuation = isContinuation
+                    rawCurrentInput = rawCurrentTurnInput,
+                    isContinuation = isContinuation,
+                    privateInteractionRecipients = privateInteractionTargets
                 )
                 val turnDirective = listOf(baseTurnDirective, turnControlContext)
                     .filter { it.isNotBlank() }
                     .joinToString("\n")
-                val characterCatalogContext = CharacterCatalogContextBuilder.build(
-                    story = story,
-                    sceneText = characterSceneText,
-                    maxChars = 2200,
-                    priorityNames = priorityCharacterNames
-                )
+                val characterCatalogContext = if (activeIdentityNames.isNotEmpty()) {
+                    CharacterCatalogContextBuilder.build(
+                        story = story,
+                        sceneText = characterSceneText,
+                        maxChars = 2200,
+                        priorityNames = activeIdentityNames
+                    )
+                } else {
+                    ""
+                }
                 val characterIdentityContext = CharacterIdentityContextBuilder.build(
                     characters = story.characters,
                     archive = memoryArchiveForTurn,
                     personality = personalityMemory,
                     identities = narrativeMemory,
-                    activeCharacterNames = (priorityCharacterNames + sceneCharacterNames).distinct(),
+                    activeCharacterNames = activeIdentityNames,
                     maxChars = 1800
                 )
                 val combinedIdentityContext = listOf(
                     characterIdentityContext.takeIf { it.isNotBlank() },
                     characterCatalogContext.takeIf { it.isNotBlank() && characterIdentityContext.isBlank() }
                 ).filterNotNull().joinToString("\n\n")
-                val turnMessage = buildNarratorTurnMessage(
+                val promptParts = NarratorPromptParts(
                     continuity = if (hasCanonicalContinuity) continuity else "",
                     selectedMemoryBlocks = selectedMemoryBlocks,
                     identities = combinedIdentityContext,
@@ -1051,8 +1123,37 @@ class MainActivity : FragmentActivity() {
                     turnDirective = turnDirective,
                     playerAction = latestPlayerAction
                 )
-                val chatMessages = chatHistory.toMutableList()
+                val narratorContextWindow = engine.contextWindow(EngineRole.NARRATOR)
+                val narratorOutputReserve = engine.maxGenerationTokens(EngineRole.NARRATOR)
+                val maximumPromptTokens = minOf(
+                    NarratorPromptBudgeter.PREFERRED_MAX_PROMPT_TOKENS,
+                    narratorContextWindow - narratorOutputReserve - NarratorPromptBudgeter.CONTEXT_SAFETY_MARGIN
+                ).coerceAtLeast(1)
+                val promptBudgetResult = withContext(Dispatchers.IO) {
+                    NarratorPromptBudgeter.fit(
+                        systemPrompt = narratorSystemPrompt,
+                        history = chatHistory,
+                        parts = promptParts,
+                        maxPromptTokens = maximumPromptTokens
+                    ) { systemPrompt, messages ->
+                        engine.countPromptTokens(
+                            encodeStructuredChatPrompt(systemPrompt, messages),
+                            EngineRole.NARRATOR
+                        )
+                    }
+                }
+                if (!promptBudgetResult.fits) {
+                    throw PromptBudgetExceededException(
+                        promptTokens = promptBudgetResult.promptTokens,
+                        maximumPromptTokens = maximumPromptTokens,
+                        contextTokens = narratorContextWindow,
+                        reservedOutputTokens = narratorOutputReserve
+                    )
+                }
+                val turnMessage = promptBudgetResult.parts.buildMessage()
+                val chatMessages = promptBudgetResult.history.toMutableList()
                 chatMessages += "user" to turnMessage
+                val structuredHistoryChars = promptBudgetResult.history.sumOf { it.second.length }
                 // Human-readable form is retained only for aggregate diagnostics.
                 // The native layer receives actual system/user/assistant messages.
                 val narratorPrompt = buildString {
@@ -1100,11 +1201,17 @@ class MainActivity : FragmentActivity() {
                     story.characterDescription.takeIf { it.isNotBlank() }?.let { "DESCRIPCIÓN: ${it.take(700)}" },
                     story.characterBackground.takeIf { it.isNotBlank() }?.let { "TRASFONDO: ${it.take(700)}" }
                 ).filterNotNull().joinToString("\n")
-                if (hasCanonicalContinuity) promptSections["CONTINUIDAD"] = continuity
-                if (selectedMemoryBlocks.isNotBlank()) promptSections["MEMORIA_SEGMENTADA"] = selectedMemoryBlocks
-                if (combinedIdentityContext.isNotBlank()) promptSections["IDENTIDADES"] = combinedIdentityContext
-                if (narratorInstructions.isNotEmpty()) {
-                    promptSections["INSTRUCCIONES"] = narratorInstructions.joinToString("\n")
+                if (promptBudgetResult.parts.continuity.isNotBlank()) {
+                    promptSections["CONTINUIDAD"] = promptBudgetResult.parts.continuity
+                }
+                if (promptBudgetResult.parts.selectedMemoryBlocks.isNotBlank()) {
+                    promptSections["MEMORIA_SEGMENTADA"] = promptBudgetResult.parts.selectedMemoryBlocks
+                }
+                if (promptBudgetResult.parts.identities.isNotBlank()) {
+                    promptSections["IDENTIDADES"] = promptBudgetResult.parts.identities
+                }
+                if (promptBudgetResult.parts.playerInstructions.isNotEmpty()) {
+                    promptSections["INSTRUCCIONES"] = promptBudgetResult.parts.playerInstructions.joinToString("\n")
                 }
                 promptSections["ESCENA_RECIENTE"] = recent
                 if (latestPlayerAction.isNotBlank()) {
@@ -1137,10 +1244,11 @@ class MainActivity : FragmentActivity() {
                     append("Prompt Narrador: ${narratorPrompt.length} caracteres; saltos reales=${narratorPrompt.count { it == '\n' }}; marcadores \n literales=${countLiteralNewlineMarkers(narratorPrompt)}.\n")
                     append("Historial: ${updated.size} mensajes totales; candidatos previos=${promptHistoryMessages.size}; ${if (latestPlayerAction.isNotBlank()) "última intervención separada" else "sin intervención nueva"}; duplicados exactos entre los últimos diez=${duplicateRecentMessages}.\n")
                     append("Formato Narrador: chat estructurado con 1 mensaje system y ${chatMessages.size} mensajes user/assistant; historial incluido=${structuredHistoryChars} caracteres; roles preservados.\n")
-                    append("Limpieza de contexto: frases repetidas del historial assistant eliminadas=${removedRepeatedAssistantSentences}; mensajes históricos conservados=${chatHistory.size}/${NarratorHistoryContextBuilder.DEFAULT_MAX_MESSAGES}; presupuesto de historial=${NarratorHistoryContextBuilder.DEFAULT_MAX_CHARS} caracteres.\n")
+                    append("Presupuesto exacto: prompt inicial=${promptBudgetResult.initialPromptTokens} tokens; final=${promptBudgetResult.promptTokens}/${maximumPromptTokens}; contexto=${narratorContextWindow}; reserva de salida=${narratorOutputReserve}; mensajes antiguos retirados=${promptBudgetResult.removedHistoryMessages}; caracteres históricos retirados=${promptBudgetResult.removedHistoryCharacters}; secciones compactadas=${promptBudgetResult.trimmedSections.joinToString().ifBlank { "ninguna" }}.\n")
+                    append("Limpieza de contexto: frases repetidas del historial assistant eliminadas=${removedRepeatedAssistantSentences}; mensajes históricos conservados=${promptBudgetResult.history.size}/${NarratorHistoryContextBuilder.DEFAULT_MAX_MESSAGES}; presupuesto de historial=${NarratorHistoryContextBuilder.DEFAULT_MAX_CHARS} caracteres.\n")
                     append("Trasfondo dinámico: ${if (story.characterBackground.isBlank()) "sin trasfondo inicial" else "trasfondo inicial aportado"}; hechos acumulados=${storyMemory.protagonistBackground.length} caracteres; incógnitas=${storyMemory.protagonistBackgroundUnknowns.size}; hipótesis=${storyMemory.protagonistBackgroundHypotheses.size}; activación por pista=${backgroundClueTrigger}.\n")
-                    append("Memoria segmentada: bloques almacenados=${memoryArchiveForTurn.blocks.size}; caracteres recuperados=${selectedMemoryBlocks.length}; selección semántica local, presupuesto aplicado=${NarratorKnowledgeContextBuilder.DEFAULT_MAX_CHARS} caracteres.\n")
-                    append("Identidad NPC: nombres priorizados=${priorityCharacterNames.joinToString().ifBlank { "ninguno" }}; catálogo=${characterCatalogContext.length} caracteres; memoria contextual recuperada=${selectedMemoryBlocks.length} caracteres (incluye bloques compartidos).\n")
+                    append("Memoria segmentada: bloques almacenados=${memoryArchiveForTurn.blocks.size}; caracteres recuperados=${selectedMemoryBlocks.length}; caracteres finalmente inyectados=${promptBudgetResult.parts.selectedMemoryBlocks.length}; selección semántica local, presupuesto inicial=${NarratorKnowledgeContextBuilder.DEFAULT_MAX_CHARS} caracteres.\n")
+                    append("Identidad NPC: menciones exactas=${priorityCharacterNames.joinToString().ifBlank { "ninguna" }}; destinatarios directos=${Regex("INTERLOCUTORES DIRECTOS: ([^\\r\\n.]+)").find(turnControlContext)?.groupValues?.get(1).orEmpty().ifBlank { "ninguno" }}; presentes=${sceneCharacterNames.joinToString().ifBlank { "ninguno" }}; identidades inyectadas=${activeIdentityNames.joinToString().ifBlank { "ninguna" }} (${promptBudgetResult.parts.identities.length} caracteres); modo privado=${privateInteractionTargets.joinToString().ifBlank { "no" }}; catálogo de reserva=${characterCatalogContext.length} caracteres.\n")
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, plainAnswer, 8)}; por sección=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre secciones (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
                     append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(plainAnswer)}.\n")
@@ -1209,7 +1317,7 @@ class MainActivity : FragmentActivity() {
                                     )
                                 },
                                 lastProcessedSequence = cursor,
-                                maxBatchSize = 3,
+                                maxBatchSize = 2,
                                 maxBatchChars = 1600,
                                 recentContextSize = 6
                             )
@@ -1255,23 +1363,42 @@ class MainActivity : FragmentActivity() {
                             maxChars = 600
                         )
                         val memoryInstructions = OrchestratorPromptInstructions.toPromptText()
-                        val memoryPrompt = OrchestratorPromptBudgeter.build(
-                            instructions = memoryInstructions,
-                            pendingEvents = pendingHistory,
-                            optionalSections = listOf(
-                                OrchestratorPromptBudgeter.OptionalSection(
-                                    "INSTRUCCIONES DEL JUGADOR",
-                                    playerInstructions.joinToString("\n").ifBlank { "Ninguna." },
-                                    350
+                        val orchestratorContextWindow = engine.contextWindow(EngineRole.ORCHESTRATOR)
+                        val orchestratorOutputReserve = engine.maxGenerationTokens(EngineRole.ORCHESTRATOR)
+                        val orchestratorPromptLimit = (
+                            orchestratorContextWindow - orchestratorOutputReserve - NarratorPromptBudgeter.CONTEXT_SAFETY_MARGIN
+                        ).coerceAtLeast(1)
+                        val orchestratorBudget = withContext(Dispatchers.IO) {
+                            OrchestratorPromptBudgeter.fitToTokenBudget(
+                                instructions = memoryInstructions,
+                                pendingEvents = pendingHistory,
+                                optionalSections = listOf(
+                                    OrchestratorPromptBudgeter.OptionalSection(
+                                        "INSTRUCCIONES DEL JUGADOR",
+                                        playerInstructions.joinToString("\n").ifBlank { "Ninguna." },
+                                        350
+                                    ),
+                                    OrchestratorPromptBudgeter.OptionalSection("PREMISA", story.premise, 200),
+                                    OrchestratorPromptBudgeter.OptionalSection("TRASFONDO INICIAL", story.characterBackground, 200),
+                                    OrchestratorPromptBudgeter.OptionalSection("ESTADO PREVIO", memoryBeforeTurn.toPromptText(), 450),
+                                    OrchestratorPromptBudgeter.OptionalSection("BLOQUES RELEVANTES", orchestratorBlocks.toString(), 450),
+                                    OrchestratorPromptBudgeter.OptionalSection("CONTEXTO RECIENTE", recentHistory.ifBlank { "Ninguno." }, 300),
+                                    OrchestratorPromptBudgeter.OptionalSection("STORYLINE (guía flexible)", story.storyline, 350)
                                 ),
-                                OrchestratorPromptBudgeter.OptionalSection("PREMISA", story.premise, 200),
-                                OrchestratorPromptBudgeter.OptionalSection("TRASFONDO INICIAL", story.characterBackground, 200),
-                                OrchestratorPromptBudgeter.OptionalSection("ESTADO PREVIO", memoryBeforeTurn.toPromptText(), 450),
-                                OrchestratorPromptBudgeter.OptionalSection("BLOQUES RELEVANTES", orchestratorBlocks.toString(), 450),
-                                OrchestratorPromptBudgeter.OptionalSection("CONTEXTO RECIENTE", recentHistory.ifBlank { "Ninguno." }, 300),
-                                OrchestratorPromptBudgeter.OptionalSection("STORYLINE (guía flexible)", story.storyline, 350)
+                                maxPromptTokens = orchestratorPromptLimit,
+                                countTokens = { prompt -> engine.countPromptTokens(prompt, EngineRole.ORCHESTRATOR) }
                             )
-                        )
+                        }
+                        if (!orchestratorBudget.fits) {
+                            throw PromptBudgetExceededException(
+                                promptTokens = orchestratorBudget.promptTokens,
+                                maximumPromptTokens = orchestratorPromptLimit,
+                                contextTokens = orchestratorContextWindow,
+                                reservedOutputTokens = orchestratorOutputReserve
+                            )
+                        }
+                        val memoryPrompt = orchestratorBudget.prompt
+                        orchestratorDiagnostics = " · Orquestador INICIADO [$orchestratorModelBeforeRun] · prompt ${orchestratorBudget.initialPromptTokens}→${orchestratorBudget.promptTokens}/${orchestratorPromptLimit} tokens; contexto opcional retirado=${orchestratorBudget.removedOptionalCharacters} caracteres"
                         if (!mayStartOrchestratorWork(
                                 turnIsCurrent = turnGate.isCurrent(thisTurnId),
                                 storyIsActive = activeStory?.id == story.id,
@@ -1372,6 +1499,15 @@ class MainActivity : FragmentActivity() {
                         recordActivity(story.id, "Orquestador alcanzó el límite", error.diagnostics)
                         orchestratorDiagnostics = " · Orquestador LIMITADO [$orchestratorModelBeforeRun] · ${error.diagnostics.ifBlank { "métricas no disponibles" }}"
                         memoryUpdateNotice = " · memoria pendiente: el Orquestador alcanzó su límite de generación"
+                    } catch (error: PromptBudgetExceededException) {
+                        orchestratorActive = false
+                        recordActivity(
+                            story.id,
+                            "Orquestador pendiente por presupuesto de contexto",
+                            "Tokens=${error.promptTokens}; máximo=${error.maximumPromptTokens}; contexto=${error.contextTokens}; reserva salida=${error.reservedOutputTokens}"
+                        )
+                        orchestratorDiagnostics = " · Orquestador NO INICIADO: el lote obligatorio excede el presupuesto seguro"
+                        memoryUpdateNotice = " · memoria pendiente; no se ha avanzado el cursor"
                     } catch (error: EngineGenerationException) {
                         orchestratorActive = false
                         recordActivity(story.id, "Error del Orquestador", error.message.orEmpty() + " " + error.diagnostics)
@@ -1463,6 +1599,16 @@ class MainActivity : FragmentActivity() {
                 } else {
                     notice = "Se alcanzó el límite de generación sin texto visible." + error.diagnostics.takeIf { it.isNotBlank() }?.let { "\n$it" }.orEmpty()
                 }
+            } catch (error: PromptBudgetExceededException) {
+                recordActivity(
+                    story.id,
+                    "Prompt del Narrador fuera de presupuesto",
+                    "Tokens=${error.promptTokens}; máximo=${error.maximumPromptTokens}; contexto=${error.contextTokens}; reserva salida=${error.reservedOutputTokens}"
+                )
+                streamingText = ""
+                streamingStatus = ""
+                notice = "No se inició la generación: el contenido obligatorio no cabe en el presupuesto seguro del modelo. " +
+                    "Prompt=${error.promptTokens}, máximo=${error.maximumPromptTokens}, contexto=${error.contextTokens}, reserva=${error.reservedOutputTokens}."
             } catch (error: EngineGenerationException) {
                 recordActivity(story.id, "Error del Narrador", error.message.orEmpty() + " " + error.diagnostics)
                 streamingText = ""

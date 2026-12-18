@@ -123,4 +123,75 @@ class OrchestratorSchedulingTest {
         assertTrue(mayReleaseRecoveryRun(activeRunToken = 12L, completingRunToken = 12L))
         assertFalse(mayReleaseRecoveryRun(activeRunToken = 0L, completingRunToken = 0L))
     }
+
+    @Test
+    fun manualContinuationResumesAnOlderDurableMemoryBacklog() {
+        assertTrue(
+            shouldRunOrchestratorForTurn(
+                orchestratorLoaded = true,
+                isOpening = false,
+                isContinuation = true,
+                pendingMemoryUpdate = true,
+                continuityTrigger = false,
+                backgroundClueTrigger = false,
+                scheduledMemoryReviewDue = false
+            )
+        )
+    }
+
+    @Test
+    fun manualContinuationDoesNotCreateANewOrchestratorTaskWithoutPendingWork() {
+        assertFalse(
+            shouldRunOrchestratorForTurn(
+                orchestratorLoaded = true,
+                isOpening = false,
+                isContinuation = true,
+                pendingMemoryUpdate = false,
+                continuityTrigger = true,
+                backgroundClueTrigger = true,
+                scheduledMemoryReviewDue = true
+            )
+        )
+    }
+
+    @Test
+    fun ordinaryPlayerTurnStillRunsForContinuityTriggers() {
+        assertTrue(
+            shouldRunOrchestratorForTurn(
+                orchestratorLoaded = true,
+                isOpening = false,
+                isContinuation = false,
+                pendingMemoryUpdate = false,
+                continuityTrigger = true,
+                backgroundClueTrigger = false,
+                scheduledMemoryReviewDue = false
+            )
+        )
+    }
+
+    @Test
+    fun unavailableOrchestratorAndOpeningNeverStartBackgroundRecovery() {
+        assertFalse(
+            shouldRunOrchestratorForTurn(
+                orchestratorLoaded = false,
+                isOpening = false,
+                isContinuation = true,
+                pendingMemoryUpdate = true,
+                continuityTrigger = false,
+                backgroundClueTrigger = false,
+                scheduledMemoryReviewDue = false
+            )
+        )
+        assertFalse(
+            shouldRunOrchestratorForTurn(
+                orchestratorLoaded = true,
+                isOpening = true,
+                isContinuation = false,
+                pendingMemoryUpdate = true,
+                continuityTrigger = false,
+                backgroundClueTrigger = false,
+                scheduledMemoryReviewDue = false
+            )
+        )
+    }
 }

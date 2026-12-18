@@ -1,0 +1,123 @@
+package com.hybridai.storyengine
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NarratorPromptBudgeterTest {
+    @Test
+    fun removesOldestHistoryBeforeTouchingRecentTurns() {
+        val history = (1..6).map { index ->
+            (if (index % 2 == 0) "assistant" else "user") to "HISTORY_$index " + "x".repeat(35)
+        }
+        val parts = NarratorPromptParts(
+            continuity = "C".repeat(260),
+            selectedMemoryBlocks = "",
+            identities = "",
+            turnDirective = "DIRECT SPEAKER: Murray",
+            playerAction = "Murray, responde ahora."
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            NarratorPromptBudgeter.fit(
+                systemPrompt = "SYSTEM",
+                history = history,
+                parts = parts,
+                maxPromptTokens = 500
+            ) { system, messages -> system.length + messages.sumOf { it.second.length } }
+        }
+
+        assertTrue(result.removedHistoryMessages >= 2)
+        assertTrue(result.history.last().second.contains("HISTORY_6"))
+        assertTrue(result.history.zipWithNext().all { (left, right) -> left.first != right.first })
+        assertTrue(result.parts.playerAction.contains("Murray, responde ahora."))
+        assertTrue(result.promptTokens <= result.maximumPromptTokens)
+    }
+
+    @Test
+    fun compactsOptionalContextButNeverCutsPlayerActionOrTurnDirective() {
+        val parts = NarratorPromptParts(
+            continuity = "CONTINUITY " + "c".repeat(500),
+            selectedMemoryBlocks = "MURRAY_PRIVATE_MEMORY " + "m".repeat(400) + "\nREGLAS DE CERTEZA Y CONOCIMIENTO: no transfieras secretos.",
+            identities = "MURRAY_IDENTITY " + "i".repeat(500),
+            playerInstructions = listOf("PROTAGONIST_SOVEREIGNTY: Never invent the player's actions, thoughts, feelings, or decisions."),
+            turnDirective = "PRIVATE WHISPER: only Murray can hear.",
+            playerAction = "Murray, te hablo al oído."
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            NarratorPromptBudgeter.fit(
+                systemPrompt = "SYSTEM",
+                history = emptyList(),
+                parts = parts,
+                maxPromptTokens = 1200
+            ) { system, messages -> system.length + messages.sumOf { it.second.length } }
+        }
+
+        assertTrue(result.trimmedSections.isNotEmpty())
+        assertTrue(result.parts.turnDirective.contains("only Murray can hear"))
+        assertTrue(result.parts.playerInstructions.any { it.contains("PROTAGONIST_SOVEREIGNTY") })
+        assertTrue(result.parts.playerAction.contains("Murray, te hablo al oído."))
+        assertTrue(result.parts.selectedMemoryBlocks.startsWith("MURRAY_PRIVATE_MEMORY"))
+        assertTrue(result.parts.selectedMemoryBlocks.contains("REGLAS DE CERTEZA Y CONOCIMIENTO"))
+        assertTrue(result.parts.identities.startsWith("MURRAY_IDENTITY"))
+        assertTrue(result.promptTokens <= result.maximumPromptTokens)
+    }
+
+    @Test
+    fun reportsUnfitWhenMandatoryPlayerActionCannotFitWithoutTruncation() {
+        val action = "MANDATORY_ACTION " + "x".repeat(500)
+        val parts = NarratorPromptParts(
+            continuity = "",
+            selectedMemoryBlocks = "",
+            identities = "",
+            turnDirective = "MANDATORY_DIRECTIVE",
+            playerAction = action
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            NarratorPromptBudgeter.fit(
+                systemPrompt = "SYSTEM " + "s".repeat(300),
+                history = emptyList(),
+                parts = parts,
+                maxPromptTokens = 100
+            ) { system, messages -> system.length + messages.sumOf { it.second.length } }
+        }
+
+        assertFalse(result.fits)
+        assertEquals(action, result.parts.playerAction)
+        assertTrue(result.parts.turnDirective.contains("MANDATORY_DIRECTIVE"))
+    }
+
+    @Test
+    fun memoryCompactionPreservesLatestLocationAndKnowledgeRules() {
+        val parts = NarratorPromptParts(
+            continuity = "CONTINUITY " + "c".repeat(500),
+            selectedMemoryBlocks = "OLDER OPTIONAL FACTS " + "o".repeat(300) +
+                "\n[LOCATION · Fortaleza actual · HECHO CONFIRMADO]\n" +
+                "Estado temporal: último dato de ubicación registrado. Solo un evento posterior explícito puede sustituir esta referencia.\n" +
+                "El grupo se encuentra en la Fortaleza actual.\n" +
+                "[EVENT · Escudo · HECHO CONFIRMADO]\n" +
+                "Murray examina el escudo de plata.\n" +
+                "REGLAS DE CERTEZA Y CONOCIMIENTO: no transfieras secretos.",
+            identities = "NPC_IDENTITIES " + "i".repeat(500),
+            turnDirective = "DIRECT SPEAKER: Murray",
+            playerAction = "Murray, ¿qué ves?"
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            NarratorPromptBudgeter.fit(
+                systemPrompt = "SYSTEM",
+                history = emptyList(),
+                parts = parts,
+                maxPromptTokens = 900
+            ) { system, messages -> system.length + messages.sumOf { it.second.length } }
+        }
+
+        assertTrue(result.fits)
+        assertTrue(result.parts.selectedMemoryBlocks.contains("Fortaleza actual"))
+        assertTrue(result.parts.selectedMemoryBlocks.contains("último dato de ubicación registrado"))
+        assertTrue(result.parts.selectedMemoryBlocks.contains("REGLAS DE CERTEZA Y CONOCIMIENTO"))
+    }
+}

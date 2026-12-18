@@ -257,6 +257,89 @@ std::string from_java(JNIEnv * env, jstring value) {
     env->ReleaseStringUTFChars(value, chars);
     return result;
 }
+
+#ifdef HYBRID_WITH_LLAMA_CPP
+std::string format_prompt_for_model(ModelSession & s, const std::string & input) {
+    std::string system_prompt;
+    std::vector<std::string> message_roles;
+    std::vector<std::string> message_contents;
+    const bool structured_chat = parse_structured_chat(
+        input, system_prompt, message_roles, message_contents);
+    if (input.rfind("HYBRID_CHAT_V1\n", 0) == 0 && !structured_chat) {
+        throw std::runtime_error("El paquete de conversación estructurada está incompleto o corrupto.");
+    }
+    
+    std::string formatted_input = input;
+    const char * chat_template = llama_model_chat_template(s.model, nullptr);
+    if (chat_template && chat_template[0] != '\0') {
+        std::vector<std::string> template_roles;
+        std::vector<std::string> template_contents;
+        if (structured_chat) {
+            template_roles.reserve(message_roles.size() + 1);
+            template_contents.reserve(message_contents.size() + 1);
+            template_roles.emplace_back("system");
+            template_contents.emplace_back(system_prompt);
+            for (size_t i = 0; i < message_roles.size(); ++i) {
+                template_roles.push_back(message_roles[i]);
+                template_contents.push_back(message_contents[i]);
+            }
+            // Qwen3 defaults to an internal-thinking phase. Request direct
+            // narrative output on the final user turn without changing sampling.
+            if (template_roles.back() == "user") {
+                template_contents.back().append("\n/no_think");
+            } else {
+                template_roles.emplace_back("user");
+                template_contents.emplace_back("/no_think");
+            }
+        } else {
+            template_roles.emplace_back("user");
+            template_contents.emplace_back(input + "\n/no_think");
+        }
+        std::vector<llama_chat_message> chat_messages;
+        chat_messages.reserve(template_roles.size());
+        for (size_t i = 0; i < template_roles.size(); ++i) {
+            chat_messages.push_back({template_roles[i].c_str(), template_contents[i].c_str()});
+        }
+        size_t buffer_size = std::max<size_t>(input.size() * 2 + 512, 2048);
+        std::vector<char> chat_buffer(buffer_size);
+        int32_t formatted_size = llama_chat_apply_template(
+            chat_template, chat_messages.data(), static_cast<int32_t>(chat_messages.size()),
+            true, chat_buffer.data(), static_cast<int32_t>(chat_buffer.size()));
+        if (formatted_size > 0) {
+            if (static_cast<size_t>(formatted_size) >= chat_buffer.size()) {
+                chat_buffer.resize(static_cast<size_t>(formatted_size) + 1);
+                formatted_size = llama_chat_apply_template(
+                    chat_template, chat_messages.data(), static_cast<int32_t>(chat_messages.size()),
+                    true, chat_buffer.data(), static_cast<int32_t>(chat_buffer.size()));
+            }
+            if (formatted_size > 0) {
+                formatted_input.assign(chat_buffer.data(), static_cast<size_t>(formatted_size));
+            }
+        }
+    } else if (structured_chat) {
+        formatted_input = "SYSTEM: " + system_prompt + "\n";
+        for (size_t i = 0; i < message_roles.size(); ++i) {
+            formatted_input += message_roles[i] + ": " + message_contents[i] + "\n";
+        }
+    }
+    if (structured_chat && chat_template && formatted_input == input) {
+        throw std::runtime_error("La plantilla de chat GGUF no pudo procesar los mensajes estructurados.");
+    }
+    return formatted_input;
+}
+
+std::vector<llama_token> tokenize_prompt(const llama_vocab * vocab, const std::string & formatted_input) {
+    const int cap = std::max(512, static_cast<int>(formatted_input.size()) * 4 + 16);
+    std::vector<llama_token> tokens(static_cast<size_t>(cap));
+    const int n_prompt = llama_tokenize(vocab, formatted_input.c_str(),
+        static_cast<int32_t>(formatted_input.size()), tokens.data(),
+        static_cast<int32_t>(tokens.size()), true, true);
+    if (n_prompt < 0) throw std::runtime_error("El prompt supera el límite de tokenización.");
+    tokens.resize(static_cast<size_t>(n_prompt));
+    return tokens;
+}
+#endif
+
 }
 
 extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM * vm, void *) {
@@ -390,6 +473,36 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeWarmup(
 #endif
 }
 
+extern "C" JNIEXPORT jint JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeCountPromptTokens(
+    JNIEnv * env, jobject, jlong handle, jstring prompt) {
+#ifndef HYBRID_WITH_LLAMA_CPP
+    (void)env; (void)handle; (void)prompt;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_last_error = "llama.cpp no está integrado; no se pueden contar los tokens del prompt.";
+    return -1;
+#else
+    std::lock_guard<std::mutex> lock(g_mutex);
+    try {
+        auto found = g_sessions.find(handle);
+        if (found == g_sessions.end() || !found->second->context || !found->second->vocab) {
+            throw std::runtime_error("Handle de modelo no válido para contar tokens.");
+        }
+        ModelSession & s = *found->second;
+        const std::string input = from_java(env, prompt);
+        if (input.empty()) throw std::runtime_error("El prompt está vacío.");
+        const std::string formatted_input = format_prompt_for_model(s, input);
+        const std::vector<llama_token> tokens = tokenize_prompt(s.vocab, formatted_input);
+        if (tokens.empty()) throw std::runtime_error("No se pudo tokenizar el prompt.");
+        g_last_error.clear();
+        return static_cast<jint>(tokens.size());
+    } catch (const std::exception & e) {
+        g_last_error = e.what();
+        return -1;
+    }
+#endif
+}
+
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
     JNIEnv * env, jobject, jlong handle, jstring prompt, jint max_tokens, jfloat temperature, jobject callback) {
@@ -430,79 +543,9 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
 
         // Alpha 50: narrator conversations are passed as real system/user/assistant
         // messages. Legacy Orchestrator prompts remain a single user message.
-        std::string system_prompt;
-        std::vector<std::string> message_roles;
-        std::vector<std::string> message_contents;
-        const bool structured_chat = parse_structured_chat(
-            input, system_prompt, message_roles, message_contents);
-        if (input.rfind("HYBRID_CHAT_V1\n", 0) == 0 && !structured_chat) {
-            throw std::runtime_error("El paquete de conversación estructurada está incompleto o corrupto.");
-        }
-
-        std::string formatted_input = input;
-        const char * chat_template = llama_model_chat_template(s.model, nullptr);
-        if (chat_template && chat_template[0] != '\0') {
-            std::vector<std::string> template_roles;
-            std::vector<std::string> template_contents;
-            if (structured_chat) {
-                template_roles.reserve(message_roles.size() + 1);
-                template_contents.reserve(message_contents.size() + 1);
-                template_roles.emplace_back("system");
-                template_contents.emplace_back(system_prompt);
-                for (size_t i = 0; i < message_roles.size(); ++i) {
-                    template_roles.push_back(message_roles[i]);
-                    template_contents.push_back(message_contents[i]);
-                }
-                // Qwen3 defaults to an internal-thinking phase. Request direct
-                // narrative output on the final user turn without changing sampling.
-                if (template_roles.back() == "user") {
-                    template_contents.back().append("\n/no_think");
-                } else {
-                    template_roles.emplace_back("user");
-                    template_contents.emplace_back("/no_think");
-                }
-            } else {
-                template_roles.emplace_back("user");
-                template_contents.emplace_back(input + "\n/no_think");
-            }
-            std::vector<llama_chat_message> chat_messages;
-            chat_messages.reserve(template_roles.size());
-            for (size_t i = 0; i < template_roles.size(); ++i) {
-                chat_messages.push_back({template_roles[i].c_str(), template_contents[i].c_str()});
-            }
-            size_t buffer_size = std::max<size_t>(input.size() * 2 + 512, 2048);
-            std::vector<char> chat_buffer(buffer_size);
-            int32_t formatted_size = llama_chat_apply_template(
-                chat_template, chat_messages.data(), static_cast<int32_t>(chat_messages.size()),
-                true, chat_buffer.data(), static_cast<int32_t>(chat_buffer.size()));
-            if (formatted_size > 0) {
-                if (static_cast<size_t>(formatted_size) >= chat_buffer.size()) {
-                    chat_buffer.resize(static_cast<size_t>(formatted_size) + 1);
-                    formatted_size = llama_chat_apply_template(
-                        chat_template, chat_messages.data(), static_cast<int32_t>(chat_messages.size()),
-                        true, chat_buffer.data(), static_cast<int32_t>(chat_buffer.size()));
-                }
-                if (formatted_size > 0) {
-                    formatted_input.assign(chat_buffer.data(), static_cast<size_t>(formatted_size));
-                }
-            }
-        } else if (structured_chat) {
-            formatted_input = "SYSTEM: " + system_prompt + "\n";
-            for (size_t i = 0; i < message_roles.size(); ++i) {
-                formatted_input += message_roles[i] + ": " + message_contents[i] + "\n";
-            }
-        }
-        if (structured_chat && chat_template && formatted_input == input) {
-            throw std::runtime_error("La plantilla de chat GGUF no pudo procesar los mensajes estructurados.");
-        }
-
+        const std::string formatted_input = format_prompt_for_model(s, input);
         const auto tokenization_started = std::chrono::steady_clock::now();
-        const int cap = std::max(512, static_cast<int>(formatted_input.size()) * 4 + 16);
-        std::vector<llama_token> tokens(static_cast<size_t>(cap));
-        const int n_prompt = llama_tokenize(s.vocab, formatted_input.c_str(), static_cast<int32_t>(formatted_input.size()),
-                                             tokens.data(), static_cast<int32_t>(tokens.size()), true, true);
-        if (n_prompt < 0) throw std::runtime_error("El prompt supera el límite de tokenización.");
-        tokens.resize(static_cast<size_t>(n_prompt));
+        std::vector<llama_token> tokens = tokenize_prompt(s.vocab, formatted_input);
         const auto tokenization_finished = std::chrono::steady_clock::now();
         const auto tokenization_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
             tokenization_finished - tokenization_started).count();

@@ -72,12 +72,23 @@ internal object NarratorTurnControlContextBuilder {
     private val DIACRITICS_PATTERN = Regex("\\p{Mn}+")
     private val WHITESPACE_PATTERN = Regex("\\s+")
 
+    private val PRIVATE_INTERACTION_PATTERN = Regex(
+        "\\b(?:al oido|en privado|en secreto|a solas|en voz baja|susurra|susurrando|confidencial|confidencialmente|que nadie mas escuche|que nadie oiga|que nadie escuche|sin que los demas escuchen|sin que nadie escuche|sin que nadie se entere|no quiero que los demas oigan)\\b"
+    )
+    private val PRIVATE_REFERENCE_PATTERN = Regex(
+        "\\b(?:haz lo mism[ol]|hazlo igual|haz lo mismo que|lo mismo que antes|igual que antes|de la misma forma|del mismo modo|tambien tu|tu tambien|como antes|repitelo|repite lo mismo|haz lo que hizo)\\b"
+    )
+    private val SHORT_VOCATIVE_PREFIX_PATTERN = Regex(
+        "(?:^|[,;]\\s*)([\\p{L}]{3,})(?=\\s*(?:[,!:]|\\s+(?:haz|haced|hagan|ven|venid|venga|acercate|acercaos|escucha|escuchad|responde|responded|informame|informadme|cuentame|contadme|dime|decidme|explicame|explicadme|hablame|habladme)\\b))"
+    )
+
     fun build(
         characters: List<StoryCharacter>,
         history: List<ChatMessage>,
         currentAction: String,
         rawCurrentInput: String = "",
-        isContinuation: Boolean = false
+        isContinuation: Boolean = false,
+        privateInteractionRecipients: List<String> = emptyList()
     ): String {
         if (characters.isEmpty()) return ""
 
@@ -133,6 +144,12 @@ internal object NarratorTurnControlContextBuilder {
         } ?: currentAction
         val addressed = directlyAddressedCharacters(addressingText, preparedCharacters, allNames)
             .filter { presence[it.character.id] != false }
+        val privateIntentInCurrentAction = PRIVATE_INTERACTION_PATTERN.containsMatchIn(normalize(addressingText))
+        val privateRecipients = when {
+            privateIntentInCurrentAction && addressed.isNotEmpty() -> addressed.map { it.character.name }
+            privateInteractionRecipients.isNotEmpty() -> privateInteractionRecipients.distinct()
+            else -> emptyList()
+        }
         val lines = mutableListOf<String>()
         // Permanent sovereignty and NPC-autonomy contracts already live in
         // NarratorCoreRules. Do not duplicate them in every turn: keep this
@@ -147,6 +164,11 @@ internal object NarratorTurnControlContextBuilder {
                 "[[D:${npc.character.name}]]respuesta propia de ${npc.character.name}[[/D]]"
             }
             lines += "FORMATO DE RESPUESTA OBLIGATORIO: emite un bloque independiente por cada interlocutor, en este orden y con estos nombres canónicos exactos: $requiredSpeakerBlocks. No omitas ni combines voces. Cada NPC responde directamente en voz propia y aporta información, criterio o acción que le corresponda según su ficha y conocimiento. No sustituyas sus respuestas por una paráfrasis del Narrador ni por una descripción de Alexander. No repitas la pregunta. Si un interlocutor está ausente o carece de información, expresa ese impedimento dentro de su propio bloque sin hacerlo aparecer ni inventar datos."
+        }
+
+        if (privateRecipients.isNotEmpty()) {
+            val privateRecipientNames = privateRecipients.joinToString(", ")
+            lines += "INTERACCIÓN PRIVADA: Destinatarios exclusivos: $privateRecipientNames. Las palabras solo llegan a $privateRecipientNames y su respuesta solo es oída por esos destinatarios. Los demás personajes, aunque estén presentes, no pueden oír, responder, reaccionar ni conocer el contenido salvo que la escena establezca explícitamente que lo han escuchado. No generes respuestas públicas ni reveles el contenido del susurro a otros NPC. Las conversaciones privadas previas con otros personajes siguen siendo secretas: no transfieras su contenido a este destinatario salvo que el jugador se lo comunique explícitamente en esta intervención."
         }
 
         val absent = preparedCharacters.filter { presence[it.character.id] == false }
@@ -332,7 +354,85 @@ internal object NarratorTurnControlContextBuilder {
             if (residue.isEmpty()) namesInPrefix.forEach { matched += it.character.id }
         }
 
+        // Resolve a short, unambiguous vocative ("Bel, haz lo mismo") only
+        // at a clear address boundary. Never guess when multiple NPCs share it.
+        SHORT_VOCATIVE_PREFIX_PATTERN.findAll(text).forEach { match ->
+            val prefix = match.groupValues[1]
+            val candidates = characters.filter { prepared ->
+                prepared.names.any { name ->
+                    name.normalized.startsWith(prefix) && name.normalized.length > prefix.length
+                }
+            }
+            if (candidates.size == 1) matched += candidates.single().character.id
+        }
+
+        fun firstMentionPosition(prepared: PreparedCharacter): Int {
+            val exactPosition = prepared.names.mapNotNull { it.boundary.find(text)?.range?.first }.minOrNull()
+                ?: Int.MAX_VALUE
+            val shortPrefixPosition = SHORT_VOCATIVE_PREFIX_PATTERN.findAll(text)
+                .filter { match ->
+                    val prefix = match.groupValues[1]
+                    val candidates = characters.filter { candidate ->
+                        candidate.names.any { name ->
+                            name.normalized.startsWith(prefix) && name.normalized.length > prefix.length
+                        }
+                    }
+                    candidates.size == 1 && candidates.single().character.id == prepared.character.id
+                }
+                .map { it.range.first }
+                .minOrNull() ?: Int.MAX_VALUE
+            return minOf(exactPosition, shortPrefixPosition)
+        }
+
         return characters.filter { it.character.id in matched }
+            .sortedBy(::firstMentionPosition)
+    }
+
+    fun privateInteractionTargetNames(
+        characters: List<StoryCharacter>,
+        history: List<ChatMessage>,
+        currentAction: String,
+        rawCurrentInput: String = ""
+    ): List<String> {
+        val text = rawCurrentInput.takeIf { it.isNotBlank() } ?: currentAction
+        val addressingText = Regex("""\([^()]*\)""").replace(text, " ")
+            .replace(WHITESPACE_PATTERN, " ").trim()
+        val normalizedCurrentText = normalize(addressingText)
+        val explicitPrivateIntent = PRIVATE_INTERACTION_PATTERN.containsMatchIn(normalizedCurrentText)
+        val prepared = characters.map { character ->
+            PreparedCharacter(
+                character = character,
+                names = character.names().mapNotNull(::prepareName).distinctBy { it.normalized }
+            )
+        }
+        val allNames = prepared.flatMap { it.names }
+        val addressed = directlyAddressedCharacters(addressingText, prepared, allNames)
+        if (addressed.isEmpty()) return emptyList()
+
+        val inheritsPreviousPrivateMode = if (
+            !explicitPrivateIntent && PRIVATE_REFERENCE_PATTERN.containsMatchIn(normalizedCurrentText)
+        ) {
+            val currentUserIndex = history.indexOfLast {
+                it.role == "user" && normalize(Regex("""\([^()]*\)""").replace(it.text, " ")) == normalizedCurrentText
+            }
+            val previousHistory = if (currentUserIndex >= 0) history.take(currentUserIndex) else history
+            val previousPlayerAction = previousHistory.lastOrNull { it.role == "user" }?.text.orEmpty()
+            val previousAddressingText = Regex("""\([^()]*\)""").replace(previousPlayerAction, " ")
+                .replace(WHITESPACE_PATTERN, " ").trim()
+            PRIVATE_INTERACTION_PATTERN.containsMatchIn(normalize(previousAddressingText)) &&
+                directlyAddressedCharacters(previousAddressingText, prepared, allNames).isNotEmpty()
+        } else {
+            false
+        }
+        if (!explicitPrivateIntent && !inheritsPreviousPrivateMode) return emptyList()
+
+        val presentOrAddressable = sceneCharacterNames(
+            characters = characters,
+            history = history,
+            currentAction = currentAction,
+            rawCurrentInput = rawCurrentInput
+        ).toSet()
+        return addressed.map { it.character.name }.filter { it in presentOrAddressable }.distinct()
     }
 
     /** Returns true for an entrance and false for a departure, if either is explicit. */
@@ -423,10 +523,10 @@ internal object NarratorTurnControlContextBuilder {
                 "(?<![\\p{L}\\p{N}])$escaped(?![\\p{L}\\p{N}])\\s*[,!:]"
             ),
             directVerb = Regex(
-                "(?<![\\p{L}\\p{N}])$escaped(?![\\p{L}\\p{N}])\\s+(?:responde|responded|respondeis|responded|dime|dame|decid|di|informa|informe|reporta|reporte|habla|hablad|necesito|quiero|acompaname|acompanadme|ven|venid|guia|guiad|vigila|vigilad|explica|explicame|cuentame|contesta|contestad|informadme|informame|informenme|reportadme|reportame|hablame|habladme|decidme|contadme|ataca|atacad|destruye|destruid|destruyan|defiende|defended|defiendan|protege|proteged|refuerza|reforzad|investiga|investigad|comunica|comunicad|convoca|convocad|envia|enviad|asigna|asignad|marcha|marchad|marchen|retira|retirad|ahora\\s+(?:tu|vosotros|vosotras|ustedes))\\b"
+                "(?<![\\p{L}\\p{N}])$escaped(?![\\p{L}\\p{N}])\\s+(?:responde|responded|respondeis|dime|dame|decid|di|informa|informe|reporta|reporte|habla|hablad|necesito|quiero|acompaname|acompanadme|ven|venid|guia|guiad|vigila|vigilad|explica|explicame|cuentame|contesta|contestad|informadme|informame|informenme|reportadme|reportame|hablame|habladme|decidme|contadme|ataca|atacad|destruye|destruid|destruyan|defiende|defended|defiendan|protege|proteged|refuerza|reforzad|investiga|investigad|comunica|comunicad|convoca|convocad|envia|enviad|asigna|asignad|marcha|marchad|marchen|retira|retirad|al oido|en privado|a solas|ahora\\s+(?:tu|vosotros|vosotras|ustedes))\\b"
             ),
             explicitReference = Regex(
-                "\\b(?:me dirijo a|pregunto a|hablo con|le digo a|digo a|ordeno a)\\s+$escaped(?![\\p{L}\\p{N}])"
+                "\\b(?:me dirijo a|pregunto a|preguntarle a|le pregunto a|hablo con|hablar con|quiero hablar con|necesito hablar con|converso con|conversar con|le digo a|decirle a|digo a|ordeno a|pido a|pedirle a|le pido a|solicito a|le solicito a|me acerco a|me aproximo a|susurro a|susurrar a|susurrarle a|le susurro a|llamo a|hablo en privado con|hablar en privado con|hablo al oido con|hablar al oido con)\\s+$escaped(?![\\p{L}\\p{N}])"
             )
         )
     }

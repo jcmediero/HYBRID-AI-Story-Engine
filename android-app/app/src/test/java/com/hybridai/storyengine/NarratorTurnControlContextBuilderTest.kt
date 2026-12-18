@@ -2,6 +2,7 @@ package com.hybridai.storyengine
 
 import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.StoryCharacter
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -517,5 +518,179 @@ class NarratorTurnControlContextBuilderTest {
         val permanentRules = NarratorCoreRules.toPromptText()
         assertTrue(permanentRules.contains("el protagonista pertenece exclusivamente al jugador"))
         assertTrue(permanentRules.contains("los personajes del mundo no son marionetas"))
+    }
+
+    @Test
+    fun whisperToNpcRoutesOnlyTheTargetAndMarksTheInteractionPrivate() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Me acerco a Murray y le hablo al oído: necesito contarte algo."
+        )
+
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray"))
+        assertTrue(context.contains("INTERACCIÓN PRIVADA"))
+        assertTrue(context.contains("solo llegan a Murray"))
+        assertFalse(context.contains("[[D:Belfish]]"))
+        assertFalse(context.contains("[[D:Liana]]"))
+    }
+
+    @Test
+    fun indirectRequestToNpcResolvesTheActualRecipient() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Le pido a Murray que se acerque para hablar en privado."
+        )
+
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray"))
+        assertTrue(context.contains("INTERACCIÓN PRIVADA"))
+    }
+
+    @Test
+    fun uniqueShortVocativeResolvesToCanonicalNpcName() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Bel, haz lo misml, ven."
+        )
+
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Belfish"))
+        assertTrue(context.contains("[[D:Belfish]]respuesta propia de Belfish[[/D]]"))
+    }
+
+    @Test
+    fun ambiguousShortVocativeDoesNotGuessBetweenCharacters() {
+        val bell = StoryCharacter(id = "bell", name = "Bell")
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters + bell,
+            history = emptyList(),
+            currentAction = "Bel, responde."
+        )
+
+        assertFalse(context.contains("INTERLOCUTORES DIRECTOS: Belfish"))
+        assertFalse(context.contains("INTERLOCUTORES DIRECTOS: Bell"))
+    }
+
+    @Test
+    fun multiNpcRecipientOrderFollowsPlayerTextNotCatalogOrder() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = listOf(belfish, murray, liana),
+            history = emptyList(),
+            currentAction = "Murray y Belfish, informadme."
+        )
+
+        val murrayBlock = context.indexOf("[[D:Murray]]respuesta propia de Murray[[/D]]")
+        val belfishBlock = context.indexOf("[[D:Belfish]]respuesta propia de Belfish[[/D]]")
+        assertTrue(murrayBlock >= 0)
+        assertTrue(belfishBlock > murrayBlock)
+    }
+
+    @Test
+    fun naturalPrivateConversationRequestResolvesNpcWithoutVocative() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Quiero hablar con Murray en privado."
+        )
+
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray"))
+        assertTrue(context.contains("INTERACCIÓN PRIVADA"))
+        assertFalse(context.contains("[[D:Belfish]]"))
+    }
+
+    @Test
+    fun unpunctuatedWhisperCueAfterNpcNameStillRoutesPrivately() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Murray al oído, necesito contarte algo."
+        )
+
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray"))
+        assertTrue(context.contains("INTERACCIÓN PRIVADA"))
+    }
+
+    @Test
+    fun manualContinuationRetainsPrivateScopeWithoutReissuingNpcCommand() {
+        val history = listOf(
+            ChatMessage(role = "user", text = "Murray, te hablo al oído. Esto es confidencial."),
+            ChatMessage(role = "assistant", text = "Murray responde en voz baja.")
+        )
+        val privateTargets = NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+            characters = characters,
+            history = history,
+            currentAction = "",
+            rawCurrentInput = history.first().text
+        )
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = history,
+            currentAction = "",
+            isContinuation = true,
+            privateInteractionRecipients = privateTargets
+        )
+
+        assertTrue(privateTargets.contains("Murray"))
+        assertTrue(context.contains("INTERACCIÓN PRIVADA"))
+        assertTrue(context.contains("solo llegan a Murray"))
+        assertFalse(context.contains("INTERLOCUTORES DIRECTOS"))
+    }
+
+    @Test
+    fun followUpHazLoMismoInheritsPreviousPrivateModeForNewNpc() {
+        val history = listOf(
+            ChatMessage(role = "user", text = "Murray, te hablo al oído. Esto es confidencial."),
+            ChatMessage(role = "assistant", text = "Murray responde en voz baja."),
+            ChatMessage(role = "user", text = "Bel, haz lo misml, ven.")
+        )
+        val currentAction = history.last().text
+        val privateTargets = NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+            characters = characters,
+            history = history,
+            currentAction = currentAction,
+            rawCurrentInput = currentAction
+        )
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = history,
+            currentAction = currentAction,
+            rawCurrentInput = currentAction,
+            privateInteractionRecipients = privateTargets
+        )
+
+        assertEquals(listOf("Belfish"), privateTargets)
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Belfish"))
+        assertTrue(context.contains("INTERACCIÓN PRIVADA"))
+        assertTrue(context.contains("solo llegan a Belfish"))
+        assertTrue(context.contains("conversaciones privadas previas"))
+        assertTrue(context.contains("no transfieras su contenido"))
+        assertFalse(context.contains("solo llegan a Murray"))
+    }
+
+    @Test
+    fun ordinaryNpcFollowUpDoesNotInheritPrivateModeWithoutSameCue() {
+        val history = listOf(
+            ChatMessage(role = "user", text = "Murray, te hablo al oído. Esto es confidencial."),
+            ChatMessage(role = "assistant", text = "Murray responde en voz baja."),
+            ChatMessage(role = "user", text = "Belfish, cuéntame la historia.")
+        )
+        val currentAction = history.last().text
+        val privateTargets = NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+            characters = characters,
+            history = history,
+            currentAction = currentAction,
+            rawCurrentInput = currentAction
+        )
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = history,
+            currentAction = currentAction,
+            rawCurrentInput = currentAction,
+            privateInteractionRecipients = privateTargets
+        )
+
+        assertTrue(privateTargets.isEmpty())
+        assertFalse(context.contains("INTERACCIÓN PRIVADA"))
     }
 }

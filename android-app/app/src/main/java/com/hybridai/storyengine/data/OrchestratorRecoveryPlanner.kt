@@ -45,7 +45,7 @@ internal object OrchestratorRecoveryPlanner {
     fun plan(
         messages: List<RecoveryMessage>,
         lastProcessedSequence: Long,
-        maxBatchSize: Int = 3,
+        maxBatchSize: Int = 2,
         maxBatchChars: Int = 1600,
         recentContextSize: Int = 6
     ): OrchestratorRecoveryBatch {

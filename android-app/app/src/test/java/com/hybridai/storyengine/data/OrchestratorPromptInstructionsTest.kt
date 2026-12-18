@@ -17,7 +17,13 @@ class OrchestratorPromptInstructionsTest {
             "location",
             "character es solo ficha propia",
             "known_by vacío significa público",
-            "importance 1-5"
+            "importance 1-5",
+            "máximo 2 bloques y 1 evolución",
+            "límite de 320 tokens",
+            "content hasta 160",
+            "change y evidence hasta 120",
+            "tags hasta 4 de 24 caracteres",
+            "known_by hasta 4 nombres de 48 caracteres"
         ).forEach { assertTrue("Missing contract term: $it", prompt.contains(it)) }
     }
 }

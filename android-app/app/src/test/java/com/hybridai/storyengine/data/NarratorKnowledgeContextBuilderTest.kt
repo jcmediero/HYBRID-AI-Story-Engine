@@ -192,4 +192,47 @@ class NarratorKnowledgeContextBuilderTest {
         assertEquals(memory.toPromptText(), context.continuity)
         assertTrue(context.hasCanonicalContinuity)
     }
+
+    @Test
+    fun privateWhisperAuthorizesOnlyTheNamedRecipientAmongPresentNpcs() {
+        val murray = StoryCharacterCatalog.create("story-1", "Murray")!!
+        val belfish = StoryCharacterCatalog.create("story-1", "Belfish")!!
+        val story = Story(
+            title = "Historia",
+            premise = "Fantasía",
+            characterName = "Alexander",
+            characters = listOf(murray, belfish)
+        )
+        val archive = SegmentedStoryMemory()
+            .upsert(StoryMemoryBlock(
+                id = "murray-secret", category = "secret", owner = "Murray",
+                title = "Secreto de Murray", content = "Murray conoce la ruta secreta.",
+                knownBy = listOf("Murray")
+            ))
+            .upsert(StoryMemoryBlock(
+                id = "belfish-secret", category = "secret", owner = "Belfish",
+                title = "Secreto de Belfish", content = "Belfish conoce la traición.",
+                knownBy = listOf("Belfish")
+            ))
+        val history = listOf(
+            ChatMessage(role = "user", text = "Murray y Belfish están presentes.")
+        )
+        val privateTargets = NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+            characters = story.characters,
+            history = history,
+            currentAction = "Me acerco a Murray y le hablo al oído: es confidencial."
+        )
+        val context = NarratorKnowledgeContextBuilder.build(
+            story = story,
+            memory = StoryMemory(),
+            archive = archive,
+            sceneText = "Me acerco a Murray y le hablo al oído. Belfish conoce la traición y Murray conoce la ruta secreta. Es confidencial.",
+            priorityCharacterNames = listOf("Alexander") + privateTargets,
+            characterProfileNames = emptyList()
+        )
+
+        assertEquals(listOf("Murray"), privateTargets)
+        assertTrue(context.selectedMemoryBlocks.contains("Secreto de Murray"))
+        assertTrue(!context.selectedMemoryBlocks.contains("Secreto de Belfish"))
+    }
 }
