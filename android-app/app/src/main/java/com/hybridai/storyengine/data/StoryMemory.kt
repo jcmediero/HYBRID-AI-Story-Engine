@@ -71,6 +71,15 @@ data class StoryMemory(
             require(recognizedKeys.any { json.has(it) }) {
                 "La respuesta no contiene ningún campo de actualización reconocido."
             }
+            // These two arrays form the compact Alpha102 contract. Requiring both
+            // prevents a syntactically closed but prematurely truncated object from
+            // being mistaken for a completed no-op and advancing the recovery cursor.
+            require(json.optJSONArray("memory_blocks") != null) {
+                "Falta la lista obligatoria memory_blocks."
+            }
+            require(json.optJSONArray("character_developments") != null) {
+                "Falta la lista obligatoria character_developments."
+            }
 
             listOf("summary", "protagonist_background").forEach { key ->
                 if (json.has(key)) require(json.opt(key) is String) {
