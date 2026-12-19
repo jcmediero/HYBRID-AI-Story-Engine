@@ -1,6 +1,22 @@
 package com.hybridai.storyengine
 
+import com.hybridai.storyengine.data.ChatMessage
+import com.hybridai.storyengine.data.ChatSegmentKind
+
 internal object NarratorFollowUpContextBuilder {
+    fun previousTurnNpcReplies(messages: List<ChatMessage>): List<Pair<String, String>> {
+        val previousTurnUserIndex = messages.indexOfLast { it.role == "user" }
+        if (previousTurnUserIndex < 0) return emptyList()
+        return messages.drop(previousTurnUserIndex + 1)
+            .filter { message ->
+                message.role == "assistant" &&
+                    message.segmentKind == ChatSegmentKind.CHARACTER_DIALOGUE.key &&
+                    message.speakerName.isNotBlank() &&
+                    message.text.isNotBlank()
+            }
+            .map { it.speakerName to it.text }
+    }
+
     private val FOLLOW_UP_PATTERN = Regex(
         """(?iu)\b(?:que\s+(?:insinuas|quisiste\s+insinuar|querias\s+decir|quieres\s+decir|has\s+querido\s+decir)|a\s+que\s+te\s+refieres|que\s+significa\s+eso|explica\s+eso|por\s+que\s+(?:dices|has\s+dicho))\b"""
     )
