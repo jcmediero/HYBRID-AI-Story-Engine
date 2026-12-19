@@ -203,4 +203,56 @@ class NarratorFollowUpContextBuilderTest {
         assertTrue(result.contains("Ázara dijo:"))
     }
 
+
+    @Test
+    fun recoversNpcStatementWhenPlayerRepeatsSameQuestionAfterEmptyReply() {
+        val messages = listOf(
+            ChatMessage(role = "user", text = "Quiero disfrutar del vino."),
+            ChatMessage(role = "assistant", text = "Mientras los otros actúan, el momento es solo nuestro.",
+                segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key, speakerName = "Liana"),
+            ChatMessage(role = "user", text = "que insinuas liana?"),
+            ChatMessage(role = "assistant", text = "Liana dijo:",
+                segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key, speakerName = "Liana")
+        )
+        assertEquals(
+            listOf("Liana" to "Mientras los otros actúan, el momento es solo nuestro."),
+            NarratorFollowUpContextBuilder.previousTurnNpcReplies(
+                messages = messages,
+                currentPlayerAction = "que insinuas Liana?"
+            )
+        )
+    }
+
+    @Test
+    fun doesNotRecoverOlderNpcStatementForDifferentPlayerQuestionAfterEmptyReply() {
+        val messages = listOf(
+            ChatMessage(role = "user", text = "Quiero disfrutar del vino."),
+            ChatMessage(role = "assistant", text = "Mientras los otros actúan, el momento es solo nuestro.",
+                segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key, speakerName = "Liana"),
+            ChatMessage(role = "user", text = "que insinuas liana?"),
+            ChatMessage(role = "assistant", text = "Liana dijo:",
+                segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key, speakerName = "Liana")
+        )
+        assertTrue(
+            NarratorFollowUpContextBuilder.previousTurnNpcReplies(
+                messages = messages,
+                currentPlayerAction = "Murray, informa de la frontera."
+            ).isEmpty()
+        )
+    }
+
+    @Test
+    fun ignoresSpeakerLabelOnlyBubbleEvenWhenSpeakerMetadataExists() {
+        val messages = listOf(
+            ChatMessage(role = "user", text = "Pregunta anterior"),
+            ChatMessage(role = "assistant", text = "Liana dijo:",
+                segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key, speakerName = "Liana")
+        )
+        assertTrue(
+            NarratorFollowUpContextBuilder.previousTurnNpcReplies(
+                messages = messages,
+                currentPlayerAction = "Liana, ¿qué insinúas?"
+            ).isEmpty()
+        )
+    }
 }
