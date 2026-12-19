@@ -2,30 +2,41 @@ package com.hybridai.storyengine
 
 internal object NarratorFollowUpContextBuilder {
     private val FOLLOW_UP_PATTERN = Regex(
-        """(?iu)\b(?:que\s+(?:insinuas|quieres\s+decir|has\s+querido\s+decir)|a\s+que\s+te\s+refieres|que\s+significa\s+eso|explica\s+eso|por\s+que\s+(?:dices|has\s+dicho))\b"""
+        """(?iu)\b(?:que\s+(?:insinuas|quisiste\s+insinuar|querias\s+decir|quieres\s+decir|has\s+querido\s+decir)|a\s+que\s+te\s+refieres|que\s+significa\s+eso|explica\s+eso|por\s+que\s+(?:dices|has\s+dicho))\b"""
     )
 
-    fun build(currentPlayerAction: String, previousNarratorReply: String, addressedCharacterNames: List<String>, maxChars: Int = 280): String {
-        require(maxChars > 0) { "maxChars must be positive" }
+    fun build(
+        currentPlayerAction: String,
+        previousTurnNpcReplies: List<Pair<String, String>>,
+        addressedCharacterNames: List<String>,
+        maxCharsPerReply: Int = 280
+    ): String {
+        require(maxCharsPerReply > 0) { "maxCharsPerReply must be positive" }
         val normalizedAction = currentPlayerAction.lowercase()
             .replace("á", "a").replace("é", "e").replace("í", "i").replace("ó", "o").replace("ú", "u")
         if (!FOLLOW_UP_PATTERN.containsMatchIn(normalizedAction)) return ""
-        val name = addressedCharacterNames.firstOrNull { candidate ->
+
+        val anchors = addressedCharacterNames.distinctBy { it.lowercase() }.mapNotNull { name ->
             val namePattern = Regex(
-                """(?iu)(?<![\p{L}\p{N}])__NAME__(?![\p{L}\p{N}])""".replace("__NAME__", Regex.escape(candidate))
+                """(?iu)(?<![\p{L}\p{N}])__NAME__(?![\p{L}\p{N}])""".replace("__NAME__", Regex.escape(name))
             )
-            namePattern.containsMatchIn(currentPlayerAction)
-        } ?: return ""
-        val rawPreviousReply = previousNarratorReply.trim()
-        val anySpeakerPrefix = Regex("""(?iu)^\s*([\p{L}][\p{L} .'-]{0,48})\s+dijo\s*:""")
-        val previousSpeaker = anySpeakerPrefix.find(rawPreviousReply)?.groupValues?.get(1)?.trim()
-        if (previousSpeaker != null && !previousSpeaker.equals(name, ignoreCase = true)) return ""
-        val speakerPrefix = Regex(
-            """(?iu)^\s*__NAME__\s+dijo\s*:\s*""".replace("__NAME__", Regex.escape(name))
-        )
-        val statement = rawPreviousReply.replace(speakerPrefix, "").trim()
-        if (statement.isBlank()) return ""
-        val bounded = statement.take(maxChars)
-        return "ACLARACIÓN DE SEGUIMIENTO: el jugador pregunta qué quiso decir $name en su intervención inmediatamente anterior. Aclara esa frase concreta, sin cambiar de tema ni inventar otra insinuación: «$bounded»."
+            if (!namePattern.containsMatchIn(currentPlayerAction)) return@mapNotNull null
+            val reply = previousTurnNpcReplies.lastOrNull { (speaker, text) ->
+                speaker.equals(name, ignoreCase = true) && text.isNotBlank()
+            } ?: return@mapNotNull null
+            name to reply.second.trim().take(maxCharsPerReply)
+        }
+        if (anchors.isEmpty()) return ""
+
+        return buildString {
+            append("ACLARACIÓN DE SEGUIMIENTO: el jugador formula una pregunta explícita sobre lo que acaba de decir uno o varios personajes. ")
+            append("Cada personaje debe aclarar únicamente su propia intervención inmediatamente anterior; no atribuyas frases de otro personaje ni inventes antecedentes.")
+            anchors.forEach { (name, statement) ->
+                append("\n$name dijo: «")
+                append(statement)
+                append("»")
+            }
+            append("\nResponde directamente a la pregunta, mantén la voz y el conocimiento de cada personaje y no cambies de tema.")
+        }
     }
 }
