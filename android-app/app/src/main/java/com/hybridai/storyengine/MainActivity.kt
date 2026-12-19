@@ -1063,7 +1063,7 @@ class MainActivity : FragmentActivity() {
                         message.toNarratorContextText(retained.joinToString(" ").trim())
                     }
                     if (content.isBlank()) null else (message.role to content)
-                }.asReversed()
+                }.asReversed().let(NarratorHistorySanitizer::removeEmptyAssistantRepliesAndAdjacentDuplicatePlayerTurns)
                 // Bound the actual role-separated history, not just its diagnostic preview.
                 // Prioritize the newest sanitized turns and trim only the oldest retained excerpt.
                 val chatHistory = NarratorHistoryContextBuilder.select(sanitizedHistory)
@@ -1085,7 +1085,12 @@ class MainActivity : FragmentActivity() {
                     isContinuation = isContinuation,
                     privateInteractionRecipients = privateInteractionTargets
                 )
-                val turnDirective = listOf(baseTurnDirective, turnControlContext)
+                val followUpContext = NarratorFollowUpContextBuilder.build(
+                    currentPlayerAction = latestPlayerAction,
+                    previousNarratorReply = previousNarratorReply,
+                    addressedCharacterNames = activeIdentityNames
+                )
+                val turnDirective = listOf(baseTurnDirective, turnControlContext, followUpContext)
                     .filter { it.isNotBlank() }
                     .joinToString("\n")
                 val characterCatalogContext = if (activeIdentityNames.isNotEmpty()) {
