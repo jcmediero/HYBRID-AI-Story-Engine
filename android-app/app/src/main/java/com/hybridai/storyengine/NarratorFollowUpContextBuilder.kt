@@ -2,6 +2,7 @@ package com.hybridai.storyengine
 
 import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.ChatSegmentKind
+import com.hybridai.storyengine.data.StoryCharacter
 
 internal object NarratorFollowUpContextBuilder {
     fun previousTurnNpcReplies(messages: List<ChatMessage>): List<Pair<String, String>> {
@@ -24,7 +25,8 @@ internal object NarratorFollowUpContextBuilder {
     fun build(
         currentPlayerAction: String,
         previousTurnNpcReplies: List<Pair<String, String>>,
-        addressedCharacterNames: List<String>,
+        characters: List<StoryCharacter>,
+        activeCharacterNames: List<String>,
         maxCharsPerReply: Int = 280
     ): String {
         require(maxCharsPerReply > 0) { "maxCharsPerReply must be positive" }
@@ -32,15 +34,20 @@ internal object NarratorFollowUpContextBuilder {
             .replace("á", "a").replace("é", "e").replace("í", "i").replace("ó", "o").replace("ú", "u")
         if (!FOLLOW_UP_PATTERN.containsMatchIn(normalizedAction)) return ""
 
-        val anchors = addressedCharacterNames.distinctBy { it.lowercase() }.mapNotNull { name ->
-            val namePattern = Regex(
-                """(?iu)(?<![\p{L}\p{N}])__NAME__(?![\p{L}\p{N}])""".replace("__NAME__", Regex.escape(name))
-            )
-            if (!namePattern.containsMatchIn(currentPlayerAction)) return@mapNotNull null
+        val activeNames = activeCharacterNames.map { it.trim().lowercase() }.toSet()
+        val anchors = characters.filter { character ->
+            character.name.trim().lowercase() in activeNames &&
+                (listOf(character.name) + character.aliases).any { candidate ->
+                    candidate.isNotBlank() && Regex(
+                        """(?iu)(?<![\p{L}\p{N}])__NAME__(?![\p{L}\p{N}])""".replace("__NAME__", Regex.escape(candidate))
+                    ).containsMatchIn(currentPlayerAction)
+                }
+        }.distinctBy { it.id }.mapNotNull { character ->
+            val speakerNames = (listOf(character.name) + character.aliases).map { it.trim() }
             val reply = previousTurnNpcReplies.lastOrNull { (speaker, text) ->
-                speaker.equals(name, ignoreCase = true) && text.isNotBlank()
+                speakerNames.any { it.equals(speaker, ignoreCase = true) } && text.isNotBlank()
             } ?: return@mapNotNull null
-            name to reply.second.trim().take(maxCharsPerReply)
+            character.name to reply.second.trim().take(maxCharsPerReply)
         }
         if (anchors.isEmpty()) return ""
 
