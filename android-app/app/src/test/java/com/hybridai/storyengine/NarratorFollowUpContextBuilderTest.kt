@@ -161,4 +161,22 @@ class NarratorFollowUpContextBuilderTest {
         assertEquals("", result)
     }
 
+    @Test
+    fun enforcesOneTotalQuoteBudgetAcrossSeveralNpcs() {
+        val result = NarratorFollowUpContextBuilder.build(
+            currentPlayerAction = "Liana y Murray, ¿qué queréis decir?",
+            previousTurnNpcReplies = listOf(
+                "Liana" to "L".repeat(100),
+                "Murray" to "M".repeat(100)
+            ),
+            characters = listOf(liana, StoryCharacter(id = "murray", name = "Murray")),
+            activeCharacterNames = listOf("Liana", "Murray"),
+            maxCharsPerReply = 100,
+            maxTotalQuotedChars = 120
+        )
+        assertTrue(result.contains("L".repeat(100)))
+        assertTrue(result.contains("M".repeat(20)))
+        assertTrue(!result.contains("M".repeat(21)))
+    }
+
 }
