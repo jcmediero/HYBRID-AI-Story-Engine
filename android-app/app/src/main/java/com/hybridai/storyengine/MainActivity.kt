@@ -929,7 +929,11 @@ class MainActivity : FragmentActivity() {
                 val previousAssistantMessages = updated
                     .dropLast(if (addUserMessage || replayExistingUserTurn) 1 else 0)
                 val previousNarratorReply = previousAssistantMessages
-                    .lastOrNull { it.role == "assistant" && it.segmentKind != ChatSegmentKind.NARRATOR_ASIDE.key }
+                    .lastOrNull {
+                        it.role == "assistant" &&
+                            it.segmentKind != ChatSegmentKind.NARRATOR_ASIDE.key &&
+                            !NarratorHistorySanitizer.isEmptyAssistantReply(it.toNarratorContextText())
+                    }
                     ?.toNarratorContextText().orEmpty()
                 val sceneLookupAction = promptText.ifBlank {
                     if (isContinuation) updated.lastOrNull { it.role == "user" }?.text.orEmpty() else ""
