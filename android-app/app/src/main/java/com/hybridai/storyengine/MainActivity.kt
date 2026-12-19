@@ -1161,6 +1161,13 @@ class MainActivity : FragmentActivity() {
                     append(narratorPrompt)
                     append("\n\nCONSULTA DE RECUPERACIÓN DE MEMORIA (no se envía literalmente al modelo)\n")
                     append(sceneLookupText)
+                    append("\n\nSELECCIÓN DE CONTEXTO (metadatos no enviados literalmente)\n")
+                    append("Entrada original: ").append(rawCurrentTurnInput).append("\n")
+                    append("Personajes mencionados: ").append(priorityCharacterNames.joinToString().ifBlank { "ninguno" }).append("\n")
+                    append("Personajes presentes: ").append(sceneCharacterNames.joinToString().ifBlank { "ninguno" }).append("\n")
+                    append("Lectores autorizados para memoria: ").append(knowledgeReaderNames.joinToString().ifBlank { "ninguno" }).append("\n")
+                    append("Identidades activas: ").append(activeIdentityNames.joinToString().ifBlank { "ninguna" }).append("\n")
+                    append("Destinatarios privados: ").append(privateInteractionTargets.joinToString().ifBlank { "ninguno" })
                 }
                 val structuredNarratorPayload = encodeStructuredChatPrompt(narratorSystemPrompt, chatMessages)
                 val narratorResult = withContext(Dispatchers.Default) {
@@ -2693,14 +2700,14 @@ private fun StoryChatScreen(
                         ) { Text("Copiar actividad") }
                     }
                     Text(
-                        "El prompt puede contener diálogos y memoria privada. No se guarda en el informe; solo se copia si lo solicitas.",
+                        "La auditoría puede contener diálogos, memoria privada y datos de selección. No se guarda en el informe; solo se copia si lo solicitas.",
                         style = MaterialTheme.typography.labelSmall
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(
                             onClick = { copyToClipboard("Prompt y consulta de recuperación", promptSnapshot) },
                             enabled = promptSnapshot.isNotBlank()
-                        ) { Text("Copiar prompt + consulta") }
+                        ) { Text("Copiar auditoría del prompt") }
                         TextButton(onClick = { diagnosticsDialogOpen = false }) { Text("Cerrar") }
                     }
                 }
