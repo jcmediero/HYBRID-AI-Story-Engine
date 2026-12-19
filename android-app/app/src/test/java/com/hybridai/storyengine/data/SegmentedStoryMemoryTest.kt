@@ -1,6 +1,7 @@
 package com.hybridai.storyengine.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -19,7 +20,8 @@ class SegmentedStoryMemoryTest {
         val result = SegmentedStoryMemory(listOf(protagonist, world))
             .selectForScene("El gremio ofrece apoyo.", maxChars = 1000)
 
-        assertTrue(result.indexOf("Apoyo") < result.indexOf("Pasado"))
+        assertTrue(result.contains("Apoyo"))
+        assertFalse(result.contains("Pasado"))
     }
 
     @Test
@@ -36,7 +38,8 @@ class SegmentedStoryMemoryTest {
         val result = SegmentedStoryMemory(listOf(world, protagonist))
             .selectForScene("mi vida cambió aquella noche.", maxChars = 1000)
 
-        assertTrue(result.indexOf("Historia personal") < result.indexOf("Vida del reino"))
+        assertTrue(result.contains("Historia personal"))
+        assertFalse(result.contains("Vida del reino"))
     }
 
     @Test
@@ -54,7 +57,8 @@ class SegmentedStoryMemoryTest {
         val result = SegmentedStoryMemory(listOf(unrelated, relevant))
             .selectForScene("Busco el mapa Zafiro.", maxChars = 20000)
 
-        assertTrue(result.indexOf("Archivo antiguo") < result.indexOf("Registro menor"))
+        assertTrue(result.contains("Archivo antiguo"))
+        assertFalse(result.contains("Registro menor"))
         assertTrue(result.contains("Zafiro"))
     }
 
@@ -81,6 +85,31 @@ class SegmentedStoryMemoryTest {
         assertTrue(!result.contains("Beta"))
     }
 
+    @Test
+    fun unrelatedPublicWorldAndProtagonistBlocksAreNotRecoveredForAnotherScene() {
+        val memory = SegmentedStoryMemory(
+            listOf(
+                StoryMemoryBlock(
+                    id = "war", category = "world", title = "Guerra de los siglos",
+                    content = "Los demonios combaten a los humanos desde hace siglos.", importance = 5
+                ),
+                StoryMemoryBlock(
+                    id = "origin", category = "protagonist", title = "Origen de Alexander",
+                    content = "Alexander gobierna el continente oriental.", owner = "Alexander", importance = 5
+                )
+            )
+        )
+
+        val result = memory.selectForScene(
+            sceneText = "¿Qué insinúas, Liana?",
+            knownCharacterNames = listOf("Alexander", "Liana"),
+            priorityCharacterNames = listOf("Alexander", "Liana"),
+            characterProfileNames = emptyList(),
+            maxChars = 2000
+        )
+
+        assertTrue(result.isEmpty())
+    }
     @Test
     fun recoveredMemoryPreservesConfirmedUnknownAndHypothesisLevels() {
         val memory = SegmentedStoryMemory(
