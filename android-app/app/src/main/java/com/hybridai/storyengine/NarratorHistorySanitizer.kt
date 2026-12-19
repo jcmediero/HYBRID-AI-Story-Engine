@@ -2,7 +2,7 @@ package com.hybridai.storyengine
 
 internal object NarratorHistorySanitizer {
     fun removeEmptyAssistantRepliesAndAdjacentDuplicatePlayerTurns(messages: List<Pair<String, String>>): List<Pair<String, String>> {
-        val withoutEmptyReplies = messages.filterNot { (role, content) -> role == "assistant" && isEmptyAssistantShell(content) }
+        val withoutEmptyReplies = messages.filterNot { (role, content) -> role == "assistant" && isEmptyAssistantReply(content) }
         val result = mutableListOf<Pair<String, String>>()
         withoutEmptyReplies.forEach { message ->
             val previous = result.lastOrNull()
@@ -13,7 +13,7 @@ internal object NarratorHistorySanitizer {
         return result
     }
 
-    private fun isEmptyAssistantShell(value: String): Boolean {
+    fun isEmptyAssistantReply(value: String): Boolean {
         val remaining = value
             .replace(Regex("""\[\[D:[^\]]+\]\]"""), "")
             .replace("[[/D]]", "")
