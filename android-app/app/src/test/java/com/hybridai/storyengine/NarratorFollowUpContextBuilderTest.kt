@@ -150,4 +150,15 @@ class NarratorFollowUpContextBuilderTest {
         )
         assertTrue(result.contains("Belfish dijo: «Las murallas no resistirán.»"))
     }
+    @Test
+    fun doesNotInjectFollowUpContextForAnNpcOutsideTheActiveScene() {
+        val result = NarratorFollowUpContextBuilder.build(
+            currentPlayerAction = "Liana, ¿qué insinúas?",
+            previousTurnNpcReplies = listOf("Liana" to "La corte está inquieta."),
+            characters = listOf(liana),
+            activeCharacterNames = emptyList()
+        )
+        assertEquals("", result)
+    }
+
 }
