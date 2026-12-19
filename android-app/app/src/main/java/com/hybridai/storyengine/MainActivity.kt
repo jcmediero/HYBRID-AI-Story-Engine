@@ -928,13 +928,18 @@ class MainActivity : FragmentActivity() {
                 }
                 val previousAssistantMessages = updated
                     .dropLast(if (addUserMessage || replayExistingUserTurn) 1 else 0)
-                val previousNarratorReply = previousAssistantMessages
-                    .lastOrNull {
-                        it.role == "assistant" &&
-                            it.segmentKind != ChatSegmentKind.NARRATOR_ASIDE.key &&
-                            !NarratorHistorySanitizer.isEmptyAssistantReply(it.toNarratorContextText())
+                // Follow-up references must come only from the immediately preceding
+                // Narrator response group, never from an older turn or unlabelled prose.
+                val previousTurnStart = previousAssistantMessages.indexOfLast { it.role == "user" } + 1
+                val previousTurnNpcReplies = previousAssistantMessages
+                    .drop(previousTurnStart)
+                    .filter { message ->
+                        message.role == "assistant" &&
+                            message.segmentKind == ChatSegmentKind.CHARACTER_DIALOGUE.key &&
+                            message.speakerName.isNotBlank() &&
+                            message.text.isNotBlank()
                     }
-                    ?.toNarratorContextText().orEmpty()
+                    .map { it.speakerName to it.text }
                 val sceneLookupAction = promptText.ifBlank {
                     if (isContinuation) updated.lastOrNull { it.role == "user" }?.text.orEmpty() else ""
                 }
@@ -1091,7 +1096,7 @@ class MainActivity : FragmentActivity() {
                 )
                 val followUpContext = NarratorFollowUpContextBuilder.build(
                     currentPlayerAction = latestPlayerAction,
-                    previousNarratorReply = previousNarratorReply,
+                    previousTurnNpcReplies = previousTurnNpcReplies,
                     addressedCharacterNames = activeIdentityNames
                 )
                 val turnDirective = listOf(baseTurnDirective, turnControlContext, followUpContext)
