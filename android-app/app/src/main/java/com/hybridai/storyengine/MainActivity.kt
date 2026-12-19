@@ -941,6 +941,10 @@ class MainActivity : FragmentActivity() {
                     if (addUserMessage || replayExistingUserTurn) promptText else latestPlayerAction
                 )
                 val rawCurrentTurnInput = if (addUserMessage || replayExistingUserTurn) promptText else ""
+                val directlyAddressedNpcNames = NarratorTurnControlContextBuilder.directlyAddressedCharacterNames(
+                    characters = story.characters,
+                    currentAction = rawCurrentTurnInput.ifBlank { latestPlayerAction }
+                )
                 val sceneControlInput = rawCurrentTurnInput.ifBlank {
                     if (isContinuation) updated.lastOrNull { it.role == "user" }?.text.orEmpty() else ""
                 }
@@ -1090,7 +1094,8 @@ class MainActivity : FragmentActivity() {
                     currentPlayerAction = latestPlayerAction,
                     previousTurnNpcReplies = previousTurnNpcReplies,
                     characters = story.characters,
-                    activeCharacterNames = activeIdentityNames
+                    activeCharacterNames = activeIdentityNames,
+                    directlyAddressedCharacterNames = directlyAddressedNpcNames
                 )
                 val turnDirective = listOf(baseTurnDirective, turnControlContext, followUpContext)
                     .filter { it.isNotBlank() }
