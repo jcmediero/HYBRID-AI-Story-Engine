@@ -2054,7 +2054,7 @@ class MainActivity : FragmentActivity() {
                                     messages = latestPage.messages
                                     hasOlderMessages = latestPage.hasOlder
                                     diagnosticReport = vault.readDiagnosticReport(story.id)
-                                     diagnosticPromptSnapshot = ""
+                                    diagnosticPromptSnapshot = ""
                                     activityLog = vault.readActivityLog(story.id)
                                     undoMessages = null
                                     undoStoryMemory = null
