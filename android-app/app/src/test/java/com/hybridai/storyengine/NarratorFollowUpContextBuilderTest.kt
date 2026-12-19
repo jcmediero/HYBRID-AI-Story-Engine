@@ -18,7 +18,8 @@ class NarratorFollowUpContextBuilderTest {
                 "Liana" to "Mientras los otros actúan, el momento es solo nuestro. La noche es larga, y el vino no espera."
             ),
             characters = listOf(liana),
-            activeCharacterNames = listOf("Liana")
+            activeCharacterNames = listOf("Liana"),
+            directlyAddressedCharacterNames = listOf("Liana")
         )
         assertTrue(result.contains("Liana dijo:"))
         assertTrue(result.contains("el momento es solo nuestro"))
@@ -34,7 +35,8 @@ class NarratorFollowUpContextBuilderTest {
                 "Murray" to "La frontera carece de suministros."
             ),
             characters = listOf(liana, StoryCharacter(id = "murray", name = "Murray")),
-            activeCharacterNames = listOf("Liana", "Murray")
+            activeCharacterNames = listOf("Liana", "Murray"),
+            directlyAddressedCharacterNames = listOf("Liana", "Murray")
         )
         assertTrue(result.contains("Liana dijo: «La corte está inquieta.»"))
         assertTrue(result.contains("Murray dijo: «La frontera carece de suministros.»"))
@@ -133,7 +135,8 @@ class NarratorFollowUpContextBuilderTest {
             currentPlayerAction = "Bel, ¿qué insinúas?",
             previousTurnNpcReplies = listOf("Belfish" to "Las murallas no resistirán."),
             characters = listOf(character),
-            activeCharacterNames = listOf("Belfish")
+            activeCharacterNames = listOf("Belfish"),
+            directlyAddressedCharacterNames = listOf("Belfish")
         )
         assertTrue(result.contains("Belfish dijo:"))
         assertTrue(result.contains("Las murallas no resistirán."))
@@ -156,7 +159,8 @@ class NarratorFollowUpContextBuilderTest {
             currentPlayerAction = "Liana, ¿qué insinúas?",
             previousTurnNpcReplies = listOf("Liana" to "La corte está inquieta."),
             characters = listOf(liana),
-            activeCharacterNames = emptyList()
+            activeCharacterNames = emptyList(),
+            directlyAddressedCharacterNames = listOf("Liana")
         )
         assertEquals("", result)
     }
@@ -186,7 +190,8 @@ class NarratorFollowUpContextBuilderTest {
             currentPlayerAction = "Azara, ¿que insinuas?",
             previousTurnNpcReplies = listOf("Ázara" to "La frontera arderá antes del alba."),
             characters = listOf(character),
-            activeCharacterNames = listOf("Ázara")
+            activeCharacterNames = listOf("Ázara"),
+            directlyAddressedCharacterNames = listOf("Ázara")
         )
         assertTrue(result.contains("Ázara dijo:"))
     }
