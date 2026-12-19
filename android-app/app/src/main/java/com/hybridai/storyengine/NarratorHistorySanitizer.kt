@@ -1,5 +1,8 @@
 package com.hybridai.storyengine
 
+import java.text.Normalizer
+import java.util.Locale
+
 internal object NarratorHistorySanitizer {
     fun removeEmptyAssistantRepliesAndAdjacentDuplicatePlayerTurns(messages: List<Pair<String, String>>): List<Pair<String, String>> {
         val withoutEmptyReplies = messages.filterNot { (role, content) -> role == "assistant" && isEmptyAssistantReply(content) }
@@ -23,6 +26,12 @@ internal object NarratorHistorySanitizer {
         return remaining.isBlank()
     }
 
+    private val DIACRITICS_PATTERN = Regex("\\p{Mn}+")
+    
     private fun normalizePlayerText(value: String): String =
-        value.lowercase().replace(Regex("""[\p{Punct}¿¡]+"""), " ").replace(Regex("""\s+"""), " ").trim()
+        Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+            .replace(DIACRITICS_PATTERN, "")
+            .replace(Regex("""[\\p{Punct}¿¡]+"""), " ")
+            .replace(Regex("""\\s+"""), " ")
+            .trim()
 }
