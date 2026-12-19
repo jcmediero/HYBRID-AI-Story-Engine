@@ -19,7 +19,7 @@ internal object NarratorFollowUpContextBuilder {
     }
 
     private val FOLLOW_UP_PATTERN = Regex(
-        """(?iu)\b(?:que\s+(?:insinuas|quisiste\s+insinuar|querias\s+decir|quieres\s+decir|has\s+querido\s+decir)|a\s+que\s+te\s+refieres|que\s+significa\s+eso|explica\s+eso|por\s+que\s+(?:dices|has\s+dicho))\b"""
+        """(?iu)\b(?:que\s+(?:insinuas|quisiste\s+insinuar|querias\s+decir|quereis\s+decir|quieres\s+decir|has\s+querido\s+decir)|a\s+que\s+te\s+refieres|que\s+significa\s+eso|explica\s+eso|por\s+que\s+(?:dices|has\s+dicho))\b"""
     )
 
     fun build(
