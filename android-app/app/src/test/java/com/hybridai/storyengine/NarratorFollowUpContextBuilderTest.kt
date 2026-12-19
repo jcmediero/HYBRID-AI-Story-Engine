@@ -64,7 +64,8 @@ class NarratorFollowUpContextBuilderTest {
                 currentPlayerAction = "Liana, trae el informe.",
                 previousTurnNpcReplies = listOf("Liana" to "Hecho."),
                 characters = listOf(liana),
-                activeCharacterNames = listOf("Liana")
+                activeCharacterNames = listOf("Liana"),
+                directlyAddressedCharacterNames = listOf("Liana")
             )
         )
         assertEquals(
