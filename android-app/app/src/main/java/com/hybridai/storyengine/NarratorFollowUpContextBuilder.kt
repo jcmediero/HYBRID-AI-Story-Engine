@@ -27,14 +27,17 @@ internal object NarratorFollowUpContextBuilder {
         previousTurnNpcReplies: List<Pair<String, String>>,
         characters: List<StoryCharacter>,
         activeCharacterNames: List<String>,
-        maxCharsPerReply: Int = 280
+        maxCharsPerReply: Int = 240,
+        maxTotalQuotedChars: Int = 480
     ): String {
         require(maxCharsPerReply > 0) { "maxCharsPerReply must be positive" }
+        require(maxTotalQuotedChars > 0) { "maxTotalQuotedChars must be positive" }
         val normalizedAction = currentPlayerAction.lowercase()
             .replace("á", "a").replace("é", "e").replace("í", "i").replace("ó", "o").replace("ú", "u")
         if (!FOLLOW_UP_PATTERN.containsMatchIn(normalizedAction)) return ""
 
         val activeNames = activeCharacterNames.map { it.trim().lowercase() }.toSet()
+        var remainingQuotedChars = maxTotalQuotedChars
         val anchors = characters.filter { character ->
             character.name.trim().lowercase() in activeNames &&
                 (listOf(character.name) + character.aliases).any { candidate ->
@@ -43,17 +46,20 @@ internal object NarratorFollowUpContextBuilder {
                     ).containsMatchIn(currentPlayerAction)
                 }
         }.distinctBy { it.id }.mapNotNull { character ->
+            if (remainingQuotedChars <= 0) return@mapNotNull null
             val speakerNames = (listOf(character.name) + character.aliases).map { it.trim() }
             val reply = previousTurnNpcReplies.lastOrNull { (speaker, text) ->
                 speakerNames.any { it.equals(speaker, ignoreCase = true) } && text.isNotBlank()
             } ?: return@mapNotNull null
-            character.name to reply.second.trim().take(maxCharsPerReply)
+            val excerpt = reply.second.trim().take(minOf(maxCharsPerReply, remainingQuotedChars))
+            remainingQuotedChars -= excerpt.length
+            character.name to excerpt
         }
         if (anchors.isEmpty()) return ""
 
         return buildString {
-            append("ACLARACIÓN DE SEGUIMIENTO: el jugador formula una pregunta explícita sobre lo que acaba de decir uno o varios personajes. ")
-            append("Cada personaje debe aclarar únicamente su propia intervención inmediatamente anterior; no atribuyas frases de otro personaje ni inventes antecedentes.")
+            append("SEGUIMIENTO: responde a la pregunta sobre la intervención inmediatamente anterior de cada interlocutor. ")
+            append("No atribuyas a uno la frase de otro ni inventes antecedentes.")
             anchors.forEach { (name, statement) ->
                 append("\n$name dijo: «")
                 append(statement)
