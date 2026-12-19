@@ -82,6 +82,16 @@ internal object NarratorTurnControlContextBuilder {
         "(?:^|[,;]\\s*)([\\p{L}]{3,})(?=\\s*(?:[,!:]|\\s+(?:haz|haced|hagan|ven|venid|venga|acercate|acercaos|escucha|escuchad|responde|responded|informame|informadme|cuentame|contadme|dime|decidme|explicame|explicadme|hablame|habladme)\\b))"
     )
 
+    // Supports a Spanish vocative placed after the question: "¿Qué insinúas, Liana?"
+    // Require a question plus a second-person/interrogative cue to avoid treating
+    // ordinary mentions such as "¿Qué sabes de Liana?" as direct address.
+    private val POSTPOSED_VOCATIVE_QUESTION_CUE_PATTERN = Regex(
+        "\\b(?:que|como|por que|quien|cual|donde|cuando)\\b.{0,80}\\b(?:insinuas|quieres|dices|respondes|explicas|cuentas|propones|sugieres|piensas|crees|opinas|pretendes|buscas|sabes|entiendes|recuerdas|admites|niegas|consideras|recomiendas|ordenas|aconsejas|harias|puedes|necesitas|prefieres|esperas|tienes|eres|estas|vas|ves|has)\\b$"
+    )
+    private val NON_VOCATIVE_TRAILING_WORD_PATTERN = Regex(
+        "\\b(?:a|al|de|del|con|sobre|para|por|en|entre|hacia|contra|el|la|los|las|un|una|unos|unas)\\s*$"
+    )
+
     fun build(
         characters: List<StoryCharacter>,
         history: List<ChatMessage>,
@@ -316,6 +326,19 @@ internal object NarratorTurnControlContextBuilder {
                     name.explicitReference.containsMatchIn(text)
                 ) {
                     matched += prepared.character.id
+                }
+                name.boundary.findAll(text).forEach { nameMatch ->
+                    val trailing = text.substring(nameMatch.range.last + 1)
+                    val prefix = text.substring(0, nameMatch.range.first)
+                        .trim().trimEnd(',', ':', ';').trim()
+                    val isQuestion = '?' in text
+                    if (isQuestion &&
+                        trailing.matches(Regex("""[\\s?!.,;:¡¿]*""")) &&
+                        !NON_VOCATIVE_TRAILING_WORD_PATTERN.containsMatchIn(prefix) &&
+                        POSTPOSED_VOCATIVE_QUESTION_CUE_PATTERN.containsMatchIn(prefix)
+                    ) {
+                        matched += prepared.character.id
+                    }
                 }
             }
         }
