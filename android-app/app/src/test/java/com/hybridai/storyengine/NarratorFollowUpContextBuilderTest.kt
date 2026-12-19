@@ -2,6 +2,7 @@ package com.hybridai.storyengine
 
 import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.ChatSegmentKind
+import com.hybridai.storyengine.data.StoryCharacter
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -15,7 +16,8 @@ class NarratorFollowUpContextBuilderTest {
             previousTurnNpcReplies = listOf(
                 "Liana" to "Mientras los otros actúan, el momento es solo nuestro. La noche es larga, y el vino no espera."
             ),
-            addressedCharacterNames = listOf("Liana")
+            characters = listOf(StoryCharacter(id = "liana", name = "Liana")),
+            activeCharacterNames = listOf("Liana")
         )
         assertTrue(result.contains("Liana dijo:"))
         assertTrue(result.contains("el momento es solo nuestro"))
@@ -30,7 +32,11 @@ class NarratorFollowUpContextBuilderTest {
                 "Liana" to "La corte está inquieta.",
                 "Murray" to "La frontera carece de suministros."
             ),
-            addressedCharacterNames = listOf("Liana", "Murray")
+            characters = listOf(
+                StoryCharacter(id = "liana", name = "Liana"),
+                StoryCharacter(id = "murray", name = "Murray")
+            ),
+            activeCharacterNames = listOf("Liana", "Murray")
         )
         assertTrue(result.contains("Liana dijo: «La corte está inquieta.»"))
         assertTrue(result.contains("Murray dijo: «La frontera carece de suministros.»"))
@@ -43,7 +49,8 @@ class NarratorFollowUpContextBuilderTest {
             NarratorFollowUpContextBuilder.build(
                 currentPlayerAction = "Liana, ¿qué insinúas?",
                 previousTurnNpcReplies = listOf("Murray" to "La frontera está asegurada."),
-                addressedCharacterNames = listOf("Liana")
+                characters = listOf(StoryCharacter(id = "liana", name = "Liana")),
+                activeCharacterNames = listOf("Liana")
             )
         )
     }
@@ -127,5 +134,19 @@ class NarratorFollowUpContextBuilderTest {
         )
         assertTrue(NarratorFollowUpContextBuilder.previousTurnNpcReplies(messages).isEmpty())
     }
+
+
+    @Test
+    fun resolvesPlayerVocativeAndStoredSpeakerAliasToCanonicalCharacter() {
+        val result = NarratorFollowUpContextBuilder.build(
+            currentPlayerAction = "Bel, ¿qué insinúas?",
+            previousTurnNpcReplies = listOf("Belfish" to "Las murallas no resistirán."),
+            characters = listOf(StoryCharacter(id = "belfish", name = "Belfish", aliases = listOf("Bel"))),
+            activeCharacterNames = listOf("Belfish")
+        )
+        assertTrue(result.contains("Belfish dijo:"))
+        assertTrue(result.contains("Las murallas no resistirán."))
+    }
+
 
 }
