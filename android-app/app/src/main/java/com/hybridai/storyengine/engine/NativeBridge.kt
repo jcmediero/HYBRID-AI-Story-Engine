@@ -19,7 +19,7 @@ class NativeBridge {
     external fun nativeWarmup(handle: Long): String
     external fun nativeCountPromptTokens(handle: Long, prompt: String): Int
 
-    external fun nativeGenerate(handle: Long, prompt: String, maxTokens: Int, temperature: Float, callback: NativeGenerationCallback?): String
+    external fun nativeGenerate(handle: Long, prompt: String, maxTokens: Int, temperature: Float, repetitionPenalty: Float, repetitionWindow: Int, callback: NativeGenerationCallback?): String
     external fun nativeSetThreads(handle: Long, generationThreads: Int, batchThreads: Int)
     external fun nativeLastMetrics(): String
     external fun nativeResetCancellation()
