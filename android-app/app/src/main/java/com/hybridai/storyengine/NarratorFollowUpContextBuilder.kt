@@ -7,11 +7,18 @@ internal object NarratorFollowUpContextBuilder {
 
     fun build(currentPlayerAction: String, previousNarratorReply: String, addressedCharacterNames: List<String>, maxChars: Int = 280): String {
         require(maxChars > 0) { "maxChars must be positive" }
-        if (!FOLLOW_UP_PATTERN.containsMatchIn(currentPlayerAction)) return ""
+        val normalizedAction = currentPlayerAction.lowercase()
+            .replace("á", "a").replace("é", "e").replace("í", "i").replace("ó", "o").replace("ú", "u")
+        if (!FOLLOW_UP_PATTERN.containsMatchIn(normalizedAction)) return ""
         val name = addressedCharacterNames.firstOrNull { candidate ->
-            Regex("""(?iu)(?<![\p{L}\p{N}])\${Regex.escape(candidate)}(?![\p{L}\p{N}])""").containsMatchIn(currentPlayerAction)
+            val namePattern = Regex(
+                """(?iu)(?<![\p{L}\p{N}])__NAME__(?![\p{L}\p{N}])""".replace("__NAME__", Regex.escape(candidate))
+            )
+            namePattern.containsMatchIn(currentPlayerAction)
         } ?: return ""
-        val speakerPrefix = Regex("""(?iu)^\s*\${Regex.escape(name)}\s+dijo\s*:\s*""")
+        val speakerPrefix = Regex(
+            """(?iu)^\s*__NAME__\s+dijo\s*:\s*""".replace("__NAME__", Regex.escape(name))
+        )
         val statement = previousNarratorReply.trim().replace(speakerPrefix, "").trim()
         if (statement.isBlank()) return ""
         val bounded = statement.take(maxChars)
