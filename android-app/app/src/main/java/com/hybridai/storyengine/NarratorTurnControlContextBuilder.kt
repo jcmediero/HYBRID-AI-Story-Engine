@@ -333,7 +333,7 @@ internal object NarratorTurnControlContextBuilder {
                         .trim().trimEnd(',', ':', ';').trim()
                     val isQuestion = '?' in text
                     if (isQuestion &&
-                        trailing.matches(Regex("""[\\s?!.,;:¡¿]*""")) &&
+                        trailing.matches(Regex("[\\\\s?!.,;:¡¿]*")) &&
                         !NON_VOCATIVE_TRAILING_WORD_PATTERN.containsMatchIn(prefix) &&
                         POSTPOSED_VOCATIVE_QUESTION_CUE_PATTERN.containsMatchIn(prefix)
                     ) {
