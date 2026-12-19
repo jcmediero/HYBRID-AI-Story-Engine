@@ -179,4 +179,16 @@ class NarratorFollowUpContextBuilderTest {
         assertTrue(!result.contains("M".repeat(21)))
     }
 
+    @Test
+    fun matchesNpcNamesWithoutDependingOnPlayerAccentInput() {
+        val character = StoryCharacter(id = "azara", name = "Ázara")
+        val result = NarratorFollowUpContextBuilder.build(
+            currentPlayerAction = "Azara, ¿que insinuas?",
+            previousTurnNpcReplies = listOf("Ázara" to "La frontera arderá antes del alba."),
+            characters = listOf(character),
+            activeCharacterNames = listOf("Ázara")
+        )
+        assertTrue(result.contains("Ázara dijo:"))
+    }
+
 }
