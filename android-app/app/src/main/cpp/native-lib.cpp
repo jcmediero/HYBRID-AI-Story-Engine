@@ -505,9 +505,10 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeCountPromptTokens(
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
-    JNIEnv * env, jobject, jlong handle, jstring prompt, jint max_tokens, jfloat temperature, jobject callback) {
+    JNIEnv * env, jobject, jlong handle, jstring prompt, jint max_tokens, jfloat temperature,
+    jfloat repetition_penalty, jint repetition_window, jobject callback) {
 #ifndef HYBRID_WITH_LLAMA_CPP
-    (void)handle; (void)prompt; (void)max_tokens; (void)temperature; (void)callback;
+    (void)handle; (void)prompt; (void)max_tokens; (void)temperature; (void)repetition_penalty; (void)repetition_window; (void)callback;
     return to_java(env, "HYBRID_NATIVE_ERROR: llama.cpp no está integrado; no se puede generar texto.");
 #else
     const auto request_started = std::chrono::steady_clock::now();
@@ -577,6 +578,14 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         const float safe_temperature = std::clamp(static_cast<float>(temperature), 0.05f, 1.5f);
         llama_sampler_chain_add(s.sampler, llama_sampler_init_top_k(40));
         llama_sampler_chain_add(s.sampler, llama_sampler_init_top_p(0.90f, 1));
+        const float safe_repetition_penalty = std::clamp(static_cast<float>(repetition_penalty), 1.0f, 1.25f);
+        const int safe_repetition_window = std::clamp(static_cast<int>(repetition_window), 0, 512);
+        if (safe_repetition_window > 0 && safe_repetition_penalty > 1.0f) {
+            // Top-k/top-p narrow the candidate set before the history-aware penalty.
+            llama_sampler_chain_add(s.sampler, llama_sampler_init_penalties(
+                llama_vocab_n_tokens(s.vocab), safe_repetition_window,
+                safe_repetition_penalty, 0.0f, 0.0f));
+        }
         llama_sampler_chain_add(s.sampler, llama_sampler_init_temp(safe_temperature));
         llama_sampler_chain_add(s.sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
         // Reuse only an exact token prefix. Keep one token less than the common
@@ -750,6 +759,8 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             " · rendimiento prefill " + std::to_string(decode_tokens_per_second) + " tokens/s" +
             " · preparación fuera de decode " + std::to_string(prefill_overhead_us) + " us" +
             " · diagnóstico KV: " + cache_diagnostic +
+            " · penalización de repetición: " + std::to_string(safe_repetition_penalty) +
+            "/" + std::to_string(safe_repetition_window) + " tokens" +
             " · backend ARM: " + g_kleidiai_runtime_info;
         s.cached_prompt_tokens = tokens;
         s.cache_valid = true;
@@ -770,6 +781,8 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
                 reached_limit = false;
                 break;
             }
+            // History-aware samplers must be told which sampled token was accepted.
+            llama_sampler_accept(s.sampler, token);
             ++generated_tokens;
             if (request_to_first_token_ms < 0) {
                 request_to_first_token_ms = std::chrono::duration_cast<std::chrono::milliseconds>(

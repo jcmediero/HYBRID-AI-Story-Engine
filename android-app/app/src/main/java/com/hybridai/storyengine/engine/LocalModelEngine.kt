@@ -325,6 +325,8 @@ class NativeLlamaEngine(
                     prompt,
                     roleMaxTokens.coerceIn(1, 4096),
                     temperature,
+                    repetitionPenalty = if (role == EngineRole.NARRATOR) 1.08f else 1.0f,
+                    repetitionWindow = if (role == EngineRole.NARRATOR) 256 else 0,
                     callback
                 )
             } finally {
