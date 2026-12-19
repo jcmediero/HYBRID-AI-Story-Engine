@@ -69,11 +69,11 @@ internal object NarratorFollowUpContextBuilder {
             append("\nResponde directamente a la pregunta, mantén la voz y el conocimiento de cada personaje y no cambies de tema.")
         }
     }
+
     private val DIACRITICS_PATTERN = Regex("\\p{Mn}+")
 
     private fun normalize(value: String): String =
         Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD)
             .replace(DIACRITICS_PATTERN, "")
             .trim()
-
 }
