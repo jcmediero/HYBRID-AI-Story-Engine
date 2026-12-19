@@ -7,18 +7,61 @@ import java.text.Normalizer
 import java.util.Locale
 
 internal object NarratorFollowUpContextBuilder {
-    fun previousTurnNpcReplies(messages: List<ChatMessage>): List<Pair<String, String>> {
-        val previousTurnUserIndex = messages.indexOfLast { it.role == "user" }
-        if (previousTurnUserIndex < 0) return emptyList()
-        return messages.drop(previousTurnUserIndex + 1)
-            .filter { message ->
-                message.role == "assistant" &&
-                    message.segmentKind == ChatSegmentKind.CHARACTER_DIALOGUE.key &&
-                    message.speakerName.isNotBlank() &&
-                    message.text.isNotBlank()
+    fun previousTurnNpcReplies(
+        messages: List<ChatMessage>,
+        currentPlayerAction: String = ""
+    ): List<Pair<String, String>> {
+        fun repliesBetween(startExclusive: Int, endExclusive: Int): List<Pair<String, String>> =
+            messages.subList(startExclusive + 1, endExclusive).mapNotNull { message ->
+                if (
+                    message.role != "assistant" ||
+                    message.segmentKind != ChatSegmentKind.CHARACTER_DIALOGUE.key ||
+                    message.speakerName.isBlank() ||
+                    message.text.isBlank() ||
+                    NarratorHistorySanitizer.isEmptyAssistantReply(message.text)
+                ) null else message.speakerName to message.text
             }
-            .map { it.speakerName to it.text }
+
+        var userIndex = messages.indexOfLast { it.role == "user" }
+        if (userIndex < 0) return emptyList()
+        var endExclusive = messages.size
+
+        while (userIndex >= 0) {
+            val replies = repliesBetween(userIndex, endExclusive)
+            if (replies.isNotEmpty()) return replies
+
+            // A repeated player question after an empty Narrator bubble is a retry,
+            // not a new conversational subject. Walk back only across that exact
+            // failed retry boundary to recover the NPC statement being clarified.
+            val previousPlayerAction = messages[userIndex].text
+            if (
+                currentPlayerAction.isBlank() ||
+                normalizePlayerAction(previousPlayerAction) != normalizePlayerAction(currentPlayerAction)
+            ) return emptyList()
+
+            val failedAttempt = messages.subList(userIndex + 1, endExclusive)
+            if (
+                failedAttempt.isEmpty() ||
+                failedAttempt.any { message ->
+                    message.role != "assistant" ||
+                        !NarratorHistorySanitizer.isEmptyAssistantReply(message.text)
+                }
+            ) return emptyList()
+
+            endExclusive = userIndex
+            userIndex = messages.subList(0, endExclusive).indexOfLast { it.role == "user" }
+        }
+        return emptyList()
     }
+
+    private fun normalizePlayerAction(value: String): String =
+        Normalizer.normalize(value, Normalizer.Form.NFD)
+            .replace(DIACRITICS_PATTERN, "")
+            .lowercase(Locale.ROOT)
+            .replace(Regex("""\\([^()]*\\)"""), " ")
+            .replace(Regex("""[^\\p{L}\\p{N}]+"""), " ")
+            .replace(Regex("""\\s+"""), " ")
+            .trim()
 
     private val FOLLOW_UP_PATTERN = Regex(
         """(?iu)\b(?:que\s+(?:insinuas|quisiste\s+insinuar|querias\s+decir|quereis\s+decir|quieres\s+decir|has\s+querido\s+decir)|a\s+que\s+te\s+refieres|que\s+significa\s+eso|explica\s+eso|por\s+que\s+(?:dices|has\s+dicho))\b"""
