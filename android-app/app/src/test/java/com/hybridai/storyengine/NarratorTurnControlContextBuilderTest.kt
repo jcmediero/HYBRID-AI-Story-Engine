@@ -806,7 +806,9 @@ class NarratorTurnControlContextBuilderTest {
 
         assertTrue(context.contains("FUERA DE ESCENA"))
         assertTrue(context.contains("Murray"))
-        @Test
+    }
+
+    @Test
     fun postposedVocativeQuestionRoutesTheNamedNpcWithOrWithoutComma() {
         listOf(
             "¿Qué insinúas, Liana?",
@@ -849,7 +851,5 @@ class NarratorTurnControlContextBuilderTest {
         assertFalse(context.contains("INTERLOCUTORES DIRECTOS"))
         assertTrue(context.contains("FUERA DE ESCENA"))
     }
-
-}
 
 }
