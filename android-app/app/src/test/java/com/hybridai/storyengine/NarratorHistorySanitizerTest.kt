@@ -76,4 +76,37 @@ class NarratorHistorySanitizerTest {
             NarratorHistorySanitizer.removeEmptyAssistantRepliesAndAdjacentDuplicatePlayerTurns(input)
         )
     }
+
+    @Test
+    fun identicalNpcSentencesAreNotDeduplicatedAcrossDifferentSpeakers() {
+        val murrayKey = NarratorHistorySanitizer.assistantSentenceDeduplicationKey(
+            ChatSegmentKind.CHARACTER_DIALOGUE.key, "murray-id", "Murray", "el enemigo avanza"
+        )
+        val belfishKey = NarratorHistorySanitizer.assistantSentenceDeduplicationKey(
+            ChatSegmentKind.CHARACTER_DIALOGUE.key, "belfish-id", "Belfish", "el enemigo avanza"
+        )
+        assertEquals(false, murrayKey == belfishKey)
+    }
+
+    @Test
+    fun identicalNpcSentencesRemainDeduplicableForTheSameSpeaker() {
+        val first = NarratorHistorySanitizer.assistantSentenceDeduplicationKey(
+            ChatSegmentKind.CHARACTER_DIALOGUE.key, "murray-id", "Murray", "el enemigo avanza"
+        )
+        val repeated = NarratorHistorySanitizer.assistantSentenceDeduplicationKey(
+            ChatSegmentKind.CHARACTER_DIALOGUE.key, "murray-id", "Murray", "el enemigo avanza"
+        )
+        assertEquals(first, repeated)
+    }
+
+    @Test
+    fun narratorSentencesKeepASeparateDeduplicationScopeFromNpcDialogue() {
+        val narratorKey = NarratorHistorySanitizer.assistantSentenceDeduplicationKey(
+            ChatSegmentKind.NARRATION.key, "", "", "el enemigo avanza"
+        )
+        val npcKey = NarratorHistorySanitizer.assistantSentenceDeduplicationKey(
+            ChatSegmentKind.CHARACTER_DIALOGUE.key, "murray-id", "Murray", "el enemigo avanza"
+        )
+        assertEquals(false, narratorKey == npcKey)
+    }
 }
