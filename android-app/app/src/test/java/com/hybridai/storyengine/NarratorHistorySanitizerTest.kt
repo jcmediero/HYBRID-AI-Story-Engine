@@ -38,4 +38,17 @@ class NarratorHistorySanitizerTest {
 
         assertEquals(4, NarratorHistorySanitizer.removeEmptyAssistantRepliesAndAdjacentDuplicatePlayerTurns(input).size)
     }
+    @Test
+    fun collapsesEquivalentPlayerTurnsDespiteAccentAndPunctuationDifferences() {
+        val input = listOf(
+            "user" to "¿Qué insinúas, Liana?",
+            "assistant" to "Liana dijo:",
+            "user" to "Que insinuas Liana!"
+        )
+        assertEquals(
+            listOf("user" to "Que insinuas Liana!"),
+            NarratorHistorySanitizer.removeEmptyAssistantRepliesAndAdjacentDuplicatePlayerTurns(input)
+        )
+    }
+
 }
