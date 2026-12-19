@@ -74,7 +74,8 @@ class NarratorFollowUpContextBuilderTest {
                 currentPlayerAction = "Liana, ¿qué insinúas?",
                 previousTurnNpcReplies = emptyList(),
                 characters = listOf(liana),
-                activeCharacterNames = listOf("Liana")
+                activeCharacterNames = listOf("Liana"),
+                directlyAddressedCharacterNames = listOf("Liana")
             )
         )
     }
@@ -85,7 +86,8 @@ class NarratorFollowUpContextBuilderTest {
             currentPlayerAction = "Liana, ¿qué querías decir?",
             previousTurnNpcReplies = listOf("Liana" to "La corte está inquieta."),
             characters = listOf(liana),
-            activeCharacterNames = listOf("Liana")
+            activeCharacterNames = listOf("Liana"),
+                directlyAddressedCharacterNames = listOf("Liana")
         )
         assertTrue(result.isNotBlank())
     }
