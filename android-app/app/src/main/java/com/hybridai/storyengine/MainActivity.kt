@@ -931,7 +931,10 @@ class MainActivity : FragmentActivity() {
                 // Follow-up references are selected from the immediately preceding
                 // Narrator response group, never from older turns or unlabelled prose.
                 val previousTurnNpcReplies =
-                    NarratorFollowUpContextBuilder.previousTurnNpcReplies(previousAssistantMessages)
+                    NarratorFollowUpContextBuilder.previousTurnNpcReplies(
+                        messages = previousAssistantMessages,
+                        currentPlayerAction = latestPlayerAction
+                    )
                 val sceneLookupAction = promptText.ifBlank {
                     if (isContinuation) updated.lastOrNull { it.role == "user" }?.text.orEmpty() else ""
                 }
