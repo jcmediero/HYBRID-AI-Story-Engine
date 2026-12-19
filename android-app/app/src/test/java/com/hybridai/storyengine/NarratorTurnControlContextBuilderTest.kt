@@ -808,4 +808,48 @@ class NarratorTurnControlContextBuilderTest {
         assertTrue(context.contains("Murray"))
     }
 
+    @Test
+    fun postposedVocativeQuestionRoutesTheNamedNpcWithOrWithoutComma() {
+        listOf(
+            "¿Qué insinúas, Liana?",
+            "que insinuas liana?"
+        ).forEach { question ->
+            val context = NarratorTurnControlContextBuilder.build(
+                characters = characters,
+                history = emptyList(),
+                currentAction = question,
+                rawCurrentInput = question
+            )
+            assertTrue("No se resolvió el vocativo pospuesto: $question", context.contains("INTERLOCUTORES DIRECTOS: Liana"))
+            assertTrue(context.contains("[[D:Liana]]respuesta propia de Liana[[/D]]"))
+        }
+    }
+
+    @Test
+    fun questionAboutNpcDoesNotMistakeTheNpcForTheAddressee() {
+        listOf(
+            "¿Qué sabes de Liana?",
+            "¿Qué le ocurrió a Liana?"
+        ).forEach { question ->
+            val context = NarratorTurnControlContextBuilder.build(
+                characters = characters,
+                history = emptyList(),
+                currentAction = question,
+                rawCurrentInput = question
+            )
+            assertFalse("Una mención como objeto no debe crear interlocutor: $question", context.contains("INTERLOCUTORES DIRECTOS"))
+        }
+    }
+
+    @Test
+    fun postposedVocativeDoesNotBringBackAnNpcExplicitlyOutOfScene() {
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = "Liana se marcha por el pasillo.")),
+            currentAction = "¿Qué insinúas, Liana?"
+        )
+        assertFalse(context.contains("INTERLOCUTORES DIRECTOS"))
+        assertTrue(context.contains("FUERA DE ESCENA"))
+    }
+
 }

@@ -931,7 +931,10 @@ class MainActivity : FragmentActivity() {
                 val previousNarratorReply = previousAssistantMessages
                     .lastOrNull { it.role == "assistant" && it.segmentKind != ChatSegmentKind.NARRATOR_ASIDE.key }
                     ?.toNarratorContextText().orEmpty()
-                val sceneLookupText = SceneMemoryContextBuilder.build(promptText, previousNarratorReply)
+                val sceneLookupAction = promptText.ifBlank {
+                    if (isContinuation) updated.lastOrNull { it.role == "user" }?.text.orEmpty() else ""
+                }
+                val sceneLookupText = SceneMemoryContextBuilder.build(sceneLookupAction)
                 val priorityCharacterNames = CharacterCatalogContextBuilder.mentionedCanonicalNames(
                     story,
                     if (addUserMessage || replayExistingUserTurn) promptText else latestPlayerAction
@@ -1235,7 +1238,16 @@ class MainActivity : FragmentActivity() {
                     append("Memoria segmentada: bloques almacenados=${memoryArchiveForTurn.blocks.size}; caracteres recuperados=${selectedMemoryBlocks.length}; caracteres finalmente inyectados=${promptBudgetResult.parts.selectedMemoryBlocks.length}; selección semántica local, presupuesto inicial=${NarratorKnowledgeContextBuilder.DEFAULT_MAX_CHARS} caracteres.\n")
                     append("Identidad NPC: menciones exactas=${priorityCharacterNames.joinToString().ifBlank { "ninguna" }}; destinatarios directos=${Regex("INTERLOCUTORES DIRECTOS: ([^\\r\n.]+)").find(turnControlContext)?.groupValues?.get(1).orEmpty().ifBlank { "ninguno" }}; presentes=${sceneCharacterNames.joinToString().ifBlank { "ninguno" }}; identidades inyectadas=${activeIdentityNames.joinToString().ifBlank { "ninguna" }} (${promptBudgetResult.parts.identities.length} caracteres); modo privado=${privateInteractionTargets.joinToString().ifBlank { "no" }}; catálogo de reserva=${characterCatalogContext.length} caracteres.\n")
                     append("Fuentes reales del prompt (caracteres): ${promptSections.entries.joinToString { "${it.key}:${it.value.length}" }}.\n")
-                    append("Consulta de recuperación: ${sceneLookupText.length} caracteres; intervención actual=${promptText.length}; respuesta Narrador previa=${previousNarratorReply.length}. La respuesta previa participa en la selección de memoria, pero no se inyecta como sección adicional.\n")
+                    val promptSourceCharacterCount = promptSections.values.sumOf { it.length }
+                    val promptStructureCharacterCount = (narratorPrompt.length - promptSourceCharacterCount).coerceAtLeast(0)
+                    append("Desglose de caracteres: fuentes=")
+                        .append(promptSourceCharacterCount)
+                        .append("; estructura y etiquetas=")
+                        .append(promptStructureCharacterCount)
+                        .append("; total=")
+                        .append(narratorPrompt.length)
+                        .append(".\n")
+                    append("Consulta de recuperación: ${sceneLookupText.length} caracteres; acción de jugador usada=${sceneLookupAction.length}; respuesta Narrador previa=${previousNarratorReply.length}. La respuesta previa no se utiliza para seleccionar memoria; permanece disponible en el historial.\n")
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, plainAnswer, 8)}; por fuente real=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre fuentes reales (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
                     append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(plainAnswer)}.\n")

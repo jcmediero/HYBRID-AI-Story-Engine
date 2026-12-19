@@ -86,7 +86,8 @@ data class SegmentedStoryMemory(
         characterProfileNames: List<String>? = null
     ): String {
         if (blocks.isEmpty()) return ""
-        val queryTokens = tokenize(sceneText)
+        val characterNameTokens = knownCharacterNames.flatMap(::tokenize).toSet()
+        val queryTokens = tokenize(sceneText) - characterNameTokens
         val hasProtagonistCue = Regex(
             """(?iu)(?<![\p{L}\p{N}])(?:yo|mi|mis|recuerdo|recordé|recordaba|pasado|infancia|familia|madre|padre|hermana|hermano|origen)(?![\p{L}\p{N}])"""
         ).containsMatchIn(sceneText)
@@ -145,7 +146,16 @@ data class SegmentedStoryMemory(
                 else -> false
             }
         }
-        val rankedByScore = eligibleBlocks.map { block ->
+        // The latest authorized location remains a temporal anchor. Other blocks
+        // must match the current player-authored query or an explicit retrieval
+        // rule; importance and recency alone do not make a block relevant.
+        val latestLocationId = eligibleBlocks
+            .filter { it.category.trim().equals("location", ignoreCase = true) }
+            .maxWithOrNull(
+                compareBy<StoryMemoryBlock> { it.updatedAt }
+                    .thenBy { blocks.indexOf(it) }
+            )?.id
+        val rankedByScore = eligibleBlocks.mapNotNull { block ->
             // Search beyond the opening paragraph: long memories often place a key
             // name or event well after the first 1,800 characters.
             val searchable = (
@@ -161,6 +171,18 @@ data class SegmentedStoryMemory(
             val category = block.category.trim().lowercase()
             val priorityCharacter = category == "character" &&
                 block.owner.trim().lowercase() in priorityOwners
+            val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
+            val genericSharedCharacter = category == "character" &&
+                block.owner.isBlank() && readers.isEmpty()
+            val priorityLocation = category == "location" && block.id == latestLocationId
+            val protagonistCueMatch = category == "protagonist" && hasProtagonistCue
+            val authorizedPrivateKnowledge = category in setOf("relationship", "secret", "knowledge") &&
+                (readers.any { it in priorityOwners } ||
+                    (category == "relationship" && block.legacyRelationship))
+            val namedCharacterProfile = category == "character" && namedCharacter
+            val relevant = overlap > 0 || priorityCharacter || namedCharacterProfile ||
+                genericSharedCharacter || priorityLocation || protagonistCueMatch || authorizedPrivateKnowledge
+            if (!relevant) return@mapNotNull null
             val categoryBoost = when (category) {
                 "character" -> when {
                     priorityCharacter -> 50
@@ -348,9 +370,28 @@ data class SegmentedStoryMemory(
         private const val MAX_PRIORITY_LOCATION_CHARS = 320
         private const val MAX_BLOCKS = 500
 
+        private val SPANISH_STOPWORDS = setOf(
+            "a", "al", "algo", "algunas", "algunos", "ante", "antes", "aquel", "aquella", "aquello",
+            "aquellas", "aquellos", "asi", "aun", "aunque", "bajo", "bien", "cada", "casi", "como",
+            "con", "contra", "cual", "cuales", "cuando", "cuanto", "cuanta", "cuantos", "cuantas",
+            "cómo", "cuál", "cuáles", "cuándo", "cuánto", "cuánta", "cuántos", "cuántas",
+            "de", "del", "desde", "donde", "durante", "dónde", "e", "el", "ella", "ellas", "ello",
+            "ellos", "en", "entre", "era", "eran", "eras", "eres", "es", "esa", "esas", "ese",
+            "eso", "esos", "esta", "estaba", "estaban", "estado", "estas", "este", "esto", "estos",
+            "fue", "fueron", "ha", "habia", "habian", "habra", "han", "hasta", "hay", "la", "las",
+            "le", "les", "lo", "los", "mas", "me", "mi", "mis", "mucho", "muchos", "muy", "nada",
+            "ni", "no", "nos", "nosotros", "nuestra", "nuestras", "nuestro", "nuestros", "o", "os",
+            "otra", "otras", "otro", "otros", "para", "pero", "poco", "por", "porque", "que", "quien",
+            "quienes", "qué", "quién", "quiénes", "se", "sea", "sean", "ser", "si", "sin", "sobre",
+            "son", "su", "sus", "te", "tiene", "tienen", "todo", "todos", "tu", "tus", "un", "una",
+            "uno", "unos", "unas", "y", "ya"
+        )
+
         private fun tokenize(value: String): Set<String> =
             Regex("""[\p{L}\p{N}]{3,}""").findAll(value.lowercase())
-                .map { it.value }.toSet()
+                .map { it.value }
+                .filterNot { it in SPANISH_STOPWORDS }
+                .toSet()
 
         private fun stableId(category: String, owner: String, title: String): String =
             UUID.nameUUIDFromBytes("$category|$owner|$title".toByteArray(StandardCharsets.UTF_8)).toString()
