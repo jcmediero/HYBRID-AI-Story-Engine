@@ -2,8 +2,37 @@ package com.hybridai.storyengine
 
 import java.text.Normalizer
 import java.util.Locale
+import com.hybridai.storyengine.data.ChatSegmentKind
 
 internal object NarratorHistorySanitizer {
+
+    /**
+     * Repeated assistant sentences may be collapsed only inside the same narrative
+     * voice. NPC dialogue must never be deduplicated against another character.
+     */
+    fun assistantSentenceDeduplicationKey(
+        segmentKind: String,
+        speakerId: String,
+        speakerName: String,
+        normalizedSentence: String
+    ): String {
+        val speaker = when (ChatSegmentKind.fromKey(segmentKind)) {
+            ChatSegmentKind.CHARACTER_DIALOGUE ->
+                "character:${speakerId.ifBlank { normalizeSpeakerName(speakerName) }}"
+            ChatSegmentKind.NARRATOR_CHARACTER ->
+                "narrator-character:${speakerId.ifBlank { normalizeSpeakerName(speakerName) }}"
+            ChatSegmentKind.NARRATOR_ASIDE ->
+                "narrator-aside:${speakerId.ifBlank { normalizeSpeakerName(speakerName) }}"
+            else -> "narration"
+        }
+        return "$speaker|${normalizedSentence}"
+    }
+
+    private fun normalizeSpeakerName(value: String): String =
+        Normalizer.normalize(value.trim().lowercase(Locale.ROOT), Normalizer.Form.NFD)
+            .replace(DIACRITICS_PATTERN, "")
+            .replace(Regex("""\\s+"""), " ")
+
     fun removeEmptyAssistantRepliesAndAdjacentDuplicatePlayerTurns(messages: List<Pair<String, String>>): List<Pair<String, String>> {
         val result = mutableListOf<Pair<String, String>>()
         var emptyAssistantBetweenDuplicateUsers = false
