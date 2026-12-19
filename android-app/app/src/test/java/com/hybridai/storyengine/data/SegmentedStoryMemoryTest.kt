@@ -36,7 +36,7 @@ class SegmentedStoryMemoryTest {
         )
 
         val result = SegmentedStoryMemory(listOf(world, protagonist))
-            .selectForScene("mi vida cambió aquella noche.", maxChars = 1000)
+            .selectForScene("mi origen cambió aquella noche.", maxChars = 1000)
 
         assertTrue(result.contains("Historia personal"))
         assertFalse(result.contains("Vida del reino"))
