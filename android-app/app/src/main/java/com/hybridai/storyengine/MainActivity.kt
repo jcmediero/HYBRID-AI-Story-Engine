@@ -1259,7 +1259,7 @@ class MainActivity : FragmentActivity() {
                         .append("; total=")
                         .append(narratorPrompt.length)
                         .append(".\n")
-                    append("Consulta de recuperación: ${sceneLookupText.length} caracteres; acción de jugador usada=${sceneLookupAction.length}; respuesta Narrador previa=${previousNarratorReply.length}. La respuesta previa no se utiliza para seleccionar memoria; permanece disponible en el historial.\n")
+                    append("Consulta de recuperación: ${sceneLookupText.length} caracteres; acción de jugador usada=${sceneLookupAction.length}; diálogo NPC tipado del turno previo=${previousTurnNpcReplies.sumOf { it.second.length }} caracteres. Este antecedente solo se usa para resolver preguntas de seguimiento y no para seleccionar memoria.\n")
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, plainAnswer, 8)}; por fuente real=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre fuentes reales (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
                     append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(plainAnswer)}.\n")
