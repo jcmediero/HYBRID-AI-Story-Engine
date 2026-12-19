@@ -145,7 +145,16 @@ data class SegmentedStoryMemory(
                 else -> false
             }
         }
-        val rankedByScore = eligibleBlocks.map { block ->
+        // The latest authorized location remains a temporal anchor. Other blocks
+        // must match the current player-authored query or an explicit retrieval
+        // rule; importance and recency alone do not make a block relevant.
+        val latestLocationId = eligibleBlocks
+            .filter { it.category.trim().equals("location", ignoreCase = true) }
+            .maxWithOrNull(
+                compareBy<StoryMemoryBlock> { it.updatedAt }
+                    .thenBy { blocks.indexOf(it) }
+            )?.id
+        val rankedByScore = eligibleBlocks.mapNotNull { block ->
             // Search beyond the opening paragraph: long memories often place a key
             // name or event well after the first 1,800 characters.
             val searchable = (
@@ -161,6 +170,14 @@ data class SegmentedStoryMemory(
             val category = block.category.trim().lowercase()
             val priorityCharacter = category == "character" &&
                 block.owner.trim().lowercase() in priorityOwners
+            val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
+            val genericSharedCharacter = category == "character" &&
+                block.owner.isBlank() && readers.isEmpty()
+            val priorityLocation = category == "location" && block.id == latestLocationId
+            val protagonistCueMatch = category == "protagonist" && hasProtagonistCue
+            val relevant = overlap > 0 || priorityCharacter || genericSharedCharacter ||
+                priorityLocation || protagonistCueMatch
+            if (!relevant) return@mapNotNull null
             val categoryBoost = when (category) {
                 "character" -> when {
                     priorityCharacter -> 50
