@@ -99,6 +99,7 @@ class NarratorFollowUpContextBuilderTest {
             previousTurnNpcReplies = listOf("Liana" to "x".repeat(500)),
             characters = listOf(liana),
             activeCharacterNames = listOf("Liana"),
+            directlyAddressedCharacterNames = listOf("Liana"),
             maxCharsPerReply = 40
         )
         assertTrue(result.contains("x".repeat(40)))
@@ -180,6 +181,7 @@ class NarratorFollowUpContextBuilderTest {
             ),
             characters = listOf(liana, StoryCharacter(id = "murray", name = "Murray")),
             activeCharacterNames = listOf("Liana", "Murray"),
+            directlyAddressedCharacterNames = listOf("Liana", "Murray"),
             maxCharsPerReply = 100,
             maxTotalQuotedChars = 120
         )
