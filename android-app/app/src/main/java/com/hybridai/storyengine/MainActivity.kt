@@ -185,6 +185,7 @@ class MainActivity : FragmentActivity() {
     var downloadProgress by remember { mutableStateOf(0f) }
     var notice by remember { mutableStateOf("Preparando los modelos integrados. Las conversaciones se guardan cifradas en este dispositivo.") }
     var diagnosticReport by remember { mutableStateOf("") }
+    var diagnosticPromptSnapshot by remember { mutableStateOf("") }
     var activityLog by remember { mutableStateOf(emptyList<ActivityLogEntry>()) }
 
     fun recordActivity(storyId: String, event: String, details: String = "") {
@@ -815,6 +816,7 @@ class MainActivity : FragmentActivity() {
         busy = true
         generationScope.launch {
             diagnosticReport = ""
+            diagnosticPromptSnapshot = ""
             streamingText = ""
             streamingStatus = "Guardando conversación…"
             var narratorPhase = false
@@ -905,14 +907,6 @@ class MainActivity : FragmentActivity() {
                 } else {
                     updated
                 }).takeLast(NarratorHistoryContextBuilder.DEFAULT_MAX_MESSAGES)
-                val recent = promptHistoryMessages.joinToString("\n") { message ->
-                    val excerpt = if (message.role == "user") {
-                        removePersonalityOnlyParentheticalInstructions(message.text)
-                    } else {
-                        message.text
-                    }
-                    if (message.role == "assistant") message.toNarratorContextText(excerpt) else "JUGADOR: $excerpt"
-                }.takeLast(NarratorHistoryContextBuilder.DEFAULT_MAX_CHARS)
                 val latestPlayerAction = if (addUserMessage || replayExistingUserTurn) {
                     Regex("""\([^()]*\)""").replace(promptText, " ")
                         .replace(Regex("""\s+"""), " ").trim().let { excerptPlayerActionForPrompt(it) }
@@ -1162,6 +1156,12 @@ class MainActivity : FragmentActivity() {
                         append(role.uppercase()).append(": ").append(content).append("\n")
                     }
                 }
+                diagnosticPromptSnapshot = buildString {
+                    append("PROMPT ENVIADO (representación legible de los mensajes estructurados)\n")
+                    append(narratorPrompt)
+                    append("\n\nCONSULTA DE RECUPERACIÓN DE MEMORIA (no se envía literalmente al modelo)\n")
+                    append(sceneLookupText)
+                }
                 val structuredNarratorPayload = encodeStructuredChatPrompt(narratorSystemPrompt, chatMessages)
                 val narratorResult = withContext(Dispatchers.Default) {
                     engine.generateWithMetrics(
@@ -1193,46 +1193,24 @@ class MainActivity : FragmentActivity() {
                 streamingText = ""
                 streamingStatus = ""
                 check(plainAnswer.isNotBlank()) { "El modelo no ha devuelto texto narrativo válido. Comprueba el GGUF y vuelve a intentarlo." }
-                val promptSections = linkedMapOf<String, String>()
-                promptSections["FICHA"] = listOf(
-                    "TÍTULO: ${story.title.take(100)}",
-                    story.premise.takeIf { it.isNotBlank() }?.let { "PREMISA: ${it.take(700)}" },
-                    story.characterName.takeIf { it.isNotBlank() }?.let { "PROTAGONISTA: $it" },
-                    story.characterDescription.takeIf { it.isNotBlank() }?.let { "DESCRIPCIÓN: ${it.take(700)}" },
-                    story.characterBackground.takeIf { it.isNotBlank() }?.let { "TRASFONDO: ${it.take(700)}" }
-                ).filterNotNull().joinToString("\n")
-                if (promptBudgetResult.parts.continuity.isNotBlank()) {
-                    promptSections["CONTINUIDAD"] = promptBudgetResult.parts.continuity
-                }
-                if (promptBudgetResult.parts.selectedMemoryBlocks.isNotBlank()) {
-                    promptSections["MEMORIA_SEGMENTADA"] = promptBudgetResult.parts.selectedMemoryBlocks
-                }
-                if (promptBudgetResult.parts.identities.isNotBlank()) {
-                    promptSections["IDENTIDADES"] = promptBudgetResult.parts.identities
-                }
-                if (promptBudgetResult.parts.playerInstructions.isNotEmpty()) {
-                    promptSections["INSTRUCCIONES"] = promptBudgetResult.parts.playerInstructions.joinToString("\n")
-                }
-                promptSections["ESCENA_RECIENTE"] = recent
-                if (latestPlayerAction.isNotBlank()) {
-                    promptSections["ULTIMA_INTERVENCION"] = latestPlayerAction
-                }
+                // Attribute overlap only to content that was actually sent to the model.
+                // The former ESCENA_RECIENTE value was a separate, unsanitized preview,
+                // not the final role-separated history after budgeting.
+                val promptSections = NarratorPromptAudit.sourceSections(
+                    systemPrompt = narratorSystemPrompt,
+                    budget = promptBudgetResult
+                )
                 val sectionOutputOverlap = promptSections.mapValues { (_, section) ->
                     countSharedNgrams(section, plainAnswer, 8)
                 }.filterValues { it > 0 }
-                val sectionPairs = listOf(
-                    "CONTINUIDAD" to "ESCENA_RECIENTE",
-                    "IDENTIDADES" to "ESCENA_RECIENTE",
-                    "PERSONALIDAD" to "ESCENA_RECIENTE",
-                    "INSTRUCCIONES" to "ESCENA_RECIENTE",
-                    "FICHA" to "ESCENA_RECIENTE"
-                )
-                val sectionOverlap = sectionPairs.mapNotNull { (left, right) ->
-                    val leftText = promptSections[left]
-                    val rightText = promptSections[right]
-                    if (leftText == null || rightText == null) null else {
-                        val shared = countSharedNgrams(leftText, rightText, 8)
-                        if (shared > 0) "$left/$right=$shared" else null
+                val sectionOverlap = mutableListOf<String>()
+                val sourceEntries = promptSections.entries.toList()
+                for (leftIndex in sourceEntries.indices) {
+                    for (rightIndex in leftIndex + 1 until sourceEntries.size) {
+                        val left = sourceEntries[leftIndex]
+                        val right = sourceEntries[rightIndex]
+                        val shared = countSharedNgrams(left.value, right.value, 8)
+                        if (shared > 0) sectionOverlap += "${left.key}/${right.key}=$shared"
                     }
                 }
                 val previousNarration = updated.filter { it.role == "assistant" }.joinToString("\n") { it.text }
@@ -1249,8 +1227,10 @@ class MainActivity : FragmentActivity() {
                     append("Trasfondo dinámico: ${if (story.characterBackground.isBlank()) "sin trasfondo inicial" else "trasfondo inicial aportado"}; hechos acumulados=${storyMemory.protagonistBackground.length} caracteres; incógnitas=${storyMemory.protagonistBackgroundUnknowns.size}; hipótesis=${storyMemory.protagonistBackgroundHypotheses.size}; activación por pista=${backgroundClueTrigger}.\n")
                     append("Memoria segmentada: bloques almacenados=${memoryArchiveForTurn.blocks.size}; caracteres recuperados=${selectedMemoryBlocks.length}; caracteres finalmente inyectados=${promptBudgetResult.parts.selectedMemoryBlocks.length}; selección semántica local, presupuesto inicial=${NarratorKnowledgeContextBuilder.DEFAULT_MAX_CHARS} caracteres.\n")
                     append("Identidad NPC: menciones exactas=${priorityCharacterNames.joinToString().ifBlank { "ninguna" }}; destinatarios directos=${Regex("INTERLOCUTORES DIRECTOS: ([^\\r\\n.]+)").find(turnControlContext)?.groupValues?.get(1).orEmpty().ifBlank { "ninguno" }}; presentes=${sceneCharacterNames.joinToString().ifBlank { "ninguno" }}; identidades inyectadas=${activeIdentityNames.joinToString().ifBlank { "ninguna" }} (${promptBudgetResult.parts.identities.length} caracteres); modo privado=${privateInteractionTargets.joinToString().ifBlank { "no" }}; catálogo de reserva=${characterCatalogContext.length} caracteres.\n")
-                    append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, plainAnswer, 8)}; por sección=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
-                    append("Solapamiento entre secciones (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
+                    append("Fuentes reales del prompt (caracteres): ${promptSections.entries.joinToString { "${it.key}:${it.value.length}" }}.\\n")
+                    append("Consulta de recuperación: ${sceneLookupText.length} caracteres; intervención actual=${promptText.length}; respuesta Narrador previa=${previousNarratorReply.length}. La respuesta previa participa en la selección de memoria, pero no se inyecta como sección adicional.\\n")
+                    append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, plainAnswer, 8)}; por fuente real=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\\n")
+                    append("Solapamiento entre fuentes reales (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\\n")
                     append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(plainAnswer)}.\n")
                     append("Reutilización frente a narraciones anteriores (8-gramas compartidos): $historicalNgramOverlap; frases completas coincidentes: $historicalSentenceRepeats.\n")
                     append("Novedad léxica aproximada frente a narraciones anteriores (8-gramas nuevos): $narrativeNoveltyPercent%.")
@@ -1661,6 +1641,7 @@ class MainActivity : FragmentActivity() {
             busy = busy,
             notice = notice,
             diagnosticReport = diagnosticReport,
+            promptSnapshot = diagnosticPromptSnapshot,
             activityLog = activityLog,
             narratorConnected = narratorLoaded,
             orchestratorConnected = orchestratorLoaded,
@@ -2073,6 +2054,7 @@ class MainActivity : FragmentActivity() {
                                     messages = latestPage.messages
                                     hasOlderMessages = latestPage.hasOlder
                                     diagnosticReport = vault.readDiagnosticReport(story.id)
+                                     diagnosticPromptSnapshot = ""
                                     activityLog = vault.readActivityLog(story.id)
                                     undoMessages = null
                                     undoStoryMemory = null
@@ -2174,6 +2156,7 @@ private fun StoryChatScreen(
     busy: Boolean,
     notice: String,
     diagnosticReport: String,
+    promptSnapshot: String,
     activityLog: List<ActivityLogEntry>,
     narratorConnected: Boolean,
     orchestratorConnected: Boolean,
@@ -2698,13 +2681,28 @@ private fun StoryChatScreen(
                 }
             },
             confirmButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(
-                        onClick = { copyToClipboard("Informe técnico", diagnosticReport) },
-                        enabled = diagnosticReport.isNotBlank()
-                    ) { Text("Copiar informe") }
-                    TextButton(onClick = { copyToClipboard("Historial de actividad", activityLog.joinToString("\n") { "${it.timestamp} · ${it.event} · ${it.details}" }) }, enabled = activityLog.isNotEmpty()) { Text("Copiar actividad") }
-            TextButton(onClick = { diagnosticsDialogOpen = false }) { Text("Cerrar") }
+                Column(horizontalAlignment = Alignment.End) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(
+                            onClick = { copyToClipboard("Informe técnico", diagnosticReport) },
+                            enabled = diagnosticReport.isNotBlank()
+                        ) { Text("Copiar informe") }
+                        TextButton(
+                            onClick = { copyToClipboard("Historial de actividad", activityLog.joinToString("\n") { "${it.timestamp} · ${it.event} · ${it.details}" }) },
+                            enabled = activityLog.isNotEmpty()
+                        ) { Text("Copiar actividad") }
+                    }
+                    Text(
+                        "El prompt puede contener diálogos y memoria privada. No se guarda en el informe; solo se copia si lo solicitas.",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(
+                            onClick = { copyToClipboard("Prompt y consulta de recuperación", promptSnapshot) },
+                            enabled = promptSnapshot.isNotBlank()
+                        ) { Text("Copiar prompt + consulta") }
+                        TextButton(onClick = { diagnosticsDialogOpen = false }) { Text("Cerrar") }
+                    }
                 }
             }
         )
