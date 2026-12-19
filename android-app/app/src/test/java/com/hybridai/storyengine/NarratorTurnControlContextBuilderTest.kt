@@ -852,4 +852,54 @@ class NarratorTurnControlContextBuilderTest {
         assertTrue(context.contains("FUERA DE ESCENA"))
     }
 
+    @Test
+    fun directAddressResolverRecognizesPrefixAndPostposedVocatives() {
+        assertEquals(
+            listOf("Liana"),
+            NarratorTurnControlContextBuilder.directlyAddressedCharacterNames(
+                characters,
+                "Liana, ¿qué insinúas?"
+            )
+        )
+        assertEquals(
+            listOf("Liana"),
+            NarratorTurnControlContextBuilder.directlyAddressedCharacterNames(
+                characters,
+                "¿Qué insinúas Liana?"
+            )
+        )
+    }
+
+    @Test
+    fun directAddressResolverDoesNotTreatACharacterMentionAsVocative() {
+        assertTrue(
+            NarratorTurnControlContextBuilder.directlyAddressedCharacterNames(
+                characters,
+                "¿Qué insinúas sobre Liana?"
+            ).isEmpty()
+        )
+    }
+
+    @Test
+    fun directAddressResolverSupportsAliasesAndCoordinatedVocatives() {
+        val aliasCharacters = listOf(
+            StoryCharacter(id = "belfish", name = "Belfish", aliases = listOf("Bel")),
+            liana
+        )
+        assertEquals(
+            listOf("Belfish"),
+            NarratorTurnControlContextBuilder.directlyAddressedCharacterNames(
+                aliasCharacters,
+                "Bel, ¿qué insinúas?"
+            )
+        )
+        assertEquals(
+            listOf("Liana", "Belfish"),
+            NarratorTurnControlContextBuilder.directlyAddressedCharacterNames(
+                aliasCharacters,
+                "Liana y Bel, ¿qué queréis decir?"
+            )
+        )
+    }
+
 }

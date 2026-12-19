@@ -928,9 +928,13 @@ class MainActivity : FragmentActivity() {
                 }
                 val previousAssistantMessages = updated
                     .dropLast(if (addUserMessage || replayExistingUserTurn) 1 else 0)
-                val previousNarratorReply = previousAssistantMessages
-                    .lastOrNull { it.role == "assistant" && it.segmentKind != ChatSegmentKind.NARRATOR_ASIDE.key }
-                    ?.toNarratorContextText().orEmpty()
+                // Follow-up references are selected from the immediately preceding
+                // Narrator response group, never from older turns or unlabelled prose.
+                val previousTurnNpcReplies =
+                    NarratorFollowUpContextBuilder.previousTurnNpcReplies(
+                        messages = previousAssistantMessages,
+                        currentPlayerAction = latestPlayerAction
+                    )
                 val sceneLookupAction = promptText.ifBlank {
                     if (isContinuation) updated.lastOrNull { it.role == "user" }?.text.orEmpty() else ""
                 }
@@ -940,6 +944,10 @@ class MainActivity : FragmentActivity() {
                     if (addUserMessage || replayExistingUserTurn) promptText else latestPlayerAction
                 )
                 val rawCurrentTurnInput = if (addUserMessage || replayExistingUserTurn) promptText else ""
+                val directlyAddressedNpcNames = NarratorTurnControlContextBuilder.directlyAddressedCharacterNames(
+                    characters = story.characters,
+                    currentAction = rawCurrentTurnInput.ifBlank { latestPlayerAction }
+                )
                 val sceneControlInput = rawCurrentTurnInput.ifBlank {
                     if (isContinuation) updated.lastOrNull { it.role == "user" }?.text.orEmpty() else ""
                 }
@@ -1053,7 +1061,13 @@ class MainActivity : FragmentActivity() {
                         val retained = sentences.asReversed().filter { sentence ->
                             val normalized = sentence.lowercase()
                                 .replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
-                            if (normalized.length < 24 || seenAssistantSentences.add(normalized)) {
+                            val deduplicationKey = NarratorHistorySanitizer.assistantSentenceDeduplicationKey(
+                                segmentKind = message.segmentKind,
+                                speakerId = message.speakerId,
+                                speakerName = message.speakerName,
+                                normalizedSentence = normalized
+                            )
+                            if (normalized.length < 24 || seenAssistantSentences.add(deduplicationKey)) {
                                 true
                             } else {
                                 removedRepeatedAssistantSentences++
@@ -1063,7 +1077,7 @@ class MainActivity : FragmentActivity() {
                         message.toNarratorContextText(retained.joinToString(" ").trim())
                     }
                     if (content.isBlank()) null else (message.role to content)
-                }.asReversed()
+                }.asReversed().let(NarratorHistorySanitizer::removeEmptyAssistantRepliesAndAdjacentDuplicatePlayerTurns)
                 // Bound the actual role-separated history, not just its diagnostic preview.
                 // Prioritize the newest sanitized turns and trim only the oldest retained excerpt.
                 val chatHistory = NarratorHistoryContextBuilder.select(sanitizedHistory)
@@ -1085,7 +1099,14 @@ class MainActivity : FragmentActivity() {
                     isContinuation = isContinuation,
                     privateInteractionRecipients = privateInteractionTargets
                 )
-                val turnDirective = listOf(baseTurnDirective, turnControlContext)
+                val followUpContext = NarratorFollowUpContextBuilder.build(
+                    currentPlayerAction = latestPlayerAction,
+                    previousTurnNpcReplies = previousTurnNpcReplies,
+                    characters = story.characters,
+                    activeCharacterNames = activeIdentityNames,
+                    directlyAddressedCharacterNames = directlyAddressedNpcNames
+                )
+                val turnDirective = listOf(baseTurnDirective, turnControlContext, followUpContext)
                     .filter { it.isNotBlank() }
                     .joinToString("\n")
                 val characterCatalogContext = if (activeIdentityNames.isNotEmpty()) {
@@ -1247,7 +1268,7 @@ class MainActivity : FragmentActivity() {
                         .append("; total=")
                         .append(narratorPrompt.length)
                         .append(".\n")
-                    append("Consulta de recuperación: ${sceneLookupText.length} caracteres; acción de jugador usada=${sceneLookupAction.length}; respuesta Narrador previa=${previousNarratorReply.length}. La respuesta previa no se utiliza para seleccionar memoria; permanece disponible en el historial.\n")
+                    append("Consulta de recuperación: ${sceneLookupText.length} caracteres; acción de jugador usada=${sceneLookupAction.length}; diálogo NPC tipado del turno previo=${previousTurnNpcReplies.sumOf { it.second.length }} caracteres. Este antecedente solo se usa para resolver preguntas de seguimiento y no para seleccionar memoria.\n")
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, plainAnswer, 8)}; por fuente real=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre fuentes reales (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
                     append("Repeticiones internas (6-10 palabras; posiciones por índice de palabra, desde 1): ${findRepeatedNgramPositions(plainAnswer)}.\n")
