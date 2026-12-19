@@ -43,8 +43,8 @@ internal object NarratorFollowUpContextBuilder {
             normalize(character.name) in activeNames &&
                 (listOf(character.name) + character.aliases).any { candidate ->
                     candidate.isNotBlank() && Regex(
-                        """(?iu)(?<![\p{L}\p{N}])__NAME__(?![\p{L}\p{N}])""".replace("__NAME__", Regex.escape(candidate))
-                    ).containsMatchIn(currentPlayerAction)
+                        """(?iu)(?<![\p{L}\p{N}])__NAME__(?![\p{L}\p{N}])""".replace("__NAME__", Regex.escape(normalize(candidate)))
+                    ).containsMatchIn(normalizedAction)
                 }
         }.distinctBy { it.id }.mapNotNull { character ->
             if (remainingQuotedChars <= 0) return@mapNotNull null
