@@ -58,9 +58,9 @@ internal object NarratorFollowUpContextBuilder {
         Normalizer.normalize(value, Normalizer.Form.NFD)
             .replace(DIACRITICS_PATTERN, "")
             .lowercase(Locale.ROOT)
-            .replace(Regex("""\\([^()]*\\)"""), " ")
-            .replace(Regex("""[^\\p{L}\\p{N}]+"""), " ")
-            .replace(Regex("""\\s+"""), " ")
+            .replace(Regex("""\([^()]*\)"""), " ")
+            .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
+            .replace(Regex("""\s+"""), " ")
             .trim()
 
     private val FOLLOW_UP_PATTERN = Regex(
