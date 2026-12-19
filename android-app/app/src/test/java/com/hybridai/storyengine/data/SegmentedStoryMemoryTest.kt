@@ -91,7 +91,7 @@ class SegmentedStoryMemoryTest {
             listOf(
                 StoryMemoryBlock(
                     id = "war", category = "world", title = "Guerra de los siglos",
-                    content = "Los demonios combaten a los humanos desde hace siglos.", importance = 5
+                    content = "Liana afirma que el rey mantiene una alianza en el norte.", importance = 5
                 ),
                 StoryMemoryBlock(
                     id = "origin", category = "protagonist", title = "Origen de Alexander",
@@ -101,7 +101,7 @@ class SegmentedStoryMemoryTest {
         )
 
         val result = memory.selectForScene(
-            sceneText = "¿Qué insinúas, Liana?",
+            sceneText = "que insinuas liana?",
             knownCharacterNames = listOf("Alexander", "Liana"),
             priorityCharacterNames = listOf("Alexander", "Liana"),
             characterProfileNames = emptyList(),
