@@ -31,7 +31,7 @@ internal object NarratorHistorySanitizer {
     private fun normalizeSpeakerName(value: String): String =
         Normalizer.normalize(value.trim().lowercase(Locale.ROOT), Normalizer.Form.NFD)
             .replace(DIACRITICS_PATTERN, "")
-            .replace(Regex("""\\s+"""), " ")
+            .replace(Regex("""\s+"""), " ")
 
     fun removeEmptyAssistantRepliesAndAdjacentDuplicatePlayerTurns(messages: List<Pair<String, String>>): List<Pair<String, String>> {
         val result = mutableListOf<Pair<String, String>>()
