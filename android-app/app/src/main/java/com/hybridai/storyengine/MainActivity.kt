@@ -1061,7 +1061,13 @@ class MainActivity : FragmentActivity() {
                         val retained = sentences.asReversed().filter { sentence ->
                             val normalized = sentence.lowercase()
                                 .replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
-                            if (normalized.length < 24 || seenAssistantSentences.add(normalized)) {
+                            val deduplicationKey = NarratorHistorySanitizer.assistantSentenceDeduplicationKey(
+                                segmentKind = message.segmentKind,
+                                speakerId = message.speakerId,
+                                speakerName = message.speakerName,
+                                normalizedSentence = normalized
+                            )
+                            if (normalized.length < 24 || seenAssistantSentences.add(deduplicationKey)) {
                                 true
                             } else {
                                 removedRepeatedAssistantSentences++
