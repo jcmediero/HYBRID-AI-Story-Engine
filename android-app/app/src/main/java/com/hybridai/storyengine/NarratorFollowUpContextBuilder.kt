@@ -29,6 +29,7 @@ internal object NarratorFollowUpContextBuilder {
         previousTurnNpcReplies: List<Pair<String, String>>,
         characters: List<StoryCharacter>,
         activeCharacterNames: List<String>,
+        directlyAddressedCharacterNames: List<String>,
         maxCharsPerReply: Int = 240,
         maxTotalQuotedChars: Int = 480
     ): String {
@@ -38,14 +39,10 @@ internal object NarratorFollowUpContextBuilder {
         if (!FOLLOW_UP_PATTERN.containsMatchIn(normalizedAction)) return ""
 
         val activeNames = activeCharacterNames.map(::normalize).toSet()
+        val addressedNames = directlyAddressedCharacterNames.map(::normalize).toSet()
         var remainingQuotedChars = maxTotalQuotedChars
         val anchors = characters.filter { character ->
-            normalize(character.name) in activeNames &&
-                (listOf(character.name) + character.aliases).any { candidate ->
-                    candidate.isNotBlank() && Regex(
-                        """(?iu)(?<![\p{L}\p{N}])__NAME__(?![\p{L}\p{N}])""".replace("__NAME__", Regex.escape(normalize(candidate)))
-                    ).containsMatchIn(normalizedAction)
-                }
+            normalize(character.name) in activeNames && normalize(character.name) in addressedNames
         }.distinctBy { it.id }.mapNotNull { character ->
             if (remainingQuotedChars <= 0) return@mapNotNull null
             val speakerNames = (listOf(character.name) + character.aliases).map { it.trim() }
