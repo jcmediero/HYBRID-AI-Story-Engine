@@ -1243,7 +1243,7 @@ class MainActivity : FragmentActivity() {
                         .append(promptStructureCharacterCount)
                         .append("; total=")
                         .append(narratorPrompt.length)
-                        .append(".\\n")
+                        .append(".\n")
                     append("Consulta de recuperación: ${sceneLookupText.length} caracteres; intervención actual=${promptText.length}; respuesta Narrador previa=${previousNarratorReply.length}. La respuesta previa no se utiliza para seleccionar memoria; permanece disponible en el historial.\n")
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, plainAnswer, 8)}; por fuente real=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre fuentes reales (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
