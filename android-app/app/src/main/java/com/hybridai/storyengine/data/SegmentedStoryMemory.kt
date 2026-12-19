@@ -179,8 +179,9 @@ data class SegmentedStoryMemory(
             val authorizedPrivateKnowledge = category in setOf("relationship", "secret", "knowledge") &&
                 (readers.any { it in priorityOwners } ||
                     (category == "relationship" && block.legacyRelationship))
-            val relevant = overlap > 0 || priorityCharacter || genericSharedCharacter ||
-                priorityLocation || protagonistCueMatch || authorizedPrivateKnowledge
+            val namedCharacterProfile = category == "character" && namedCharacter
+            val relevant = overlap > 0 || priorityCharacter || namedCharacterProfile ||
+                genericSharedCharacter || priorityLocation || protagonistCueMatch || authorizedPrivateKnowledge
             if (!relevant) return@mapNotNull null
             val categoryBoost = when (category) {
                 "character" -> when {
