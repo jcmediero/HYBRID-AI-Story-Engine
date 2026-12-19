@@ -51,4 +51,29 @@ class NarratorHistorySanitizerTest {
         )
     }
 
+
+    @Test
+    fun preservesConsecutiveEquivalentPlayerMessagesWithoutAnEmptyAssistantBetweenThem() {
+        val input = listOf(
+            "user" to "¿Qué insinúas, Liana?",
+            "user" to "Que insinuas Liana?"
+        )
+        assertEquals(
+            input,
+            NarratorHistorySanitizer.removeEmptyAssistantRepliesAndAdjacentDuplicatePlayerTurns(input)
+        )
+    }
+
+    @Test
+    fun collapsesEquivalentPlayerRetryOnlyAcrossAnEmptyAssistantBubble() {
+        val input = listOf(
+            "user" to "¿Qué insinúas, Liana?",
+            "assistant" to "Liana dijo:",
+            "user" to "Que insinuas Liana?"
+        )
+        assertEquals(
+            listOf("user" to "Que insinuas Liana?"),
+            NarratorHistorySanitizer.removeEmptyAssistantRepliesAndAdjacentDuplicatePlayerTurns(input)
+        )
+    }
 }
