@@ -3,6 +3,8 @@ package com.hybridai.storyengine
 import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.ChatSegmentKind
 import com.hybridai.storyengine.data.StoryCharacter
+import java.text.Normalizer
+import java.util.Locale
 
 internal object NarratorFollowUpContextBuilder {
     fun previousTurnNpcReplies(messages: List<ChatMessage>): List<Pair<String, String>> {
@@ -32,14 +34,13 @@ internal object NarratorFollowUpContextBuilder {
     ): String {
         require(maxCharsPerReply > 0) { "maxCharsPerReply must be positive" }
         require(maxTotalQuotedChars > 0) { "maxTotalQuotedChars must be positive" }
-        val normalizedAction = currentPlayerAction.lowercase()
-            .replace("á", "a").replace("é", "e").replace("í", "i").replace("ó", "o").replace("ú", "u")
+        val normalizedAction = normalize(currentPlayerAction)
         if (!FOLLOW_UP_PATTERN.containsMatchIn(normalizedAction)) return ""
 
-        val activeNames = activeCharacterNames.map { it.trim().lowercase() }.toSet()
+        val activeNames = activeCharacterNames.map(::normalize).toSet()
         var remainingQuotedChars = maxTotalQuotedChars
         val anchors = characters.filter { character ->
-            character.name.trim().lowercase() in activeNames &&
+            normalize(character.name) in activeNames &&
                 (listOf(character.name) + character.aliases).any { candidate ->
                     candidate.isNotBlank() && Regex(
                         """(?iu)(?<![\p{L}\p{N}])__NAME__(?![\p{L}\p{N}])""".replace("__NAME__", Regex.escape(candidate))
@@ -49,7 +50,7 @@ internal object NarratorFollowUpContextBuilder {
             if (remainingQuotedChars <= 0) return@mapNotNull null
             val speakerNames = (listOf(character.name) + character.aliases).map { it.trim() }
             val reply = previousTurnNpcReplies.lastOrNull { (speaker, text) ->
-                speakerNames.any { it.equals(speaker, ignoreCase = true) } && text.isNotBlank()
+                speakerNames.any { normalize(it) == normalize(speaker) } && text.isNotBlank()
             } ?: return@mapNotNull null
             val excerpt = reply.second.trim().take(minOf(maxCharsPerReply, remainingQuotedChars))
             remainingQuotedChars -= excerpt.length
@@ -68,4 +69,11 @@ internal object NarratorFollowUpContextBuilder {
             append("\nResponde directamente a la pregunta, mantén la voz y el conocimiento de cada personaje y no cambies de tema.")
         }
     }
+    private val DIACRITICS_PATTERN = Regex("\\p{Mn}+")
+
+    private fun normalize(value: String): String =
+        Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+            .replace(DIACRITICS_PATTERN, "")
+            .trim()
+
 }
