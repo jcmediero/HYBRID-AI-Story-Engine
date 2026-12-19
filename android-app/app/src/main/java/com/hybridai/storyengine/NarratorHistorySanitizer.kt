@@ -5,13 +5,28 @@ import java.util.Locale
 
 internal object NarratorHistorySanitizer {
     fun removeEmptyAssistantRepliesAndAdjacentDuplicatePlayerTurns(messages: List<Pair<String, String>>): List<Pair<String, String>> {
-        val withoutEmptyReplies = messages.filterNot { (role, content) -> role == "assistant" && isEmptyAssistantReply(content) }
         val result = mutableListOf<Pair<String, String>>()
-        withoutEmptyReplies.forEach { message ->
+        var emptyAssistantBetweenDuplicateUsers = false
+        messages.forEach { message ->
+            val (role, content) = message
+            if (role == "assistant" && isEmptyAssistantReply(content)) {
+                if (result.lastOrNull()?.first == "user") {
+                    emptyAssistantBetweenDuplicateUsers = true
+                }
+                return@forEach
+            }
             val previous = result.lastOrNull()
-            if (message.first == "user" && previous?.first == "user" &&
-                normalizePlayerText(message.second) == normalizePlayerText(previous.second)
-            ) result[result.lastIndex] = message else result += message
+            if (
+                role == "user" &&
+                previous?.first == "user" &&
+                emptyAssistantBetweenDuplicateUsers &&
+                normalizePlayerText(content) == normalizePlayerText(previous.second)
+            ) {
+                result[result.lastIndex] = message
+            } else {
+                result += message
+            }
+            emptyAssistantBetweenDuplicateUsers = false
         }
         return result
     }
