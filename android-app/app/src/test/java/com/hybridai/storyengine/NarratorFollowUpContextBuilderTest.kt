@@ -50,7 +50,8 @@ class NarratorFollowUpContextBuilderTest {
                 currentPlayerAction = "Liana, ¿qué insinúas?",
                 previousTurnNpcReplies = listOf("Murray" to "La frontera está asegurada."),
                 characters = listOf(liana),
-                activeCharacterNames = listOf("Liana")
+                activeCharacterNames = listOf("Liana"),
+                directlyAddressedCharacterNames = listOf("Liana")
             )
         )
     }
@@ -149,7 +150,8 @@ class NarratorFollowUpContextBuilderTest {
             currentPlayerAction = "Belfish, ¿qué insinúas?",
             previousTurnNpcReplies = listOf("Bel" to "Las murallas no resistirán."),
             characters = listOf(character),
-            activeCharacterNames = listOf("Belfish")
+            activeCharacterNames = listOf("Belfish"),
+            directlyAddressedCharacterNames = listOf("Belfish")
         )
         assertTrue(result.contains("Belfish dijo: «Las murallas no resistirán.»"))
     }
