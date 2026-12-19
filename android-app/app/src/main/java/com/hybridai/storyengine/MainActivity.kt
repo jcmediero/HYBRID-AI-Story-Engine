@@ -1089,7 +1089,8 @@ class MainActivity : FragmentActivity() {
                 val followUpContext = NarratorFollowUpContextBuilder.build(
                     currentPlayerAction = latestPlayerAction,
                     previousTurnNpcReplies = previousTurnNpcReplies,
-                    addressedCharacterNames = activeIdentityNames
+                    characters = story.characters,
+                    activeCharacterNames = activeIdentityNames
                 )
                 val turnDirective = listOf(baseTurnDirective, turnControlContext, followUpContext)
                     .filter { it.isNotBlank() }
