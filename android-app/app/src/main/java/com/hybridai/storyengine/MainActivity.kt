@@ -928,22 +928,10 @@ class MainActivity : FragmentActivity() {
                 }
                 val previousAssistantMessages = updated
                     .dropLast(if (addUserMessage || replayExistingUserTurn) 1 else 0)
-                // Follow-up references must come only from the immediately preceding
-                // Narrator response group, never from an older turn or unlabelled prose.
-                val previousTurnUserIndex = previousAssistantMessages.indexOfLast { it.role == "user" }
-                val previousTurnNpcReplies = if (previousTurnUserIndex >= 0) {
-                    previousAssistantMessages
-                    .drop(previousTurnUserIndex + 1)
-                    .filter { message ->
-                        message.role == "assistant" &&
-                            message.segmentKind == ChatSegmentKind.CHARACTER_DIALOGUE.key &&
-                            message.speakerName.isNotBlank() &&
-                            message.text.isNotBlank()
-                    }
-                    .map { it.speakerName to it.text }
-                } else {
-                    emptyList()
-                }
+                // Follow-up references are selected from the immediately preceding
+                // Narrator response group, never from older turns or unlabelled prose.
+                val previousTurnNpcReplies =
+                    NarratorFollowUpContextBuilder.previousTurnNpcReplies(previousAssistantMessages)
                 val sceneLookupAction = promptText.ifBlank {
                     if (isContinuation) updated.lastOrNull { it.role == "user" }?.text.orEmpty() else ""
                 }
