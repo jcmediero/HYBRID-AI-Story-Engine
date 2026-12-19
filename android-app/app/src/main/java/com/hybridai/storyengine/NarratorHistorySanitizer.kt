@@ -31,7 +31,7 @@ internal object NarratorHistorySanitizer {
     private fun normalizePlayerText(value: String): String =
         Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD)
             .replace(DIACRITICS_PATTERN, "")
-            .replace(Regex("""[\\p{Punct}¿¡]+"""), " ")
-            .replace(Regex("""\\s+"""), " ")
+            .replace(Regex("""[\p{Punct}¿¡]+"""), " ")
+            .replace(Regex("""\s+"""), " ")
             .trim()
 }
