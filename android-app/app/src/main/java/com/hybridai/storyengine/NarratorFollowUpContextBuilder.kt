@@ -16,10 +16,14 @@ internal object NarratorFollowUpContextBuilder {
             )
             namePattern.containsMatchIn(currentPlayerAction)
         } ?: return ""
+        val rawPreviousReply = previousNarratorReply.trim()
+        val anySpeakerPrefix = Regex("""(?iu)^\s*([\p{L}][\p{L} .'-]{0,48})\s+dijo\s*:""")
+        val previousSpeaker = anySpeakerPrefix.find(rawPreviousReply)?.groupValues?.get(1)?.trim()
+        if (previousSpeaker != null && !previousSpeaker.equals(name, ignoreCase = true)) return ""
         val speakerPrefix = Regex(
             """(?iu)^\s*__NAME__\s+dijo\s*:\s*""".replace("__NAME__", Regex.escape(name))
         )
-        val statement = previousNarratorReply.trim().replace(speakerPrefix, "").trim()
+        val statement = rawPreviousReply.replace(speakerPrefix, "").trim()
         if (statement.isBlank()) return ""
         val bounded = statement.take(maxChars)
         return "ACLARACIÓN DE SEGUIMIENTO: el jugador pregunta qué quiso decir $name en su intervención inmediatamente anterior. Aclara esa frase concreta, sin cambiar de tema ni inventar otra insinuación: «$bounded»."
