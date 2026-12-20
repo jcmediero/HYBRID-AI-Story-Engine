@@ -146,7 +146,11 @@ data class SegmentedStoryMemory(
                 // fail closed so a misclassified secret cannot become world knowledge.
                 "world", "event", "chronology", "location", "plot", "protagonist" -> {
                     val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
-                    readers.isEmpty() || readers.any { it in priorityOwners }
+                    // A restricted world fact is still private knowledge. The fact is
+                    // available only when every current interlocutor is an authorized reader.
+                    readers.isEmpty() || (
+                        privateReaderKeys.isNotEmpty() && privateReaderKeys.all { it in readers }
+                    )
                 }
                 else -> false
             }
