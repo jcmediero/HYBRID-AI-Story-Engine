@@ -610,7 +610,7 @@ class SegmentedStoryMemoryTest {
             privateKnowledgeReaderNames = listOf("Ana")
         )
         assertTrue(anaScene.contains("Relación 1"))
-        assertTrue(anaScene.contains("participantes nombrados explícitamente en esta relación heredada"))
+        assertTrue(anaScene.contains("CONOCIMIENTO PRIVADO EXCLUSIVO DE: Ana."))
         val unrelatedScene = restored.selectForScene("Mara entra en la sala.", knownCharacterNames = listOf("Ana", "Leila"), priorityCharacterNames = listOf("Mara"))
         assertTrue(!unrelatedScene.contains("Relación 1"))
     }
@@ -854,7 +854,7 @@ class SegmentedStoryMemoryTest {
     }
 
     @Test
-    fun multiNpcPrivateContextContainsOnlyFactsKnownByEveryAddressedNpc() {
+    fun multiNpcPrivateContextSeparatesEachNpcPrivateKnowledge() {
         val shared = StoryMemoryBlock(
             id = "shared-secret", category = "secret", owner = "Murray",
             title = "Secreto compartido", content = "Murray y Liana conocen el pacto del puerto.",
@@ -881,8 +881,10 @@ class SegmentedStoryMemoryTest {
         )
 
         assertTrue(result.contains("Secreto compartido"))
-        assertTrue(!result.contains("Secreto exclusivo de Murray"))
-        assertTrue(!result.contains("Secreto exclusivo de Liana"))
+        assertTrue(result.contains("Secreto exclusivo de Murray"))
+        assertTrue(result.contains("Secreto exclusivo de Liana"))
+        assertTrue(result.contains("CONOCIMIENTO PRIVADO EXCLUSIVO DE: Murray."))
+        assertTrue(result.contains("CONOCIMIENTO PRIVADO EXCLUSIVO DE: Liana."))
     }
 
     @Test
@@ -940,7 +942,8 @@ class SegmentedStoryMemoryTest {
             maxChars = 4000
         )
         assertTrue(both.contains("Ruta compartida"))
-        assertTrue(!both.contains("Ruta reservada"))
+        assertTrue(both.contains("Ruta reservada"))
+        assertTrue(both.contains("CONOCIMIENTO PRIVADO EXCLUSIVO DE: Liana."))
     }
 
 
