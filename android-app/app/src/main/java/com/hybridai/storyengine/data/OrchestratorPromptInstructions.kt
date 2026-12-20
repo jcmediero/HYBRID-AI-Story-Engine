@@ -11,7 +11,7 @@ internal object OrchestratorPromptInstructions {
         "Continuidad, no escenas. Solo pendientes; no rumores/planes/hipótesis. NPC: solo lo vivido/aprendido. " +
         "character=ficha; relationship/secret/knowledge privados: owner=sujeto, known_by=lectores; vacío=nadie. " +
         "world/event/chronology/location/plot/protagonist: known_by vacío=público; lista=lectores. " +
-        "Temporal: source_sequence [MENSAJE #N] + evidence literal exacta ≤120; sin cita única del lote, omite. " +
+        "Temporal: source_sequence [MENSAJE #N] + evidence/evidencia literal exacta ≤120; sin cita única del lote, omite. " +
         "location: event_state ordered|travelling|arrived|cancelled|provisional; origin/destination ≤48; scene_presence present|absent|unknown; story_time solo explícito. " +
         "Orden jugador=pendiente, no ejecución. ordered no mueve; travelling no llega; arrived no implica escena salvo present; unknown no implica presencia. " +
         "Solo narración explícita confirma movimientos NPC, también fuera de escena; diálogo NPC sin corroborar=provisional. " +
