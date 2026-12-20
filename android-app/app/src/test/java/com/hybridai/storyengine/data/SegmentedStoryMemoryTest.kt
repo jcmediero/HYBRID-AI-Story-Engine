@@ -1244,4 +1244,14 @@ class SegmentedStoryMemoryTest {
         assertTrue(SegmentedStoryMemory.fromJson(nonStringEvidence)?.blocks?.isEmpty() == true)
     }
 
+
+    @Test
+    fun orchestratorWorldEventsRejectCoercedEvidenceAndMissingPresenceField() {
+        val malformedEvidence = """{"memory_blocks":[{"category":"location","owner":"Murray","title":"Llegada","content":"Murray llega.","confidence":"confirmed","importance":3,"known_by":[],"tags":[],"source_sequence":7,"event_state":"arrived","scene_presence":"unknown","evidence":42}]}"""
+        val missingPresence = """{"memory_blocks":[{"category":"location","owner":"Murray","title":"Llegada","content":"Murray llega.","confidence":"confirmed","importance":3,"known_by":[],"tags":[],"source_sequence":7,"event_state":"arrived","evidence":"Murray llega a la sala oeste."}]}"""
+
+        assertTrue(SegmentedStoryMemory.mergeOrchestratorJson(malformedEvidence, SegmentedStoryMemory()).blocks.isEmpty())
+        assertTrue(SegmentedStoryMemory.mergeOrchestratorJson(missingPresence, SegmentedStoryMemory()).blocks.isEmpty())
+    }
+
 }
