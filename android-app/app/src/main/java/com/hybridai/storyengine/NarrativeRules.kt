@@ -292,7 +292,7 @@ internal fun splitNarrativeSegments(
  * markers, so it cannot reinterpret text inside a correctly typed dialogue.
  */
 private fun normalizeLegacySpeakerPrefixes(text: String, story: Story): String {
-    if (NARRATIVE_MARKER_PATTERN.containsMatchIn(text) || story.characters.isEmpty()) return text
+    if (story.characters.isEmpty()) return text
     val names = story.characters.flatMap { character ->
         (listOf(character.name) + character.aliases).map { it to character.name }
     }.distinctBy { it.first.lowercase(Locale.ROOT) }
@@ -301,13 +301,38 @@ private fun normalizeLegacySpeakerPrefixes(text: String, story: Story): String {
 
     val alternatives = names.joinToString("|") { Regex.escape(it.first) }
     val prefixPattern = Regex(
-        """(?im)(^|(?<=[.!?…])\s+)($alternatives)\s+(?:dijo|respondió|respondio|contestó|contesto|preguntó|pregunto|añadió|anadio|exclamó|exclamo|murmuró|murmuro|gritó|grito|said|replied|asked)\s*:""",
+        """(?im)(^|(?<=[.!?…])\\s+)($alternatives)\\s+(?:dijo|respondió|respondio|contestó|contesto|preguntó|pregunto|añadió|anadio|exclamó|exclamo|murmuró|murmuro|gritó|grito|said|replied|asked)\\s*:""",
         RegexOption.IGNORE_CASE
     )
     val canonicalNames = names.associate { it.first.lowercase(Locale.ROOT) to it.second }
-    return prefixPattern.replace(text) { match ->
-        val canonical = canonicalNames[match.groupValues[2].lowercase(Locale.ROOT)] ?: return@replace match.value
-        match.groupValues[1] + "[[D:$canonical]]"
+    val markers = NARRATIVE_MARKER_PATTERN.findAll(text).toList()
+    var markerIndex = 0
+    var activeMarkerCode = ""
+    val replacements = prefixPattern.findAll(text).mapNotNull { match ->
+        while (markerIndex < markers.size && markers[markerIndex].range.first < match.range.first) {
+            val marker = markers[markerIndex++]
+            val opening = marker.groupValues[1]
+            val closing = marker.groupValues[3]
+            if (opening.isNotBlank()) {
+                activeMarkerCode = opening.uppercase(Locale.ROOT)
+            } else if (activeMarkerCode.isNotBlank() && closing.equals(activeMarkerCode, ignoreCase = true)) {
+                activeMarkerCode = ""
+            }
+        }
+        if (activeMarkerCode.isNotBlank()) return@mapNotNull null
+        val canonical = canonicalNames[match.groupValues[2].lowercase(Locale.ROOT)] ?: return@mapNotNull null
+        match.range to (match.groupValues[1] + "[[D:$canonical]]")
+    }.toList()
+    if (replacements.isEmpty()) return text
+
+    return buildString {
+        var cursor = 0
+        replacements.forEach { (range, replacement) ->
+            append(text.substring(cursor, range.first))
+            append(replacement)
+            cursor = range.last + 1
+        }
+        append(text.substring(cursor))
     }
 }
 
