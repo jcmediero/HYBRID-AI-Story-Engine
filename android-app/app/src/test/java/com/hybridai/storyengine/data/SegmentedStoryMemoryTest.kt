@@ -1154,4 +1154,84 @@ class SegmentedStoryMemoryTest {
         assertFalse(result.contains("Llegada anterior"))
     }
 
+
+    @Test
+    fun recentConfirmedEventForActiveNpcIsIncludedWithoutKeywordOverlap() {
+        val recent = StoryMemoryBlock(
+            id = "murray-ambush", category = "event", owner = "Murray",
+            title = "Emboscada en el paso", content = "Murray descubre una emboscada preparada por exploradores humanos.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 20L, sourceRole = "narrator", state = "confirmed",
+                storyTime = "esa mañana", scenePresence = "unknown",
+                evidence = "Murray descubre una emboscada en el paso norte."
+            )
+        )
+        val unrelated = StoryMemoryBlock(
+            id = "agnar-feast", category = "event", owner = "Agnar",
+            title = "Banquete de Agnar", content = "Los nobles celebran un banquete.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 21L, sourceRole = "narrator", state = "confirmed",
+                scenePresence = "unknown", evidence = "Los nobles de Agnar celebran un banquete."
+            )
+        )
+
+        val result = SegmentedStoryMemory(listOf(recent, unrelated)).selectForScene(
+            sceneText = "Murray, informa.",
+            knownCharacterNames = listOf("Murray", "Agnar"),
+            priorityCharacterNames = listOf("Murray"),
+            maxChars = 1200
+        )
+
+        assertTrue(result.contains("Emboscada en el paso"))
+        assertTrue(result.contains("secuencia 20"))
+        assertFalse(result.contains("Banquete de Agnar"))
+    }
+
+    @Test
+    fun privateRecentEventIsNotPrioritizedForUnauthorizedReaders() {
+        val privateEvent = StoryMemoryBlock(
+            id = "murray-secret-event", category = "event", owner = "Murray",
+            title = "Reunión secreta", content = "Murray se reunió en secreto con un emisario.",
+            knownBy = listOf("Liana"),
+            worldEvent = WorldEventRecord(
+                sourceSequence = 22L, sourceRole = "narrator", state = "confirmed",
+                scenePresence = "unknown", evidence = "Murray se reunió en secreto con un emisario."
+            )
+        )
+
+        val result = SegmentedStoryMemory(listOf(privateEvent)).selectForScene(
+            sceneText = "Murray, informa.",
+            knownCharacterNames = listOf("Murray"),
+            priorityCharacterNames = listOf("Murray"),
+            privateReaderNames = emptyList(),
+            maxChars = 1200
+        )
+
+        assertFalse(result.contains("Reunión secreta"))
+        assertFalse(result.contains("emisario"))
+    }
+
+    @Test
+    fun provisionalRecentEventIsNotInjectedAsCanonicalBackgroundWithoutQueryMatch() {
+        val provisional = StoryMemoryBlock(
+            id = "murray-rumour", category = "event", owner = "Murray",
+            title = "Rumor de traición", content = "Quizá Murray haya recibido una oferta.",
+            confidence = "hypothesis",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 23L, sourceRole = "narrator", state = "provisional",
+                scenePresence = "unknown", evidence = "Quizá Murray haya recibido una oferta."
+            )
+        )
+
+        val result = SegmentedStoryMemory(listOf(provisional)).selectForScene(
+            sceneText = "Murray, informa.",
+            knownCharacterNames = listOf("Murray"),
+            priorityCharacterNames = listOf("Murray"),
+            maxChars = 1200
+        )
+
+        assertFalse(result.contains("Rumor de traición"))
+        assertFalse(result.contains("oferta"))
+    }
+
 }
