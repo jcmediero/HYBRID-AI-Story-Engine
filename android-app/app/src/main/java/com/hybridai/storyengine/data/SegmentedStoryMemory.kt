@@ -192,12 +192,38 @@ data class SegmentedStoryMemory(
         // The latest authorized location remains a temporal anchor. Other blocks
         // must match the current player-authored query or an explicit retrieval
         // rule; importance and recency alone do not make a block relevant.
-        val latestLocationId = eligibleBlocks
-            .filter { it.category.trim().equals("location", ignoreCase = true) }
-            .maxWithOrNull(
-                compareBy<StoryMemoryBlock> { it.updatedAt }
-                    .thenBy { blocks.indexOf(it) }
-            )?.id
+        // Location is tracked per character, not as one global latest location.
+        // Structured event sequence wins over wall-clock update time.
+        val latestEventLocations = eligibleBlocks
+            .filter { block ->
+                val event = block.worldEvent
+                block.category.trim().equals("location", ignoreCase = true) &&
+                    event != null &&
+                    event.isValidForCategory(block.category, block.confidence) &&
+                    block.confidence == "confirmed" &&
+                    event.sourceRole in setOf("player", "narrator") &&
+                    event.state in setOf("travelling", "arrived", "cancelled")
+            }
+            .groupBy { it.owner.trim().lowercase().ifBlank { "__shared__" } }
+            .values
+            .mapNotNull { candidates ->
+                candidates.maxWithOrNull(
+                    compareBy<StoryMemoryBlock> { it.worldEvent?.sourceSequence ?: 0L }
+                        .thenBy { it.worldEvent?.sourceOffset ?: 0 }
+                        .thenBy { blocks.indexOf(it) }
+                )
+            }
+            .filter { block ->
+                val owner = block.owner.trim().lowercase()
+                owner.isNotBlank() && (owner in priorityOwners || owner in mentionedOwners)
+            }
+            .sortedBy { block ->
+                val index = priorityOwners.indexOf(block.owner.trim().lowercase())
+                if (index < 0) Int.MAX_VALUE else index
+            }
+            .take(MAX_PRIORITY_LOCATION_BLOCKS)
+        val priorityLocationIds = latestEventLocations.map { it.id }.toSet()
+
         val rankedByScore = eligibleBlocks.mapNotNull { block ->
             // Search beyond the opening paragraph: long memories often place a key
             // name or event well after the first 1,800 characters.
@@ -217,7 +243,7 @@ data class SegmentedStoryMemory(
             val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
             val genericSharedCharacter = category == "character" &&
                 block.owner.isBlank() && readers.isEmpty()
-            val priorityLocation = category == "location" && block.id == latestLocationId
+            val priorityLocation = category == "location" && block.id in priorityLocationIds
             val protagonistCueMatch = category == "protagonist" && hasProtagonistCue
             val authorizedPrivateKnowledge = category in setOf("relationship", "secret", "knowledge") &&
                 privateReaderKeys.isNotEmpty() &&
@@ -242,36 +268,51 @@ data class SegmentedStoryMemory(
                 "relationship" -> if (namedCharacter) 8 else 1
                 else -> 0
             }
-            val recency = if (block.updatedAt > 0L) 1 else 0
-            // Eligibility already enforces owner presence for character profiles
-            // and known_by authorization for private relationship/knowledge blocks.
+            val recency = if (block.worldEvent != null || block.updatedAt > 0L) 1 else 0
             val score = overlap * 2 + categoryBoost + block.importance.coerceIn(1, 5) + recency
             block to score
         }.sortedWith(compareByDescending<Pair<StoryMemoryBlock, Int>> { it.second }
+            .thenByDescending { it.first.worldEvent?.sourceSequence ?: 0L }
+            .thenByDescending { it.first.worldEvent?.sourceOffset ?: 0 }
             .thenByDescending { it.first.importance }
-            .thenByDescending { it.first.updatedAt })
-        // Directly addressed character profiles are a hard priority, not merely a
-        // lexical score boost: an unrelated world block must never crowd them out.
+            .thenByDescending { if (it.first.worldEvent == null) it.first.updatedAt else 0L })
+
         val priorityRanked = rankedByScore.filter { (block, _) ->
             block.category.trim().lowercase() == "character" && block.owner.trim().lowercase() in priorityOwners
         }
-        // Keep the latest authorized location fact at the front even when the
-        // current wording does not repeat the place name. Older locations are
-        // retrieved only when the scene explicitly refers to them.
-        val priorityLocation = rankedByScore.withIndex()
-            .filter { it.value.first.category.trim().equals("location", ignoreCase = true) }
-            .maxWithOrNull(
-                compareBy<IndexedValue<Pair<StoryMemoryBlock, Int>>> { it.value.first.updatedAt }
-                    .thenBy { blocks.indexOf(it.value.first) }
-            )?.value
-        val priorityLocationId = priorityLocation?.first?.id
+        val priorityLocations = rankedByScore
+            .filter { it.first.id in priorityLocationIds }
+            .sortedBy { (block, _) ->
+                val index = priorityOwners.indexOf(block.owner.trim().lowercase())
+                if (index < 0) Int.MAX_VALUE else index
+            }
+        val currentLocationOrderByOwner = priorityLocations.mapNotNull { (block, _) ->
+            block.worldEvent?.let { event ->
+                block.owner.trim().lowercase() to (event.sourceSequence to event.sourceOffset)
+            }
+        }.toMap()
         val secondaryLocationBlocks = rankedByScore.filter { (block, _) ->
-            block.category.trim().equals("location", ignoreCase = true) &&
-                block.id != priorityLocationId &&
-                tokenize(block.title + " " + block.content + " " + block.tags.joinToString(" "))
-                    .any { it in queryTokens }
+            if (!block.category.trim().equals("location", ignoreCase = true) || block.id in priorityLocationIds) {
+                false
+            } else {
+                val owner = block.owner.trim().lowercase()
+                val matchingTokens = tokenize(block.title + " " + block.content + " " + block.tags.joinToString(" "))
+                    .intersect(queryTokens)
+                val eventPlaces = block.worldEvent?.let { tokenize(it.origin + " " + it.destination) }.orEmpty()
+                val specificPlaceTokens = if (block.worldEvent != null) eventPlaces
+                    else tokenize(block.title + " " + block.content + " " + block.tags.joinToString(" "))
+                val specificLocationReference = specificPlaceTokens.any { it in queryTokens }
+                val currentOrder = currentLocationOrderByOwner[owner]
+                val laterMovementOrder = block.worldEvent?.let { event ->
+                    event.state == "ordered" && currentOrder != null &&
+                        (event.sourceSequence > currentOrder.first ||
+                            (event.sourceSequence == currentOrder.first && event.sourceOffset > currentOrder.second))
+                } == true
+                if (currentOrder == null) matchingTokens.isNotEmpty()
+                else specificLocationReference || laterMovementOrder
+            }
         }
-        val ranked = priorityRanked + listOfNotNull(priorityLocation) + secondaryLocationBlocks +
+        val ranked = priorityRanked + priorityLocations + secondaryLocationBlocks +
             rankedByScore.filterNot { (block, _) ->
                 (block.category.trim().lowercase() == "character" && block.owner.trim().lowercase() in priorityOwners) ||
                     block.category.trim().equals("location", ignoreCase = true)
@@ -284,33 +325,26 @@ data class SegmentedStoryMemory(
             if (score <= 0) continue
             val isPriorityProfile = originalBlock.category.trim().lowercase() == "character" &&
                 originalBlock.owner.trim().lowercase() in priorityOwners
-            // Keep each directly addressed NPC's own profile near the front and
-            // bounded, so one oversized biography cannot crowd out another speaker.
-            val isPriorityLocation = originalBlock.id == priorityLocationId
+            val isPriorityLocation = originalBlock.id in priorityLocationIds
+            val eventContextChars = worldEventContext(originalBlock).length
+            val remainingContentChars = (maxChars - chars - eventContextChars).coerceAtLeast(0)
             val block = when {
                 isPriorityProfile && priorityProfilesAdded < MAX_PRIORITY_CHARACTER_PROFILES ->
                     originalBlock.copy(content = originalBlock.content.take(MAX_PRIORITY_PROFILE_CHARS))
                 isPriorityLocation ->
-                    originalBlock.copy(
-                        content = originalBlock.content.take(
-                            minOf(MAX_PRIORITY_LOCATION_CHARS, (maxChars - chars).coerceAtLeast(0))
-                        )
-                    )
+                    originalBlock.copy(content = originalBlock.content.take(
+                        minOf(MAX_PRIORITY_LOCATION_CHARS, remainingContentChars)
+                    ))
                 else -> originalBlock
             }
-            // A large, less relevant block must not hide a later compact block
-            // that still fits the soft budget.
-            if (selected.isNotEmpty() && chars + block.content.length > maxChars) continue
+            val blockCost = block.content.length + eventContextChars
+            if (selected.isNotEmpty() && chars + blockCost > maxChars) continue
             selected += block
-            chars += block.content.length
+            chars += blockCost
             if (isPriorityProfile) priorityProfilesAdded++
             if (chars >= maxChars) break
         }
-        if (selected.isEmpty()) {
-            ranked.firstOrNull()?.first?.let { selected += it }
-        }
-        // Do not emit a misleading "recovered blocks" header when no block
-        // passed the scene/knowledge filters. Empty means genuinely no match.
+        if (selected.isEmpty()) ranked.firstOrNull()?.first?.let { selected += it }
         if (selected.isEmpty()) return ""
         return buildString {
             appendLine("BLOQUES DE MEMORIA RECUPERADOS (solo los pertinentes a esta escena):")
@@ -318,14 +352,12 @@ data class SegmentedStoryMemory(
                 val certaintyLabel = when (block.confidence.trim().lowercase()) {
                     "confirmed", "confirmado", "confirmed_fact", "fact" -> "HECHO CONFIRMADO"
                     "unknown", "unknown_fact", "incognito", "incógnita" -> "DATO DESCONOCIDO"
-                    "hypothesis", "hypótesis", "hipotesis", "unconfirmed", "no_confirmado" -> "HIPÓTESIS NO CONFIRMADA"
+                    "hypothesis", "hipótesis", "hipotesis", "unconfirmed", "no_confirmado" -> "HIPÓTESIS NO CONFIRMADA"
                     "rumor", "rumour" -> "RUMOR"
                     else -> "CERTEZA: ${block.confidence}"
                 }
                 appendLine("[${block.category.uppercase()} · ${block.title} · $certaintyLabel]")
-                if (block.id == priorityLocationId) {
-                    appendLine("Estado temporal: último dato de ubicación registrado. Solo un evento posterior explícito puede sustituir esta referencia.")
-                }
+                append(worldEventContext(block))
                 if (block.owner.isNotBlank()) appendLine("Responsable: ${block.owner}")
                 if (block.knownBy.isNotEmpty()) {
                     appendLine("Conocido por: ${block.knownBy.joinToString(", ")}")
