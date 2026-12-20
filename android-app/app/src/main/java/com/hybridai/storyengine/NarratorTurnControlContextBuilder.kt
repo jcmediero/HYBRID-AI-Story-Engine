@@ -566,12 +566,12 @@ internal object NarratorTurnControlContextBuilder {
                     ?: return@forEach
                 if (event.sourceSequence < (presenceSequence[target.character.id] ?: 0L)) return@forEach
                 val present = when (event.state) {
-                    // An order can confirm that the NPC is here, but can never make
-                    // an already-present NPC disappear before the Narrator executes it.
+                    // Narration may explicitly establish that the NPC receives an order
+                    // in this scene. A player order alone cannot summon an unknown NPC.
                     "ordered" -> when {
                         event.sourceRole == "narrator" && event.scenePresence == "present" -> true
                         event.sourceRole == "player" && event.scenePresence == "present" &&
-                            presence[characterId] == true -> true
+                            presence[target.character.id] == true -> true
                         else -> null
                     }
                     "cancelled" -> when (event.scenePresence) {
