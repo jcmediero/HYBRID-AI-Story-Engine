@@ -5,6 +5,7 @@ import com.hybridai.storyengine.data.StoryCharacterCatalog
 import com.hybridai.storyengine.data.Story
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NarratorHistorySanitizerTest {
