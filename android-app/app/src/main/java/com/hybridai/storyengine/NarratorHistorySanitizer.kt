@@ -49,7 +49,7 @@ internal object NarratorHistorySanitizer {
         if (aliases.isEmpty()) return null
         val alternatives = aliases.joinToString("|") { Regex.escape(it.first) }
         val prefix = Regex(
-            """(?iu)^\\s*($alternatives)\\s+(?:dijo|respondio|respondió|contesto|contestó|pregunto|preguntó|añadio|añadió|exclamo|exclamó|murmuro|murmuró|grito|gritó|said|replied|asked)\\s*:"""
+            """(?iu)^\s*($alternatives)\s+(?:dijo|respondio|respondió|contesto|contestó|pregunto|preguntó|añadio|añadió|exclamo|exclamó|murmuro|murmuró|grito|gritó|said|replied|asked)\s*:"""
         ).find(sentence) ?: return null
         val name = prefix.groupValues[1]
         return aliases.firstOrNull {
