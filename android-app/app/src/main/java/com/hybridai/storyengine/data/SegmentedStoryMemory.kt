@@ -445,7 +445,7 @@ data class SegmentedStoryMemory(
 
         private fun stableEventId(category: String, owner: String, event: WorldEventRecord): String =
             UUID.nameUUIDFromBytes(
-                "world-event|$category|$owner|\${event.sourceSequence}|\${event.sourceOffset}|\${event.state}|\${event.origin}|\${event.destination}|\${event.evidence}"
+                "world-event|$category|$owner|${event.sourceSequence}|${event.sourceOffset}|${event.state}|${event.origin}|${event.destination}|${event.evidence}"
                     .toByteArray(StandardCharsets.UTF_8)
             ).toString()
 
