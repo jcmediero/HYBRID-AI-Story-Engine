@@ -151,11 +151,11 @@ class CharacterIdentityContextBuilderTest {
             archive = SegmentedStoryMemory(),
             personality = CharacterPersonalityMemory(),
             activeCharacterNames = listOf("Murray"),
-            maxChars = 500
+            maxChars = 900
         )
         val descriptionLine = context.lines().firstOrNull { it.startsWith("Identidad estable:") }
         val biographyLine = context.lines().firstOrNull { it.startsWith("Biografía confirmada:") }
-        assertTrue(descriptionLine == null || descriptionLine == "Identidad estable: $description")
+        assertTrue(descriptionLine == "Identidad estable: $description")
         assertTrue(biographyLine == null || biographyLine == "Biografía confirmada: $biography")
     }
 
