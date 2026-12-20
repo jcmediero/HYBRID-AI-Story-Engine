@@ -113,7 +113,7 @@ internal object NarratorHistorySanitizer {
         val remaining = value
             .replace(Regex("""\[\[D:[^\]]+\]\]"""), "")
             .replace("[[/D]]", "")
-            .replace(Regex("""(?iu)(?:^|\s)[\p{L}][\p{L} .'-]{0,48}\s+dijo\s*:"""), " ")
+            .replace(Regex("""(?iu)(?:^|\s)[\p{L}][\p{L} .'-]{0,48}\s+(?:dijo|respondió|respondio|contestó|contesto|preguntó|pregunto|añadió|anadio|exclamó|exclamo|murmuró|murmuro|gritó|grito|said|replied|asked)\s*:"""), " ")
             .replace(Regex("""(?iu)(?:^|\s)[\p{L}][\p{L} .'-]{0,48}\s+said\s*:"""), " ")
             .trim()
         return remaining.isBlank()
