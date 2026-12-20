@@ -22,7 +22,9 @@ data class StoryMemoryBlock(
     /** Characters explicitly established as knowing this fact or relationship. */
     val knownBy: List<String> = emptyList(),
     /** Legacy relationship without per-character visibility metadata. */
-    val legacyRelationship: Boolean = false
+    val legacyRelationship: Boolean = false,
+    /** Evidence-backed temporal event metadata; absent on legacy memory blocks. */
+    val worldEvent: WorldEventRecord? = null
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
@@ -36,6 +38,7 @@ data class StoryMemoryBlock(
         .put("updated_at", updatedAt)
         .put("known_by", JSONArray(knownBy))
         .put("legacy_relationship", legacyRelationship)
+        .apply { worldEvent?.let { put("world_event", it.toJson()) } }
 }
 
 data class SegmentedStoryMemory(
@@ -43,7 +46,7 @@ data class SegmentedStoryMemory(
     val updatedAt: Long = System.currentTimeMillis()
 ) {
     fun toJson(): String = JSONObject()
-        .put("version", 2)
+        .put("version", 3)
         .put("updated_at", updatedAt)
         .put("blocks", JSONArray().apply { blocks.forEach { put(it.toJson()) } })
         .toString()
@@ -61,10 +64,41 @@ data class SegmentedStoryMemory(
             existing.confidence == block.confidence &&
             existing.importance == block.importance &&
             existing.knownBy == block.knownBy &&
-            existing.legacyRelationship == block.legacyRelationship
+            existing.legacyRelationship == block.legacyRelationship &&
+            existing.worldEvent == block.worldEvent
         ) return this
         val next = blocks.filterNot { it.id == block.id } + block.copy(updatedAt = System.currentTimeMillis())
         return copy(blocks = next.takeLast(MAX_BLOCKS), updatedAt = System.currentTimeMillis())
+    }
+
+    /**
+     * Remove temporal facts whose source message was deleted or edited so the
+     * evidence no longer exists. This is used when the user mutates story history.
+     */
+    fun retainWorldEventsBackedBy(messages: List<ChatMessage>): SegmentedStoryMemory {
+        val sourcesBySequence = messages.asSequence()
+            .filter { it.sequence > 0L && !it.isIncomplete }
+            .associate { message ->
+                message.sequence to RecoveryMessage(
+                    sequence = message.sequence,
+                    role = message.role,
+                    text = message.text,
+                    isIncomplete = message.isIncomplete,
+                    segmentKind = message.segmentKind,
+                    speakerName = message.speakerName
+                )
+            }
+        val retained = blocks.mapNotNull { block ->
+            val event = block.worldEvent ?: return@mapNotNull block
+            val source = sourcesBySequence[event.sourceSequence] ?: return@mapNotNull null
+            val boundEvent = event.bindTo(source) ?: return@mapNotNull null
+            if (!boundEvent.isValidForCategory(block.category, block.confidence)) return@mapNotNull null
+            block.copy(
+                id = stableEventId(block.category, block.owner, boundEvent),
+                worldEvent = boundEvent
+            )
+        }
+        return if (retained == blocks) this else copy(blocks = retained)
     }
 
     fun merge(other: SegmentedStoryMemory): SegmentedStoryMemory {
@@ -409,6 +443,12 @@ data class SegmentedStoryMemory(
         private fun stableId(category: String, owner: String, title: String): String =
             UUID.nameUUIDFromBytes("$category|$owner|$title".toByteArray(StandardCharsets.UTF_8)).toString()
 
+        private fun stableEventId(category: String, owner: String, event: WorldEventRecord): String =
+            UUID.nameUUIDFromBytes(
+                "world-event|$category|$owner|\${event.sourceSequence}|\${event.sourceOffset}|\${event.state}|\${event.origin}|\${event.destination}|\${event.evidence}"
+                    .toByteArray(StandardCharsets.UTF_8)
+            ).toString()
+
         fun fromJson(raw: String): SegmentedStoryMemory? = runCatching {
             val json = JSONObject(raw)
             val array = json.optJSONArray("blocks") ?: json.optJSONArray("memory_blocks") ?: JSONArray()
@@ -426,28 +466,86 @@ data class SegmentedStoryMemory(
                 val knownBy = (0 until knownByArray.length())
                     .map { knownByArray.optString(it).trim() }
                     .filter { it.isNotBlank() }.distinct().take(24)
+                val candidateWorldEvent = item.optJSONObject("world_event")?.let { WorldEventRecord.fromPersistedJson(it) }
+                    ?: if (item.has("source_sequence")) WorldEventRecord.fromOrchestratorFields(item) else null
+                val confidence = item.optString("confidence", "confirmed").take(24)
+                val worldEvent = candidateWorldEvent?.takeIf { it.isValidForCategory(category, confidence) }
+                val requiresTemporalEvent = category in setOf("event", "chronology") ||
+                    (category == "location" &&
+                        (item.has("world_event") ||
+                            listOf("source_sequence", "event_state", "evidence", "scene_presence", "origin", "destination", "story_time")
+                                .any { key -> item.has(key) }))
+                if (requiresTemporalEvent && worldEvent == null) return@mapNotNull null
+                val id = if (worldEvent != null) stableEventId(category, owner, worldEvent)
+                    else item.optString("id").ifBlank { stableId(category, owner, title) }
                 StoryMemoryBlock(
-                    id = item.optString("id").ifBlank { stableId(category, owner, title) },
+                    id = id,
                     category = category,
                     owner = owner,
                     title = title.take(160),
                     content = content.take(30000),
                     tags = tags,
-                    confidence = item.optString("confidence", "confirmed").take(24),
+                    confidence = confidence,
                     importance = item.optInt("importance", 3).coerceIn(1, 5),
                     updatedAt = item.optLong("updated_at", System.currentTimeMillis()),
                     knownBy = knownBy,
-                    legacyRelationship = item.optBoolean("legacy_relationship", false)
+                    legacyRelationship = item.optBoolean("legacy_relationship", false),
+                    worldEvent = worldEvent
                 )
             }.takeLast(MAX_BLOCKS)
             SegmentedStoryMemory(parsed, json.optLong("updated_at", System.currentTimeMillis()))
         }.getOrNull()
 
-        /** Accepts the Orchestrator's JSON response while preserving older blocks. */
-        fun mergeOrchestratorJson(raw: String, previous: SegmentedStoryMemory): SegmentedStoryMemory {
+        /**
+         * Accept incremental Orchestrator memory while binding every temporal event
+         * to an exact source message in the pending batch. Uncited or out-of-batch
+         * events are discarded; they cannot become canonical location state.
+         */
+        internal fun mergeOrchestratorJson(
+            raw: String,
+            previous: SegmentedStoryMemory,
+            sourceMessages: List<RecoveryMessage> = emptyList()
+        ): SegmentedStoryMemory {
             val objectText = OrchestratorJsonExtractor.extractSingleObject(raw) ?: return previous
             val parsed = fromJson(objectText) ?: return previous
-            return previous.merge(parsed)
+            val sourcesBySequence = sourceMessages.associateBy { it.sequence }
+            val boundBlocks = parsed.blocks.mapNotNull { block ->
+                val event = block.worldEvent ?: return@mapNotNull block
+                val source = sourcesBySequence[event.sourceSequence] ?: return@mapNotNull null
+                val boundEvent = event.bindTo(source) ?: return@mapNotNull null
+                if (!boundEvent.isValidForCategory(block.category, block.confidence)) return@mapNotNull null
+                block.copy(
+                    id = stableEventId(block.category, block.owner, boundEvent),
+                    worldEvent = boundEvent
+                )
+            }
+            val corrections = boundBlocks.filter { block ->
+                block.category.trim().lowercase() in setOf("event", "chronology") &&
+                    block.worldEvent?.state == "corrected"
+            }
+            fun isSuperseded(old: StoryMemoryBlock, correction: StoryMemoryBlock): Boolean {
+                if (old.id == correction.id ||
+                    !old.category.equals(correction.category, ignoreCase = true) ||
+                    !old.owner.trim().equals(correction.owner.trim(), ignoreCase = true) ||
+                    !old.title.trim().equals(correction.title.trim(), ignoreCase = true)
+                ) return false
+                val previousEvent = old.worldEvent ?: return false
+                val correctedEvent = correction.worldEvent ?: return false
+                return previousEvent.sourceSequence < correctedEvent.sourceSequence ||
+                    (previousEvent.sourceSequence == correctedEvent.sourceSequence &&
+                        previousEvent.sourceOffset < correctedEvent.sourceOffset)
+            }
+            val supersededPrevious = previous.blocks.filter { old ->
+                corrections.any { correction -> isSuperseded(old, correction) }
+            }
+            val supersededIncoming = boundBlocks.filter { old ->
+                corrections.any { correction -> isSuperseded(old, correction) }
+            }.toSet()
+            val archiveWithoutSupersededVersions = if (supersededPrevious.isEmpty()) previous
+                else previous.copy(blocks = previous.blocks - supersededPrevious.toSet())
+            return archiveWithoutSupersededVersions.merge(
+                parsed.copy(blocks = boundBlocks.filterNot { it in supersededIncoming })
+            )
         }
     }
 }
