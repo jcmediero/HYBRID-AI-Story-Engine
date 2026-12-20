@@ -21,6 +21,29 @@ class NarratorHistorySanitizerTest {
         assertEquals(listOf("user" to "¿Qué insinúas Liana?"), result)
     }
 
+
+    @Test
+    fun removesEmptyAssistantBubblesAcrossAllSupportedLegacySpeakerVerbs() {
+        val labels = listOf(
+            "Liana dijo:",
+            "Liana respondió:",
+            "Liana respondio:",
+            "Liana contestó:",
+            "Liana preguntó:",
+            "Liana añadió:",
+            "Liana exclamó:",
+            "Liana murmuró:",
+            "Liana gritó:",
+            "Liana said:",
+            "Liana replied:",
+            "Liana asked:"
+        )
+        labels.forEach { label ->
+            assertTrue("Expected empty speaker label to be removed: $label",
+                NarratorHistorySanitizer.isEmptyAssistantReply(label))
+        }
+    }
+
     @Test
     fun keepsAssistantRepliesWithActualDialogue() {
         val input = listOf(
