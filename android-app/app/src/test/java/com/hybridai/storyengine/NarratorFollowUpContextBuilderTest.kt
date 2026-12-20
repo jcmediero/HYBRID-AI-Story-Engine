@@ -284,4 +284,34 @@ class NarratorFollowUpContextBuilderTest {
             )
         )
     }
+
+    @Test
+    fun preservesDistinctSpeakersWhenSeveralLegacyNpcRepliesShareOneMessage() {
+        val murray = StoryCharacter(id = "murray", name = "Murray")
+        val story = Story(
+            title = "Test",
+            premise = "",
+            characters = listOf(murray, liana)
+        )
+        val messages = listOf(
+            ChatMessage(role = "user", text = "Los generales informan."),
+            ChatMessage(
+                role = "assistant",
+                text = "Murray dijo: La frontera resiste.\\nLiana respondió: El vino no espera.",
+                segmentKind = ChatSegmentKind.NARRATION.key
+            )
+        )
+
+        assertEquals(
+            listOf(
+                "Murray" to "La frontera resiste.",
+                "Liana" to "El vino no espera."
+            ),
+            NarratorFollowUpContextBuilder.previousTurnNpcReplies(
+                messages = messages,
+                currentPlayerAction = "Murray y Liana, ¿qué ha ocurrido?",
+                story = story
+            )
+        )
+    }
 }
