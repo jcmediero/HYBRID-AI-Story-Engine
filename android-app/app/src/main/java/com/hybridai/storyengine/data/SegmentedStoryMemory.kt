@@ -350,6 +350,45 @@ data class SegmentedStoryMemory(
         }.trim()
     }
 
+    private fun worldEventContext(block: StoryMemoryBlock): String = buildString {
+        val event = block.worldEvent ?: return@buildString
+        if (block.category.equals("location", ignoreCase = true)) {
+            val stateLabel = when (event.state) {
+                "ordered" -> "ORDENADO: la orden existe, pero no demuestra que el viaje haya comenzado."
+                "travelling" -> "EN TRÁNSITO: el personaje no ha llegado al destino."
+                "arrived" -> when (event.scenePresence) {
+                    "present" -> "LLEGADA CONFIRMADA: ha alcanzado el destino y está en la escena actual."
+                    "absent" -> "LLEGADA CONFIRMADA: ha alcanzado el destino fuera de la escena actual."
+                    else -> "LLEGADA CONFIRMADA: ha alcanzado el destino; presencia en la escena actual no confirmada."
+                }
+                "cancelled" -> "CANCELADO: destino no alcanzado; ubicación actual desconocida si falta el origen."
+                "provisional" -> "PROVISIONAL: declaración no corroborada; no cambia ubicación ni presencia."
+                else -> event.state.uppercase()
+            }
+            appendLine("Estado del desplazamiento: $stateLabel")
+            if (event.origin.isNotBlank()) appendLine("Origen: ${event.origin}")
+            if (event.destination.isNotBlank()) appendLine("Destino: ${event.destination}")
+            val presenceLabel = when (event.scenePresence) {
+                "present" -> "presente en la escena actual"
+                "absent" -> "fuera de la escena actual"
+                else -> "no determina presencia en la escena actual"
+            }
+            appendLine("Presencia en escena: $presenceLabel.")
+        } else {
+            val eventLabel = when (event.state) {
+                "confirmed" -> "CONFIRMADO"
+                "provisional" -> "PROVISIONAL: no tratar como hecho."
+                "corrected" -> "CORREGIDO: prevalece sobre la versión anterior del mismo hecho."
+                "cancelled" -> "CANCELADO"
+                else -> event.state.uppercase()
+            }
+            appendLine("Estado del acontecimiento: $eventLabel.")
+        }
+        if (event.storyTime.isNotBlank()) appendLine("Tiempo narrativo explícito: ${event.storyTime}")
+        appendLine("Orden temporal: secuencia ${event.sourceSequence}; fuente ${event.sourceRole}. No uses la hora del dispositivo como cronología ficticia.")
+        appendLine("Evidencia literal: «${event.evidence}»")
+    }
+
     fun mergeLegacy(memory: StoryMemory, story: Story): SegmentedStoryMemory {
         var result = this
         fun add(
@@ -415,6 +454,7 @@ data class SegmentedStoryMemory(
         private const val MAX_PRIORITY_CHARACTER_PROFILES = 3
         private const val MAX_PRIORITY_PROFILE_CHARS = 700
         private const val MAX_PRIORITY_LOCATION_CHARS = 320
+        private const val MAX_PRIORITY_LOCATION_BLOCKS = 8
         private const val MAX_BLOCKS = 500
 
         private val SPANISH_STOPWORDS = setOf(
