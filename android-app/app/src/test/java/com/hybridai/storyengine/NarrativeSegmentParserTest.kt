@@ -317,7 +317,7 @@ class NarrativeSegmentParserTest {
         )
 
         val parts = splitNarrativeSegments(
-            "[[D:Murray]]Belfish dijo: esa frase no es suya.[[/D]]\\nBelfish respondió: El flanco está cubierto.",
+            "[[D:Murray]]Belfish dijo: esa frase no es suya.[[/D]]\nBelfish respondió: El flanco está cubierto.",
             story
         )
 
