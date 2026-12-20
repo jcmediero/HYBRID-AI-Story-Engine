@@ -301,7 +301,7 @@ private fun normalizeLegacySpeakerPrefixes(text: String, story: Story): String {
 
     val alternatives = names.joinToString("|") { Regex.escape(it.first) }
     val prefixPattern = Regex(
-        """(?im)(^|(?<=[.!?…])\\s+)($alternatives)\\s+(?:dijo|respondió|respondio|contestó|contesto|preguntó|pregunto|añadió|anadio|exclamó|exclamo|murmuró|murmuro|gritó|grito|said|replied|asked)\\s*:""",
+        """(?im)(^|(?<=[.!?…])\s+)($alternatives)\s+(?:dijo|respondió|respondio|contestó|contesto|preguntó|pregunto|añadió|anadio|exclamó|exclamo|murmuró|murmuro|gritó|grito|said|replied|asked)\s*:""",
         RegexOption.IGNORE_CASE
     )
     val canonicalNames = names.associate { it.first.lowercase(Locale.ROOT) to it.second }
