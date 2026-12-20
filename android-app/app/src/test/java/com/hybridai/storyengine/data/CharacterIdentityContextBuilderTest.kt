@@ -131,6 +131,32 @@ class CharacterIdentityContextBuilderTest {
     }
 
     @Test
+    fun directSpeakerKeepsCompleteIdentityBeforeCrowdedSceneProfilesUseTheBudget() {
+        val description = "IDENTIDAD_COMPLETA_MURRAY_" + "D".repeat(300)
+        val biography = "BIOGRAFIA_PRIVADA_COMPLETA_MURRAY_" + "B".repeat(300)
+        val murray = StoryCharacterCatalog.create(
+            "story-1", "Murray", description, biography
+        )!!
+        val otherCharacters = (1..5).map { index ->
+            StoryCharacterCatalog.create(
+                "story-1", "NPC $index", "Descripción breve $index", "Trasfondo breve $index"
+            )!!
+        }
+        val context = CharacterIdentityContextBuilder.build(
+            characters = listOf(murray) + otherCharacters,
+            archive = SegmentedStoryMemory(),
+            personality = CharacterPersonalityMemory(),
+            activeCharacterNames = listOf("Murray") + otherCharacters.map { it.name },
+            maxChars = 1800,
+            privateIdentityReaderNames = listOf("Murray")
+        )
+
+        assertTrue(context.contains("Identidad estable: $description"))
+        assertTrue(context.contains("Biografía privada confirmada de este interlocutor: $biography"))
+        assertTrue(context.length <= 1800)
+    }
+
+    @Test
     fun directInterlocutorsArePrioritizedAheadOfOtherPresentCharacters() {
         val ordered = CharacterIdentityContextBuilder.prioritizeDirectRecipients(
             sceneCharacterNames = listOf("Azazel", "Gudran", "Murray", "Belfish", "Liana"),
