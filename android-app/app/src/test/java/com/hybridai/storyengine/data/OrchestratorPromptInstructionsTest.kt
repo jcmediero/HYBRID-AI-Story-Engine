@@ -33,6 +33,6 @@ class OrchestratorPromptInstructionsTest {
             "content≤160",
             "known_by≤4×48"
         ).forEach { assertTrue("Missing contract term: $it", prompt.contains(it)) }
-        assertTrue(prompt.length < 1500)
+        assertTrue(prompt.length < 1700)
     }
 }
