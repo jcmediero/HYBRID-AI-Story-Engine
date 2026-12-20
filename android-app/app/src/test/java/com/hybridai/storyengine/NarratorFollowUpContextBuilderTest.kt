@@ -275,8 +275,7 @@ class NarratorFollowUpContextBuilderTest {
 
         assertEquals(
             listOf(
-                "Liana" to "El vino se siente en la piel.",
-                "Liana" to "Mientras los otros actúan, el momento es solo nuestro."
+                "Liana" to "El vino se siente en la piel. Mientras los otros actúan, el momento es solo nuestro."
             ),
             NarratorFollowUpContextBuilder.previousTurnNpcReplies(
                 messages = messages,
