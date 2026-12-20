@@ -3,23 +3,40 @@ package com.hybridai.storyengine
 import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.ChatSegmentKind
 import com.hybridai.storyengine.data.StoryCharacter
+import com.hybridai.storyengine.data.Story
 import java.text.Normalizer
 import java.util.Locale
 
 internal object NarratorFollowUpContextBuilder {
     fun previousTurnNpcReplies(
         messages: List<ChatMessage>,
-        currentPlayerAction: String = ""
+        currentPlayerAction: String = "",
+        story: Story? = null
     ): List<Pair<String, String>> {
         fun repliesBetween(startExclusive: Int, endExclusive: Int): List<Pair<String, String>> =
-            messages.subList(startExclusive + 1, endExclusive).mapNotNull { message ->
+            messages.subList(startExclusive + 1, endExclusive).flatMap { message ->
                 if (
                     message.role != "assistant" ||
-                    message.segmentKind != ChatSegmentKind.CHARACTER_DIALOGUE.key ||
-                    message.speakerName.isBlank() ||
                     message.text.isBlank() ||
                     NarratorHistorySanitizer.isEmptyAssistantReply(message.text)
-                ) null else message.speakerName to message.text
+                ) {
+                    emptyList()
+                } else if (
+                    message.segmentKind == ChatSegmentKind.CHARACTER_DIALOGUE.key &&
+                    message.speakerName.isNotBlank()
+                ) {
+                    listOf(message.speakerName to message.text)
+                } else if (
+                    story != null &&
+                    message.segmentKind == ChatSegmentKind.NARRATION.key &&
+                    message.speakerName.isBlank()
+                ) {
+                    splitNarrativeSegments(message.text, story)
+                        .filter { it.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key && it.speakerName.isNotBlank() }
+                        .map { it.speakerName to it.text }
+                } else {
+                    emptyList()
+                }
             }
 
         var userIndex = messages.indexOfLast { it.role == "user" }
