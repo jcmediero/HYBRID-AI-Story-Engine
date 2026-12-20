@@ -263,9 +263,9 @@ class NarratorPromptBudgeterTest {
     @Test
     fun identityCompactionRemovesWholeTrailingNpcBlocksWithoutCuttingTheFirstProfile() {
         val system = "SYSTEM"
-        val firstBlock = "PERSONAJE · Murray · ID 1\\nIdentidad estable: Murray es un general pragmático.\\nBiografía confirmada: Murray conoce la frontera norte."
-        val secondBlock = "PERSONAJE · Liana · ID 2\\nIdentidad estable: Liana es una consejera sabia.\\nBiografía confirmada: Liana conoce los secretos de la corte."
-        val identities = "REPARTO REGISTRADO: Murray, Liana\\nIDENTIDADES INDIVIDUALES ACTIVAS\\nSEPARACIÓN DE VOCES\\n$firstBlock\\n\\n$secondBlock"
+        val firstBlock = "PERSONAJE · Murray · ID 1\nIdentidad estable: Murray es un general pragmático.\nBiografía confirmada: Murray conoce la frontera norte."
+        val secondBlock = "PERSONAJE · Liana · ID 2\nIdentidad estable: Liana es una consejera sabia.\nBiografía confirmada: Liana conoce los secretos de la corte."
+        val identities = "REPARTO REGISTRADO: Murray, Liana\nIDENTIDADES INDIVIDUALES ACTIVAS\nSEPARACIÓN DE VOCES\n$firstBlock\n\n$secondBlock"
         val parts = NarratorPromptParts(
             continuity = "",
             selectedMemoryBlocks = "",
