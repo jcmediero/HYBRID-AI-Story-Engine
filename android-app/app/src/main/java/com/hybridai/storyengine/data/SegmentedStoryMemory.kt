@@ -84,7 +84,7 @@ data class SegmentedStoryMemory(
         maxChars: Int = DEFAULT_CONTEXT_CHARS,
         priorityCharacterNames: List<String> = emptyList(),
         characterProfileNames: List<String>? = null,
-        privateKnowledgeReaderNames: List<String> = priorityCharacterNames
+        privateKnowledgeReaderNames: List<String> = emptyList()
     ): String {
         if (blocks.isEmpty()) return ""
         val characterNameTokens = knownCharacterNames.flatMap(::tokenize).toSet()
