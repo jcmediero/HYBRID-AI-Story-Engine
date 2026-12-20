@@ -1096,4 +1096,42 @@ class NarratorTurnControlContextBuilderTest {
         assertFalse(names.contains("Murray"))
     }
 
+
+    @Test
+    fun playerMovementOrderCannotSummonAnNpcWhosePresenceIsUnknown() {
+        val orderText = "Murray, ve a la sala oeste."
+        val order = StoryMemoryBlock(
+            id = "murray-player-order", category = "location", owner = "Murray",
+            title = "Orden de movimiento", content = "Murray recibe la orden de ir a la sala oeste.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 4L, sourceRole = "player", state = "ordered",
+                destination = "sala oeste", scenePresence = "present", evidence = orderText
+            )
+        )
+        val names = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters, history = emptyList(), currentAction = "La reunión continúa.",
+            worldEventBlocks = listOf(order)
+        )
+        assertFalse(names.contains("Murray"))
+    }
+
+    @Test
+    fun playerMovementOrderPreservesNpcAlreadyConfirmedPresent() {
+        val orderText = "Murray, ve a la sala oeste."
+        val order = StoryMemoryBlock(
+            id = "murray-player-order-present", category = "location", owner = "Murray",
+            title = "Orden de movimiento", content = "Murray recibe la orden de ir a la sala oeste.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 4L, sourceRole = "player", state = "ordered",
+                destination = "sala oeste", scenePresence = "present", evidence = orderText
+            )
+        )
+        val history = listOf(ChatMessage(sequence = 3L, role = "user", text = "Murray está aquí."))
+        val names = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters, history = history, currentAction = "La reunión continúa.",
+            worldEventBlocks = listOf(order)
+        )
+        assertTrue(names.contains("Murray"))
+    }
+
 }
