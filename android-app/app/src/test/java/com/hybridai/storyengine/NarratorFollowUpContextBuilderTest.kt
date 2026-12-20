@@ -297,7 +297,7 @@ class NarratorFollowUpContextBuilderTest {
             ChatMessage(role = "user", text = "Los generales informan."),
             ChatMessage(
                 role = "assistant",
-                text = "Murray dijo: La frontera resiste.\\nLiana respondió: El vino no espera.",
+                text = "Murray dijo: La frontera resiste.\nLiana respondió: El vino no espera.",
                 segmentKind = ChatSegmentKind.NARRATION.key
             )
         )
