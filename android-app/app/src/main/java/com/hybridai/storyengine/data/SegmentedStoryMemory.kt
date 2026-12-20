@@ -202,7 +202,7 @@ data class SegmentedStoryMemory(
                     event.isValidForCategory(block.category, block.confidence) &&
                     block.confidence == "confirmed" &&
                     event.sourceRole in setOf("player", "narrator") &&
-                    event.state in setOf("travelling", "arrived", "cancelled")
+                    event.state in setOf("ordered", "travelling", "arrived", "cancelled")
             }
             .groupBy { it.owner.trim().lowercase().ifBlank { "__shared__" } }
             .values
