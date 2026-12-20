@@ -60,7 +60,7 @@ class OrchestratorCompactMemoryContractTest {
     fun compactPromptKeepsKnowledgeAndEvidenceRules() {
         val prompt = OrchestratorPromptInstructions.toPromptText()
         assertTrue(prompt.contains("known_by"))
-        assertTrue(prompt.contains("evidencia"))
+        assertTrue(prompt.contains("evidence"))
         assertTrue(prompt.contains("memory_blocks"))
         assertTrue(prompt.length < 1500)
         assertTrue(prompt.contains("source_sequence"))
