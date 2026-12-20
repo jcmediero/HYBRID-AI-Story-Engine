@@ -1203,7 +1203,7 @@ class SegmentedStoryMemoryTest {
             sceneText = "Murray, informa.",
             knownCharacterNames = listOf("Murray"),
             priorityCharacterNames = listOf("Murray"),
-            privateReaderNames = emptyList(),
+            privateKnowledgeReaderNames = emptyList(),
             maxChars = 1200
         )
 
