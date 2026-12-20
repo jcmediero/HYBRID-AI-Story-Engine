@@ -42,7 +42,8 @@ internal object NarratorKnowledgeContextBuilder {
                     StoryCharacterCatalog.normalizeName(it) == normalized
                 }
             }
-            if (character == null) listOf(requestedName) else listOf(character.name) + character.aliases
+            // known_by stores canonical character identities, not every alias.
+            if (character == null) listOf(requestedName) else listOf(character.name)
         }.distinct()
         val selected = archive.selectForScene(
             catalogAwareSceneText,
