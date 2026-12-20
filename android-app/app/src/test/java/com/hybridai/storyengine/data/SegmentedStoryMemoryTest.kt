@@ -1234,4 +1234,14 @@ class SegmentedStoryMemoryTest {
         assertFalse(result.contains("oferta"))
     }
 
+
+    @Test
+    fun persistedWorldEventsRejectCoercedSequenceAndMalformedEvidenceTypes() {
+        val stringSequence = """{"version":3,"blocks":[{"id":"bad-sequence","category":"location","owner":"Murray","title":"Llegada","content":"Murray llega.","confidence":"confirmed","importance":3,"known_by":[],"tags":[],"world_event":{"source_sequence":"7","source_role":"narrator","source_offset":0,"event_state":"arrived","origin":"","destination":"sala oeste","story_time":"","scene_presence":"unknown","evidence":"Murray llega a la sala oeste."}}]}"""
+        val nonStringEvidence = """{"version":3,"blocks":[{"id":"bad-evidence","category":"location","owner":"Murray","title":"Llegada","content":"Murray llega.","confidence":"confirmed","importance":3,"known_by":[],"tags":[],"world_event":{"source_sequence":7,"source_role":"narrator","source_offset":0,"event_state":"arrived","origin":"","destination":"sala oeste","story_time":"","scene_presence":"unknown","evidence":42}}]}"""
+
+        assertTrue(SegmentedStoryMemory.fromJson(stringSequence)?.blocks?.isEmpty() == true)
+        assertTrue(SegmentedStoryMemory.fromJson(nonStringEvidence)?.blocks?.isEmpty() == true)
+    }
+
 }
