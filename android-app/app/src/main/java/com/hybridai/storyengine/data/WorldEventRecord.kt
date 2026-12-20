@@ -98,7 +98,7 @@ data class WorldEventRecord(
         )
 
         private val EXPLICIT_PLAYER_MOVEMENT_ORDER_PATTERN = Regex(
-            """\\b[\\p{L}][\\p{L}'-]{1,30}\\s*[,!:]\\s*(?:ve|vete|marcha|márchate|marchate|dirígete|dirigete|acude|ven|venid|lleva|trae|regresa|vuelve|retírate|retirate|sal|entra|acércate|acercate|guía|guia|conduce|acompaña|escolta|convoca|reúne|reune|muévete|muevete|desplázate|desplazate|go|come|leave|move|bring|take|return|head|escort)\\b""",
+            """\b[\p{L}][\p{L}'-]{1,30}\s*[,!:]\s*(?:ve|vete|marcha|márchate|marchate|dirígete|dirigete|acude|ven|venid|lleva|trae|regresa|vuelve|retírate|retirate|sal|entra|acércate|acercate|guía|guia|conduce|acompaña|escolta|convoca|reúne|reune|muévete|muevete|desplázate|desplazate|go|come|leave|move|bring|take|return|head|escort)\b""",
             RegexOption.IGNORE_CASE
         )
 
