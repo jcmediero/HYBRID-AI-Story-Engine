@@ -135,12 +135,6 @@ internal object CharacterIdentityContextBuilder {
                     }
                 }
             }.trim()
-            val remaining = maxChars - output.length
-            if (remaining <= 0) break
-            // Share the remaining identity budget across all active NPCs instead
-            // of allowing the first catalog entry to consume every character.
-            // Because active is priority-ordered, directly addressed speakers keep
-            // the first and largest slices when the cast is larger than the budget.
             val separator = if (output.isEmpty()) "" else "\n\n"
             val availableForSection = (maxChars - output.length - separator.length).coerceAtLeast(0)
             if (availableForSection <= 0) break
@@ -180,5 +174,4 @@ internal object CharacterIdentityContextBuilder {
     private const val MAX_EVOLUTION_PER_CHARACTER = 3
     private const val MAX_MEMORY_BLOCKS_PER_CHARACTER = 3
     private const val MAX_BLOCK_CONTENT_CHARS = 420
-    private const val MIN_SECTION_CHARS = 120
 }
