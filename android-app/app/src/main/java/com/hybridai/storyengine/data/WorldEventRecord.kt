@@ -128,17 +128,27 @@ data class WorldEventRecord(
 
         /** Parse the nested representation used by the encrypted memory archive. */
         fun fromPersistedJson(json: JSONObject): WorldEventRecord? = runCatching {
-            val sourceRole = json.optString("source_role", "").trim()
+            val sequenceNumber = json.opt("source_sequence") as? Number
+                ?: error("El evento persistido no contiene una secuencia numérica.")
+            val sourceSequence = sequenceNumber.toLong()
+            require(sequenceNumber.toDouble().isFinite() && sequenceNumber.toDouble() == sourceSequence.toDouble() && sourceSequence > 0L)
+            val offsetNumber = json.opt("source_offset") as? Number
+                ?: error("El evento persistido no contiene un desplazamiento numérico.")
+            val sourceOffset = offsetNumber.toInt()
+            require(offsetNumber.toDouble().isFinite() && offsetNumber.toDouble() == sourceOffset.toDouble() && sourceOffset >= 0)
+            val stringFields = listOf("source_role", "event_state", "origin", "destination", "story_time", "scene_presence", "evidence")
+            require(stringFields.all { json.opt(it) is String }) { "El evento persistido contiene campos de texto no válidos." }
+            val sourceRole = json.optString("source_role").trim()
             require(sourceRole in SOURCE_ROLES) { "El evento persistido no tiene una fuente válida." }
             WorldEventRecord(
-                sourceSequence = json.optLong("source_sequence", 0L),
+                sourceSequence = sourceSequence,
                 sourceRole = sourceRole,
-                sourceOffset = json.optInt("source_offset", 0).coerceAtLeast(0),
+                sourceOffset = sourceOffset,
                 state = json.optString("event_state").trim().lowercase(),
                 origin = json.optString("origin").trim(),
                 destination = json.optString("destination").trim(),
                 storyTime = json.optString("story_time").trim(),
-                scenePresence = json.optString("scene_presence", "unknown").trim().lowercase(),
+                scenePresence = json.optString("scene_presence").trim().lowercase(),
                 evidence = json.optString("evidence").trim()
             )
         }.getOrNull()
