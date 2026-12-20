@@ -190,7 +190,10 @@ class SegmentedStoryMemoryTest {
             )
         assertTrue(both.contains("Ficha de Leila"))
         assertTrue(both.contains("Ficha de Ana"))
-        assertTrue(!both.contains("Secreto de Ana"))
+        // Ana's private fact is available to Ana even while Leila is also addressed,
+        // but the prompt explicitly labels the exclusive knowledge boundary.
+        assertTrue(both.contains("Secreto de Ana"))
+        assertTrue(both.contains("CONOCIMIENTO PRIVADO EXCLUSIVO DE: Ana"))
 
         val anaDirect = SegmentedStoryMemory(listOf(ana, relationship, leila))
             .selectForScene(
