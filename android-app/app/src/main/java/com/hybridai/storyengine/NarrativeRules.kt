@@ -288,8 +288,8 @@ internal fun splitNarrativeSegments(
 /**
  * Repairs an explicitly attributed legacy dialogue prefix only when the story
  * has a matching canonical character. Unrecognized names remain ordinary prose.
- * This path is intentionally disabled for generations already using protocol
- * markers, so it cannot reinterpret text inside a correctly typed dialogue.
+ * Existing protocol-marked dialogue is protected: only prefixes outside an
+ * active marked segment are normalized, so quoted content is not reattributed.
  */
 private fun normalizeLegacySpeakerPrefixes(text: String, story: Story): String {
     if (story.characters.isEmpty()) return text
