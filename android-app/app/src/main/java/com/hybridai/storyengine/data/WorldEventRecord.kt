@@ -69,6 +69,10 @@ data class WorldEventRecord(
         if (sourceRole in UNVERIFIED_DIALOGUE_SOURCES &&
             (state != "provisional" || confidence == "confirmed")
         ) return false
+        if (sourceRole == "player" &&
+            state in setOf("travelling", "arrived") &&
+            EXPLICIT_PLAYER_MOVEMENT_ORDER_PATTERN.containsMatchIn(evidence)
+        ) return false
         return when (category.trim().lowercase()) {
             "location" -> state in LOCATION_STATES &&
                 !(state == "provisional" && scenePresence != "unknown")
@@ -90,6 +94,11 @@ data class WorldEventRecord(
         private val UNVERIFIED_DIALOGUE_SOURCES = setOf("npc", "narrator_character")
         private val UNVERIFIED_LOCATION_CLAIM_PATTERN = Regex(
             """\b(?:dice|dijo|dicen|afirma|afirmo|afirmó|afirman|asegura|aseguro|aseguró|aseguran|cree|creyo|creyó|creen|sostiene|sostuvo|declara|declaro|declaró|declaran|cuenta|conto|contó|confiesa|confeso|confesó|confiesan|menciona|menciono|mencionó|informa|informo|informó|reporta|reporto|reportó|comenta|comento|comentó|explica|explico|explicó|segun|según)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val EXPLICIT_PLAYER_MOVEMENT_ORDER_PATTERN = Regex(
+            """\\b[\\p{L}][\\p{L}'-]{1,30}\\s*[,!:]\\s*(?:ve|vete|marcha|márchate|marchate|dirígete|dirigete|acude|ven|venid|lleva|trae|regresa|vuelve|retírate|retirate|sal|entra|acércate|acercate|guía|guia|conduce|acompaña|escolta|convoca|reúne|reune|muévete|muevete|desplázate|desplazate|go|come|leave|move|bring|take|return|head|escort)\\b""",
             RegexOption.IGNORE_CASE
         )
 
