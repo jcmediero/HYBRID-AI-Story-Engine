@@ -121,7 +121,7 @@ class CharacterIdentityContextBuilderTest {
             archive = SegmentedStoryMemory(),
             personality = CharacterPersonalityMemory(),
             activeCharacterNames = listOf("Murray", "Belfish", "Liana"),
-            maxChars = 1000
+            maxChars = 900
         )
 
         assertTrue(context.contains("PERSONAJE · Murray"))
@@ -151,7 +151,7 @@ class CharacterIdentityContextBuilderTest {
             archive = SegmentedStoryMemory(),
             personality = CharacterPersonalityMemory(),
             activeCharacterNames = listOf("Murray"),
-            maxChars = 900
+            maxChars = 1000
         )
         val descriptionLine = context.lines().firstOrNull { it.startsWith("Identidad estable:") }
         val biographyLine = context.lines().firstOrNull { it.startsWith("Biografía confirmada:") }
