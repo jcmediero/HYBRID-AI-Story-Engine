@@ -975,7 +975,10 @@ class MainActivity : FragmentActivity() {
                 val activeIdentityNames = if (privateInteractionTargets.isNotEmpty()) {
                     privateInteractionTargets
                 } else {
-                    sceneCharacterNames
+                    CharacterIdentityContextBuilder.prioritizeDirectRecipients(
+                        sceneCharacterNames,
+                        directlyAddressedNpcNames
+                    )
                 }
                 // Only player-established or currently addressed characters may influence
                 // catalog selection; prior Narrator dialogue is not presence evidence.
