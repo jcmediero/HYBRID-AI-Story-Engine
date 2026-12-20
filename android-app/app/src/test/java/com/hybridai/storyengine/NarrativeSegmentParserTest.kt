@@ -245,7 +245,7 @@ class NarrativeSegmentParserTest {
 
         val parts = splitNarrativeSegments(
             "Murray dijo: La frontera resiste. Belfish respondió: Debemos reforzar el flanco."
-                .replace(". Belfish", ".\\nBelfish"),
+                .replace(". Belfish", ".\nBelfish"),
             story
         )
 
