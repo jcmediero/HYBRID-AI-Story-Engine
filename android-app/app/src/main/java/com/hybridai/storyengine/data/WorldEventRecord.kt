@@ -106,15 +106,28 @@ data class WorldEventRecord(
         fun fromOrchestratorFields(json: JSONObject): WorldEventRecord? = runCatching {
             val sequence = json.opt("source_sequence") as? Number
                 ?: error("Falta source_sequence.")
-            require(sequence.toDouble() % 1.0 == 0.0) { "source_sequence debe ser un entero." }
+            val sourceSequence = sequence.toLong()
+            require(
+                sequence.toDouble().isFinite() &&
+                    sequence.toDouble() == sourceSequence.toDouble() &&
+                    sourceSequence > 0L
+            ) { "source_sequence debe ser un entero positivo." }
+            val requiredStringFields = listOf("event_state", "scene_presence", "evidence")
+            require(requiredStringFields.all { json.opt(it) is String }) {
+                "Faltan campos temporales de texto."
+            }
+            val optionalStringFields = listOf("origin", "destination", "story_time")
+            require(optionalStringFields.all { !json.has(it) || json.opt(it) is String }) {
+                "Los campos temporales opcionales deben ser texto."
+            }
             val evidence = json.optString("evidence").trim()
             val state = json.optString("event_state").trim().lowercase()
             val origin = json.optString("origin").trim()
             val destination = json.optString("destination").trim()
             val storyTime = json.optString("story_time").trim()
-            val scenePresence = json.optString("scene_presence", "unknown").trim().lowercase()
+            val scenePresence = json.optString("scene_presence").trim().lowercase()
             WorldEventRecord(
-                sourceSequence = sequence.toLong(),
+                sourceSequence = sourceSequence,
                 sourceRole = "",
                 sourceOffset = 0,
                 state = state,
