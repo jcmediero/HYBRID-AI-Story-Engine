@@ -3,6 +3,7 @@ package com.hybridai.storyengine
 import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.ChatSegmentKind
 import com.hybridai.storyengine.data.StoryCharacter
+import com.hybridai.storyengine.data.Story
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -253,6 +254,35 @@ class NarratorFollowUpContextBuilderTest {
                 messages = messages,
                 currentPlayerAction = "Liana, ¿qué insinúas?"
             ).isEmpty()
+        )
+    }
+
+    @Test
+    fun recoversLegacyNpcDialogueForFollowUpWhenSpeakerMetadataWasNotStored() {
+        val legacyStory = Story(
+            title = "Test",
+            premise = "",
+            characters = listOf(liana)
+        )
+        val messages = listOf(
+            ChatMessage(role = "user", text = "Quiero disfrutar del vino."),
+            ChatMessage(
+                role = "assistant",
+                text = "Liana dijo: El vino se siente en la piel. Mientras los otros actúan, el momento es solo nuestro.",
+                segmentKind = ChatSegmentKind.NARRATION.key
+            )
+        )
+
+        assertEquals(
+            listOf(
+                "Liana" to "El vino se siente en la piel.",
+                "Liana" to "Mientras los otros actúan, el momento es solo nuestro."
+            ),
+            NarratorFollowUpContextBuilder.previousTurnNpcReplies(
+                messages = messages,
+                currentPlayerAction = "¿Qué insinúas, Liana?",
+                story = legacyStory
+            )
         )
     }
 }
