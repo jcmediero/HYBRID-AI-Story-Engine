@@ -200,16 +200,16 @@ internal object NarratorPromptBudgeter {
             value.substring(start, end).trim()
         }
         if (blocks.size > 1) {
-            return listOf(header, blocks.dropLast(1).joinToString("\\n\\n"))
+            return listOf(header, blocks.dropLast(1).joinToString("\n\n"))
                 .filter { it.isNotBlank() }
-                .joinToString("\\n\\n")
+                .joinToString("\n\n")
         }
         val lines = blocks.single().lines().toMutableList()
         if (lines.size <= 1) return header
         lines.removeAt(lines.lastIndex)
-        return listOf(header, lines.joinToString("\\n"))
+        return listOf(header, lines.joinToString("\n"))
             .filter { it.isNotBlank() }
-            .joinToString("\\n\\n")
+            .joinToString("\n\n")
     }
 
     private fun reduceMemorySection(value: String): String {
