@@ -568,7 +568,12 @@ internal object NarratorTurnControlContextBuilder {
                 val present = when (event.state) {
                     // An order can confirm that the NPC is here, but can never make
                     // an already-present NPC disappear before the Narrator executes it.
-                    "ordered" -> true.takeIf { event.scenePresence == "present" }
+                    "ordered" -> when {
+                        event.sourceRole == "narrator" && event.scenePresence == "present" -> true
+                        event.sourceRole == "player" && event.scenePresence == "present" &&
+                            presence[characterId] == true -> true
+                        else -> null
+                    }
                     "cancelled" -> when (event.scenePresence) {
                         "present" -> true
                         "absent" -> false
