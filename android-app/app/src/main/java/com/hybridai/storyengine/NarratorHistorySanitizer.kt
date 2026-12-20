@@ -5,6 +5,7 @@ import java.util.Locale
 import com.hybridai.storyengine.data.ChatSegmentKind
 import com.hybridai.storyengine.data.StoryCharacter
 import com.hybridai.storyengine.data.StoryCharacterCatalog
+import com.hybridai.storyengine.data.Story
 
 internal object NarratorHistorySanitizer {
 
@@ -36,6 +37,25 @@ internal object NarratorHistorySanitizer {
             else -> "narration"
         }
         return "$speaker|${normalizedSentence}"
+    }
+
+
+    /**
+     * Legacy history may contain explicit prose labels ("Murray dijo:") saved
+     * before speaker metadata existed. Re-encode only catalog-resolved dialogue
+     * as the same protocol used by newly parsed turns before sending it back.
+     */
+    fun normalizeLegacySpeakerAttributionForPrompt(text: String, story: Story): String {
+        if (text.isBlank() || story.characters.isEmpty()) return text
+        val segments = splitNarrativeSegments(text, story)
+        if (segments.none { it.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key }) return text
+        return segments.joinToString("\\n") { segment ->
+            if (segment.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key && segment.speakerName.isNotBlank()) {
+                "[[D:${segment.speakerName}]]${segment.text}[[/D]]"
+            } else {
+                segment.text
+            }
+        }
     }
 
     private fun resolveLegacyAttributedSpeakerId(
