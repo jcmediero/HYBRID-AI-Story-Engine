@@ -57,8 +57,6 @@ internal object CharacterIdentityContextBuilder {
                 }
             }?.name ?: requestedName
         }.map(StoryCharacterCatalog::normalizeName).filter { it.isNotBlank() }.toSet()
-        val singlePrivateIdentityKey = privateIdentityKeys.singleOrNull()
-
         val roster = characters.joinToString(", ") { character ->
             character.name + if (character.aliases.isEmpty()) "" else " (${character.aliases.joinToString(", ")})"
         }
@@ -74,7 +72,9 @@ internal object CharacterIdentityContextBuilder {
                 if (character.aliases.isNotEmpty()) appendLine("Alias canónicos: ${character.aliases.joinToString(", ")}")
                 if (character.description.isNotBlank()) appendLine("Identidad estable: ${character.description}")
                 val characterKey = StoryCharacterCatalog.normalizeName(character.name)
-                val hasPrivateIdentityAccess = singlePrivateIdentityKey == characterKey
+                // Each directly addressed NPC receives only their own private biography.
+                // Multiple direct interlocutors no longer suppress one another's identity.
+                val hasPrivateIdentityAccess = characterKey in privateIdentityKeys
                 if (hasPrivateIdentityAccess && character.background.isNotBlank()) {
                     appendLine("Biografía privada confirmada de este interlocutor: ${character.background}")
                 }
@@ -114,9 +114,8 @@ internal object CharacterIdentityContextBuilder {
                         val readers = block.knownBy.map(StoryCharacterCatalog::normalizeName)
                             .filter { it.isNotBlank() }.toSet()
                         val publicProfile = readers.isEmpty()
-                        val restrictedProfileAuthorized = privateIdentityKeys.isNotEmpty() &&
-                            characterKey in privateIdentityKeys &&
-                            privateIdentityKeys.all { it in readers }
+                        val restrictedProfileAuthorized =
+                            characterKey in privateIdentityKeys && characterKey in readers
                         belongsToCharacter && (publicProfile || restrictedProfileAuthorized)
                     }
                     .sortedWith(compareByDescending<StoryMemoryBlock> { it.importance }.thenByDescending { it.updatedAt })
@@ -130,6 +129,11 @@ internal object CharacterIdentityContextBuilder {
                             "hypothesis", "hipótesis", "hipotesis", "unconfirmed" -> "hipótesis no confirmada"
                             "unknown", "unknown_fact", "incognito" -> "desconocido"
                             else -> block.confidence
+                        }
+                        val authorizedReaders = block.knownBy
+                            .filter { StoryCharacterCatalog.normalizeName(it) in privateIdentityKeys }
+                        if (authorizedReaders.isNotEmpty()) {
+                            appendLine("Acceso a esta ficha: ${authorizedReaders.joinToString(", ")}.")
                         }
                         appendLine("- [${certainty}] ${block.title}: ${block.content.take(MAX_BLOCK_CONTENT_CHARS)}")
                     }
