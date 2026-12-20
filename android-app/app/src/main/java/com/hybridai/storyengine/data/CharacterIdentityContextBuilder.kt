@@ -8,6 +8,16 @@ package com.hybridai.storyengine.data
  * authorization-aware scene-memory selector.
  */
 internal object CharacterIdentityContextBuilder {
+    fun prioritizeDirectRecipients(
+        sceneCharacterNames: List<String>,
+        directlyAddressedCharacterNames: List<String>
+    ): List<String> {
+        val presentKeys = sceneCharacterNames.map(StoryCharacterCatalog::normalizeName).toSet()
+        return (directlyAddressedCharacterNames.filter {
+            StoryCharacterCatalog.normalizeName(it) in presentKeys
+        } + sceneCharacterNames).distinctBy(StoryCharacterCatalog::normalizeName)
+    }
+
     fun build(
         characters: List<StoryCharacter>,
         archive: SegmentedStoryMemory,
@@ -38,11 +48,12 @@ internal object CharacterIdentityContextBuilder {
         val roster = characters.joinToString(", ") { character ->
             character.name + if (character.aliases.isEmpty()) "" else " (${character.aliases.joinToString(", ")})"
         }
-        val output = StringBuilder(
-            "REPARTO REGISTRADO: ${roster.take(360)}\n" +
-                "IDENTIDADES INDIVIDUALES ACTIVAS (cada bloque pertenece exclusivamente a su personaje; nunca transfieras rasgos, recuerdos, voz, conocimientos ni opiniones entre NPC):\n" +
-                "SEPARACIÓN DE VOCES: cada NPC responde desde su personalidad, experiencias, objetivos y conocimientos propios. No reutilices la misma conclusión, argumento, metáfora ni frase entre NPC; busca perspectivas genuinamente distintas. Si no hay un estilo de habla establecido, no inventes rasgos canónicos: mantén una voz natural coherente con su ficha.\n"
-        )
+        val header = buildString {
+            append("REPARTO REGISTRADO: ${roster.take(360)}\n")
+            append("IDENTIDADES INDIVIDUALES ACTIVAS (cada bloque pertenece exclusivamente a su personaje; nunca transfieras rasgos, recuerdos, voz, conocimientos ni opiniones entre NPC):\n")
+            append("SEPARACIÓN DE VOCES: cada NPC responde desde su personalidad, experiencias, objetivos y conocimientos propios. No reutilices la misma conclusión, argumento, metáfora ni frase entre NPC; busca perspectivas genuinamente distintas. Si no hay un estilo de habla establecido, no inventes rasgos canónicos: mantén una voz natural coherente con su ficha.\n")
+        }
+        val output = StringBuilder(truncateAtLineBoundary(header, maxChars))
         for (character in active) {
             val section = buildString {
                 appendLine("PERSONAJE · ${character.name} · ID ${character.id}")
@@ -114,9 +125,26 @@ internal object CharacterIdentityContextBuilder {
             val remainingProfiles = active.size - active.indexOf(character)
             val sectionBudget = if (remainingProfiles <= 1) remaining
                 else (remaining / remainingProfiles).coerceAtLeast(MIN_SECTION_CHARS)
-            output.append(section.take(minOf(remaining, sectionBudget))).append("\n\n")
+            val separator = if (output.isEmpty()) "" else "\n\n"
+            val availableForSection = (maxChars - output.length - separator.length).coerceAtLeast(0)
+            val sectionText = truncateAtLineBoundary(section, minOf(availableForSection, sectionBudget))
+            if (sectionText.isNotBlank()) output.append(separator).append(sectionText)
         }
-        return output.toString().trim().take(maxChars)
+        return output.toString().trim()
+    }
+
+    /** Keep complete identity fields; omit a lower-priority line rather than cutting it mid-fact. */
+    private fun truncateAtLineBoundary(value: String, maxChars: Int): String {
+        if (maxChars <= 0) return ""
+        if (value.length <= maxChars) return value
+        val result = StringBuilder()
+        for (line in value.lineSequence()) {
+            val separatorLength = if (result.isEmpty()) 0 else 1
+            if (result.length + separatorLength + line.length > maxChars) break
+            if (separatorLength > 0) result.append('\n')
+            result.append(line)
+        }
+        return result.toString()
     }
 
     private const val DEFAULT_MAX_CHARS = 1800

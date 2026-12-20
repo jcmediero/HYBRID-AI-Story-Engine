@@ -130,7 +130,7 @@ class SegmentedStoryMemoryTest {
             )
         )
 
-        val result = memory.selectForScene("Ethequiel puerta sótano origen hermanos", knownCharacterNames = listOf("Ethequiel"), maxChars = 5000, priorityCharacterNames = listOf("Ethequiel"))
+        val result = memory.selectForScene("Ethequiel puerta sótano origen hermanos", knownCharacterNames = listOf("Ethequiel"), maxChars = 5000, priorityCharacterNames = listOf("Ethequiel"), privateKnowledgeReaderNames = listOf("Ethequiel"))
 
         assertTrue(result.contains("HECHO CONFIRMADO"))
         assertTrue(result.contains("DATO DESCONOCIDO"))
@@ -181,10 +181,26 @@ class SegmentedStoryMemoryTest {
         assertTrue(!leilaOnly.contains("Secreto de Ana"))
 
         val both = SegmentedStoryMemory(listOf(ana, relationship, leila))
-            .selectForScene("LEILA habla con ANA.", knownCharacterNames = listOf("Leila", "Ana"), maxChars = 2000, priorityCharacterNames = listOf("Leila", "Ana"))
+            .selectForScene(
+                "LEILA habla con ANA.",
+                knownCharacterNames = listOf("Leila", "Ana"),
+                maxChars = 2000,
+                priorityCharacterNames = listOf("Leila", "Ana"),
+                privateKnowledgeReaderNames = listOf("Leila", "Ana")
+            )
         assertTrue(both.contains("Ficha de Leila"))
         assertTrue(both.contains("Ficha de Ana"))
-        assertTrue(both.contains("Secreto de Ana"))
+        assertTrue(!both.contains("Secreto de Ana"))
+
+        val anaDirect = SegmentedStoryMemory(listOf(ana, relationship, leila))
+            .selectForScene(
+                "Ana, ¿qué sabes? Leila está presente.",
+                knownCharacterNames = listOf("Leila", "Ana"),
+                maxChars = 2000,
+                priorityCharacterNames = listOf("Leila", "Ana"),
+                privateKnowledgeReaderNames = listOf("Ana")
+            )
+        assertTrue(anaDirect.contains("Secreto de Ana"))
     }
 
 
@@ -281,11 +297,11 @@ class SegmentedStoryMemoryTest {
             knownBy = listOf("Ana"), importance = 5
         )
         val leilaScene = SegmentedStoryMemory(listOf(secret, shared))
-            .selectForScene("Leila entra en la sala.", maxChars = 2000, priorityCharacterNames = listOf("Leila"))
+            .selectForScene("Leila entra en la sala.", maxChars = 2000, priorityCharacterNames = listOf("Leila"), privateKnowledgeReaderNames = listOf("Leila"))
         assertTrue(leilaScene.contains("La alianza secreta"))
         assertTrue(!leilaScene.contains("Vínculo conocido"))
         val anaScene = SegmentedStoryMemory(listOf(secret, shared))
-            .selectForScene("Ana entra en la sala.", maxChars = 2000, priorityCharacterNames = listOf("Ana"))
+            .selectForScene("Ana entra en la sala.", maxChars = 2000, priorityCharacterNames = listOf("Ana"), privateKnowledgeReaderNames = listOf("Ana"))
         assertTrue(!anaScene.contains("La alianza secreta"))
         assertTrue(anaScene.contains("Vínculo conocido"))
     }
@@ -363,7 +379,7 @@ class SegmentedStoryMemoryTest {
             knownBy = listOf("Ana"), importance = 5
         )
         val result = SegmentedStoryMemory(listOf(relationship))
-            .selectForScene("Ana entra en la sala.", maxChars = 2000, priorityCharacterNames = listOf("Ana"))
+            .selectForScene("Ana entra en la sala.", maxChars = 2000, priorityCharacterNames = listOf("Ana"), privateKnowledgeReaderNames = listOf("Ana"))
         assertTrue(result.contains("Alianza que conoce Ana"))
     }
 
@@ -584,7 +600,12 @@ class SegmentedStoryMemoryTest {
             SegmentedStoryMemory().mergeLegacy(legacy, story).toJson()
         )!!
 
-        val anaScene = restored.selectForScene("Ana entra en la sala.", knownCharacterNames = listOf("Ana", "Leila"), priorityCharacterNames = listOf("Ana"))
+        val anaScene = restored.selectForScene(
+            "Ana entra en la sala.",
+            knownCharacterNames = listOf("Ana", "Leila"),
+            priorityCharacterNames = listOf("Ana"),
+            privateKnowledgeReaderNames = listOf("Ana")
+        )
         assertTrue(anaScene.contains("Relación 1"))
         assertTrue(anaScene.contains("participantes nombrados explícitamente en esta relación heredada"))
         val unrelatedScene = restored.selectForScene("Mara entra en la sala.", knownCharacterNames = listOf("Ana", "Leila"), priorityCharacterNames = listOf("Mara"))
@@ -611,7 +632,11 @@ class SegmentedStoryMemoryTest {
             knownBy = emptyList()
         )
         val result = SegmentedStoryMemory(listOf(relationship))
-            .selectForScene("Ana entra en la sala.", knownCharacterNames = listOf("Ana"))
+            .selectForScene(
+                "Ana entra en la sala.",
+                knownCharacterNames = listOf("Ana"),
+                priorityCharacterNames = listOf("Ana")
+            )
         assertTrue(!result.contains("Relación privada"))
     }
 
@@ -635,7 +660,8 @@ class SegmentedStoryMemoryTest {
         val result = migrated.selectForScene(
             "Ethequiel entra en la fortaleza.",
             knownCharacterNames = listOf(story.characterName),
-            priorityCharacterNames = listOf(story.characterName)
+            priorityCharacterNames = listOf(story.characterName),
+            privateKnowledgeReaderNames = listOf(story.characterName)
         )
         assertTrue(result.contains("Relación 1"))
     }
@@ -720,6 +746,7 @@ class SegmentedStoryMemoryTest {
             sceneText = "Belfish le pregunta a Murray por la ruta.",
             knownCharacterNames = listOf("Murray", "Belfish"),
             priorityCharacterNames = listOf("Murray"),
+            privateKnowledgeReaderNames = listOf("Murray"),
             maxChars = 1000
         )
 
@@ -796,4 +823,122 @@ class SegmentedStoryMemoryTest {
         assertTrue(result.indexOf("Fortaleza actual") < result.indexOf("Escudo de plata"))
         assertTrue(result.contains("último dato de ubicación registrado"))
     }
+
+    @Test
+    fun privateKnowledgeIsLimitedToTheDirectlyAddressedNpcNotEveryPresentCharacter() {
+        val murraySecret = StoryMemoryBlock(
+            id = "murray-secret", category = "secret", owner = "Murray",
+            title = "Pacto de Murray", content = "Murray conoce el pacto secreto del puerto.",
+            knownBy = listOf("Murray"), importance = 5
+        )
+        val lianaSecret = StoryMemoryBlock(
+            id = "liana-secret", category = "secret", owner = "Liana",
+            title = "Secreto de Liana", content = "Liana conoce la identidad del espía.",
+            knownBy = listOf("Liana"), importance = 5
+        )
+
+        val result = SegmentedStoryMemory(listOf(murraySecret, lianaSecret)).selectForScene(
+            sceneText = "Murray, ¿qué sabes del pacto?",
+            knownCharacterNames = listOf("Alexander", "Murray", "Liana"),
+            priorityCharacterNames = listOf("Alexander", "Murray", "Liana"),
+            characterProfileNames = emptyList(),
+            privateKnowledgeReaderNames = listOf("Murray"),
+            maxChars = 4000
+        )
+
+        assertTrue(result.contains("Pacto de Murray"))
+        assertTrue(!result.contains("Secreto de Liana"))
+        assertTrue(!result.contains("identidad del espía"))
+    }
+
+    @Test
+    fun multiNpcPrivateContextContainsOnlyFactsKnownByEveryAddressedNpc() {
+        val shared = StoryMemoryBlock(
+            id = "shared-secret", category = "secret", owner = "Murray",
+            title = "Secreto compartido", content = "Murray y Liana conocen el pacto del puerto.",
+            knownBy = listOf("Murray", "Liana"), importance = 5
+        )
+        val murrayOnly = StoryMemoryBlock(
+            id = "murray-only", category = "secret", owner = "Murray",
+            title = "Secreto exclusivo de Murray", content = "Murray conoce la ruta del túnel.",
+            knownBy = listOf("Murray"), importance = 5
+        )
+        val lianaOnly = StoryMemoryBlock(
+            id = "liana-only", category = "secret", owner = "Liana",
+            title = "Secreto exclusivo de Liana", content = "Liana conoce al traidor.",
+            knownBy = listOf("Liana"), importance = 5
+        )
+
+        val result = SegmentedStoryMemory(listOf(shared, murrayOnly, lianaOnly)).selectForScene(
+            sceneText = "Murray y Liana, informadme.",
+            knownCharacterNames = listOf("Murray", "Liana"),
+            priorityCharacterNames = listOf("Murray", "Liana"),
+            characterProfileNames = emptyList(),
+            privateKnowledgeReaderNames = listOf("Murray", "Liana"),
+            maxChars = 4000
+        )
+
+        assertTrue(result.contains("Secreto compartido"))
+        assertTrue(!result.contains("Secreto exclusivo de Murray"))
+        assertTrue(!result.contains("Secreto exclusivo de Liana"))
+    }
+
+    @Test
+    fun scenePresenceAloneDoesNotAuthorizeAnyPrivateKnowledge() {
+        val secret = StoryMemoryBlock(
+            id = "secret", category = "secret", owner = "Liana",
+            title = "Secreto de Liana", content = "Liana conoce la contraseña de la cripta.",
+            knownBy = listOf("Liana"), importance = 5
+        )
+
+        val result = SegmentedStoryMemory(listOf(secret)).selectForScene(
+            sceneText = "Alexander, Murray y Liana están presentes.",
+            knownCharacterNames = listOf("Alexander", "Murray", "Liana"),
+            priorityCharacterNames = listOf("Alexander", "Murray", "Liana"),
+            characterProfileNames = emptyList(),
+            privateKnowledgeReaderNames = emptyList(),
+            maxChars = 4000
+        )
+
+        assertTrue(result.isEmpty())
+    }
+
+
+    @Test
+    fun readerRestrictedWorldFactsAreNotExposedByScenePresenceAlone() {
+        val lianaKnowledge = StoryMemoryBlock(
+            id = "liana-route", category = "world", owner = "Liana",
+            title = "Ruta reservada", content = "La ruta secreta atraviesa el paso oriental.",
+            knownBy = listOf("Liana"), importance = 5
+        )
+        val sharedKnowledge = StoryMemoryBlock(
+            id = "shared-route", category = "world", owner = "Liana",
+            title = "Ruta compartida", content = "La ruta pública atraviesa el paso occidental.",
+            knownBy = listOf("Murray", "Liana"), importance = 5
+        )
+
+        val murrayOnly = SegmentedStoryMemory(listOf(lianaKnowledge, sharedKnowledge)).selectForScene(
+            sceneText = "Murray pregunta por la ruta.",
+            knownCharacterNames = listOf("Alexander", "Murray", "Liana"),
+            priorityCharacterNames = listOf("Alexander", "Murray", "Liana"),
+            characterProfileNames = emptyList(),
+            privateKnowledgeReaderNames = listOf("Murray"),
+            maxChars = 4000
+        )
+        assertTrue(murrayOnly.contains("Ruta compartida"))
+        assertTrue(!murrayOnly.contains("Ruta reservada"))
+        assertTrue(!murrayOnly.contains("paso oriental"))
+
+        val both = SegmentedStoryMemory(listOf(lianaKnowledge, sharedKnowledge)).selectForScene(
+            sceneText = "Murray y Liana, informadme de la ruta.",
+            knownCharacterNames = listOf("Murray", "Liana"),
+            priorityCharacterNames = listOf("Murray", "Liana"),
+            characterProfileNames = emptyList(),
+            privateKnowledgeReaderNames = listOf("Murray", "Liana"),
+            maxChars = 4000
+        )
+        assertTrue(both.contains("Ruta compartida"))
+        assertTrue(!both.contains("Ruta reservada"))
+    }
+
 }

@@ -21,7 +21,8 @@ class NarratorKnowledgeContextBuilderTest {
         )
         val context = NarratorKnowledgeContextBuilder.build(
             story, StoryMemory(), archive, "Ecequiel habla con Liana",
-            priorityCharacterNames = listOf("Ecequiel", "Liana")
+            priorityCharacterNames = listOf("Ecequiel", "Liana"),
+            privateKnowledgeReaderNames = listOf("Ecequiel", "Liana")
         )
         assertTrue(context.selectedMemoryBlocks.contains("Liana es la hermana"))
         assertTrue(context.hasCanonicalContinuity)
@@ -72,7 +73,8 @@ class NarratorKnowledgeContextBuilderTest {
         val context = NarratorKnowledgeContextBuilder.build(
             story, StoryMemory(), archive, "La sala queda en silencio.",
             priorityCharacterNames = presentNames,
-            characterProfileNames = emptyList()
+            characterProfileNames = emptyList(),
+            privateKnowledgeReaderNames = listOf("Murray")
         )
 
         assertTrue(presentNames.contains("Murray"))
@@ -131,7 +133,7 @@ class NarratorKnowledgeContextBuilderTest {
                     owner = "Liana",
                     title = "Secreto de la corte",
                     content = "Liana conoce la identidad del heredero.",
-                    knownBy = listOf("La consejera")
+                    knownBy = listOf("Liana")
                 )
             )
         val context = NarratorKnowledgeContextBuilder.build(
@@ -139,7 +141,8 @@ class NarratorKnowledgeContextBuilderTest {
             StoryMemory(),
             archive,
             "Alexander pide a la consejera que revele lo que sabe.",
-            priorityCharacterNames = listOf("Liana")
+            priorityCharacterNames = listOf("Liana"),
+            privateKnowledgeReaderNames = listOf("La consejera")
         )
         assertTrue(context.selectedMemoryBlocks.contains("Ficha de Liana"))
         assertTrue(context.selectedMemoryBlocks.contains("Secreto de la corte"))
@@ -228,7 +231,8 @@ class NarratorKnowledgeContextBuilderTest {
             archive = archive,
             sceneText = "Me acerco a Murray y le hablo al oído. Belfish conoce la traición y Murray conoce la ruta secreta. Es confidencial.",
             priorityCharacterNames = listOf("Alexander") + privateTargets,
-            characterProfileNames = emptyList()
+            characterProfileNames = emptyList(),
+            privateKnowledgeReaderNames = privateTargets
         )
 
         assertEquals(listOf("Murray"), privateTargets)

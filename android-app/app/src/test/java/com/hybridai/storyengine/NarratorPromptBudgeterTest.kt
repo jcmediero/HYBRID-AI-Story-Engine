@@ -259,4 +259,36 @@ class NarratorPromptBudgeterTest {
         assertTrue(result.parts.selectedMemoryBlocks.contains("último dato de ubicación registrado"))
         assertTrue(result.parts.selectedMemoryBlocks.contains("REGLAS DE CERTEZA Y CONOCIMIENTO"))
     }
+
+    @Test
+    fun identityCompactionRemovesWholeTrailingNpcBlocksWithoutCuttingTheFirstProfile() {
+        val system = "SYSTEM"
+        val firstBlock = "PERSONAJE · Murray · ID 1\nIdentidad estable: Murray es un general pragmático.\nBiografía confirmada: Murray conoce la frontera norte."
+        val secondBlock = "PERSONAJE · Liana · ID 2\nIdentidad estable: Liana es una consejera sabia.\nBiografía confirmada: Liana conoce los secretos de la corte."
+        val identities = "REPARTO REGISTRADO: Murray, Liana\nIDENTIDADES INDIVIDUALES ACTIVAS\nSEPARACIÓN DE VOCES\n$firstBlock\n\n$secondBlock"
+        val parts = NarratorPromptParts(
+            continuity = "",
+            selectedMemoryBlocks = "",
+            identities = identities,
+            turnDirective = "DIRECT SPEAKER: Murray",
+            playerAction = "Murray, responde."
+        )
+        val fullLength = system.length + parts.buildMessage().length
+        val secondBlockLength = secondBlock.length + 2
+        val result = kotlinx.coroutines.runBlocking {
+            NarratorPromptBudgeter.fit(
+                systemPrompt = system,
+                history = emptyList(),
+                parts = parts,
+                maxPromptTokens = fullLength - secondBlockLength + 5
+            ) { prompt, messages -> prompt.length + messages.sumOf { it.second.length } }
+        }
+
+        assertTrue(result.fits)
+        assertTrue(result.parts.identities.contains("PERSONAJE · Murray"))
+        assertTrue(result.parts.identities.contains("Biografía confirmada: Murray conoce la frontera norte."))
+        assertFalse(result.parts.identities.contains("PERSONAJE · Liana"))
+        assertFalse(result.parts.identities.contains("Liana es una consejera sabia"))
+    }
+
 }

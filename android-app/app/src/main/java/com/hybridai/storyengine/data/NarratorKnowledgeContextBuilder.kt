@@ -17,7 +17,8 @@ internal object NarratorKnowledgeContextBuilder {
         sceneText: String,
         maxChars: Int = DEFAULT_MAX_CHARS,
         priorityCharacterNames: List<String> = emptyList(),
-        characterProfileNames: List<String>? = null
+        characterProfileNames: List<String>? = null,
+        privateKnowledgeReaderNames: List<String> = emptyList()
     ): NarratorKnowledgeContext {
         val knownNames = (
             listOf(story.characterName) +
@@ -34,12 +35,23 @@ internal object NarratorKnowledgeContextBuilder {
             }
             if (character == null) listOf(requestedName) else listOf(character.name) + character.aliases
         }.distinct()
+        val authorizedPrivateReaders = privateKnowledgeReaderNames.flatMap { requestedName ->
+            val normalized = StoryCharacterCatalog.normalizeName(requestedName)
+            val character = story.characters.firstOrNull { candidate ->
+                (listOf(candidate.name) + candidate.aliases).any {
+                    StoryCharacterCatalog.normalizeName(it) == normalized
+                }
+            }
+            // known_by stores canonical character identities, not every alias.
+            if (character == null) listOf(requestedName) else listOf(character.name)
+        }.distinct()
         val selected = archive.selectForScene(
             catalogAwareSceneText,
             knownNames,
             maxChars,
             priorityCharacterNames = authorizedCharacterNames,
-            characterProfileNames = characterProfileNames
+            characterProfileNames = characterProfileNames,
+            privateKnowledgeReaderNames = authorizedPrivateReaders
         )
         val hasCanon = memory.summary.isNotBlank() ||
             memory.characters.isNotEmpty() ||

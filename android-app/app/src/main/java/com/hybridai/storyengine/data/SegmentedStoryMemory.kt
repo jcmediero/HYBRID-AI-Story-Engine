@@ -83,7 +83,8 @@ data class SegmentedStoryMemory(
         knownCharacterNames: List<String> = emptyList(),
         maxChars: Int = DEFAULT_CONTEXT_CHARS,
         priorityCharacterNames: List<String> = emptyList(),
-        characterProfileNames: List<String>? = null
+        characterProfileNames: List<String>? = null,
+        privateKnowledgeReaderNames: List<String> = emptyList()
     ): String {
         if (blocks.isEmpty()) return ""
         val characterNameTokens = knownCharacterNames.flatMap(::tokenize).toSet()
@@ -107,6 +108,9 @@ data class SegmentedStoryMemory(
             .toSet() + priorityCharacterNames.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
         val priorityOwners = priorityCharacterNames.map { it.trim().lowercase() }
             .filter { it.isNotBlank() }.toSet()
+        val privateReaderNames = privateKnowledgeReaderNames.map { it.trim() }
+            .filter { it.isNotBlank() }
+        val privateReaderKeys = privateReaderNames.map { it.lowercase() }.toSet()
         val allowedCharacterProfiles = characterProfileNames?.map { it.trim().lowercase() }
             ?.filter { it.isNotBlank() }?.toSet()
         // Text mentions help retrieve public context, but never grant access to
@@ -126,22 +130,27 @@ data class SegmentedStoryMemory(
                     profileVisible && ownerCanKnowProfile
                 }
                 "relationship", "secret", "knowledge" -> {
-                    if (block.legacyRelationship && category == "relationship") {
-                        // Legacy records have no trustworthy reader list. Recover only
-                        // when a named participant is present in the scene and in the fact.
-                        priorityCharacterNames.any { name ->
-                            name.isNotBlank() && containsPhrase(block.content, name)
-                        }
+                    // Private facts are selected for the actual interlocutors, not every
+                    // NPC who happens to be present in the scene. When several NPCs are
+                    // addressed, require every one of them to be an authorized reader.
+                    if (privateReaderKeys.isEmpty()) {
+                        false
+                    } else if (block.legacyRelationship && category == "relationship") {
+                        privateReaderNames.all { name -> containsPhrase(block.content, name) }
                     } else {
                         val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
-                        priorityOwners.isNotEmpty() && readers.any { it in priorityOwners }
+                        privateReaderKeys.all { it in readers }
                     }
                 }
                 // Only explicitly public categories are shared. Unknown categories
                 // fail closed so a misclassified secret cannot become world knowledge.
                 "world", "event", "chronology", "location", "plot", "protagonist" -> {
                     val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
-                    readers.isEmpty() || readers.any { it in priorityOwners }
+                    // A restricted world fact is still private knowledge. The fact is
+                    // available only when every current interlocutor is an authorized reader.
+                    readers.isEmpty() || (
+                        privateReaderKeys.isNotEmpty() && privateReaderKeys.all { it in readers }
+                    )
                 }
                 else -> false
             }
@@ -177,8 +186,12 @@ data class SegmentedStoryMemory(
             val priorityLocation = category == "location" && block.id == latestLocationId
             val protagonistCueMatch = category == "protagonist" && hasProtagonistCue
             val authorizedPrivateKnowledge = category in setOf("relationship", "secret", "knowledge") &&
-                (readers.any { it in priorityOwners } ||
-                    (category == "relationship" && block.legacyRelationship))
+                privateReaderKeys.isNotEmpty() &&
+                (if (category == "relationship" && block.legacyRelationship) {
+                    privateReaderNames.all { name -> containsPhrase(block.content, name) }
+                } else {
+                    privateReaderKeys.all { it in readers }
+                })
             val namedCharacterProfile = category == "character" && namedCharacter
             val relevant = overlap > 0 || priorityCharacter || namedCharacterProfile ||
                 genericSharedCharacter || priorityLocation || protagonistCueMatch || authorizedPrivateKnowledge
