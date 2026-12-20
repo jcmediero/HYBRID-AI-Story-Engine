@@ -727,6 +727,7 @@ class VaultStore(context: Context) {
             }
             message.copy(sequence = sequence)
         }
+        val reconciledSegmentedMemory = segmentedMemory.retainWorldEventsBackedBy(assigned)
         val generation = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId)).first.generation
         val legacyArray = JSONArray()
         assigned.forEach { message ->
@@ -752,7 +753,7 @@ class VaultStore(context: Context) {
             "orchestrator_recovery_cursor_$storyId" to 0L,
             "opening_suppressed_$storyId" to true,
             "story_memory_$storyId" to encrypt(storyMemory.toJson()),
-            "segmented_memory_$storyId" to encrypt(segmentedMemory.toJson()),
+            "segmented_memory_$storyId" to encrypt(reconciledSegmentedMemory.toJson()),
             "narrative_memory_$storyId" to encrypt(narrativeMemory.toJson()),
             "personality_memory_$storyId" to encrypt(personalityMemory.toJson())
         )
