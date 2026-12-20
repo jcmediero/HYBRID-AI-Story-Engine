@@ -933,7 +933,8 @@ class MainActivity : FragmentActivity() {
                 val previousTurnNpcReplies =
                     NarratorFollowUpContextBuilder.previousTurnNpcReplies(
                         messages = previousAssistantMessages,
-                        currentPlayerAction = latestPlayerAction
+                        currentPlayerAction = latestPlayerAction,
+                        story = story
                     )
                 val sceneLookupAction = promptText.ifBlank {
                     if (isContinuation) updated.lastOrNull { it.role == "user" }?.text.orEmpty() else ""
