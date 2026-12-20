@@ -221,7 +221,7 @@ internal object NarratorPromptBudgeter {
         // Structured world-state records are the canonical continuity layer.
         // Keep their complete evidence/state envelope intact while reducing lower-
         // priority descriptive memory around them.
-        val headers = Regex("""(?m)^\\[([A-Z_]+) · """).findAll(memoryContent).toList()
+        val headers = Regex("""(?m)^\[([A-Z_]+) · """).findAll(memoryContent).toList()
         val protectedBlocks = mutableListOf<String>()
         val optionalContent = StringBuilder()
         var cursor = 0
