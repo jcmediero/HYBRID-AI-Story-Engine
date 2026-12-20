@@ -166,12 +166,12 @@ class NarratorHistorySanitizerTest {
         )
 
         val normalized = NarratorHistorySanitizer.normalizeLegacySpeakerAttributionForPrompt(
-            "Murray dijo: La frontera resiste.\\nBelfish respondió: Debemos reforzar el flanco.",
+            "Murray dijo: La frontera resiste.\nBelfish respondió: Debemos reforzar el flanco.",
             story
         )
 
         assertEquals(
-            "[[D:Murray]]La frontera resiste.[[/D]]\\n[[D:Belfish]]Debemos reforzar el flanco.[[/D]]",
+            "[[D:Murray]]La frontera resiste.[[/D]]\n[[D:Belfish]]Debemos reforzar el flanco.[[/D]]",
             normalized
         )
     }
