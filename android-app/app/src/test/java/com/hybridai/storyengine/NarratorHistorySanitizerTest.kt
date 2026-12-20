@@ -1,6 +1,7 @@
 package com.hybridai.storyengine
 
 import com.hybridai.storyengine.data.ChatSegmentKind
+import com.hybridai.storyengine.data.StoryCharacterCatalog
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -110,5 +111,46 @@ class NarratorHistorySanitizerTest {
             ChatSegmentKind.CHARACTER_DIALOGUE.key, "murray-id", "Murray", "el enemigo avanza"
         )
         assertEquals(false, narratorKey == npcKey)
+    }
+
+    @Test
+    fun legacyUntypedNpcSentencesAreScopedByTheirExplicitAttribution() {
+        val murray = StoryCharacterCatalog.create("legacy-dedupe-story", "Murray")!!
+        val belfish = StoryCharacterCatalog.create("legacy-dedupe-story", "Belfish")!!
+        val characters = listOf(murray, belfish)
+        val murrayKey = NarratorHistorySanitizer.assistantSentenceDeduplicationKey(
+            segmentKind = ChatSegmentKind.NARRATION.key,
+            speakerId = "",
+            speakerName = "",
+            normalizedSentence = "el enemigo avanza",
+            sentenceText = "Murray dijo: El enemigo avanza.",
+            characters = characters
+        )
+        val belfishKey = NarratorHistorySanitizer.assistantSentenceDeduplicationKey(
+            segmentKind = ChatSegmentKind.NARRATION.key,
+            speakerId = "",
+            speakerName = "",
+            normalizedSentence = "el enemigo avanza",
+            sentenceText = "Belfish respondió: El enemigo avanza.",
+            characters = characters
+        )
+
+        assertEquals(false, murrayKey == belfishKey)
+    }
+
+    @Test
+    fun legacyUntypedNpcSentencesRemainDeduplicableForTheSameCharacter() {
+        val murray = StoryCharacterCatalog.create("legacy-dedupe-story", "Murray")!!
+        val characters = listOf(murray)
+        val first = NarratorHistorySanitizer.assistantSentenceDeduplicationKey(
+            ChatSegmentKind.NARRATION.key, "", "", "el enemigo avanza",
+            "Murray dijo: El enemigo avanza.", characters
+        )
+        val repeated = NarratorHistorySanitizer.assistantSentenceDeduplicationKey(
+            ChatSegmentKind.NARRATION.key, "", "", "el enemigo avanza",
+            "Murray dijo: El enemigo avanza.", characters
+        )
+
+        assertEquals(first, repeated)
     }
 }
