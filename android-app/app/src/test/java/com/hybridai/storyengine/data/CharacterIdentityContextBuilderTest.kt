@@ -128,4 +128,35 @@ class CharacterIdentityContextBuilderTest {
         assertTrue(context.contains("PERSONAJE · Belfish"))
         assertTrue(context.length <= 900)
     }
+
+    @Test
+    fun directInterlocutorsArePrioritizedAheadOfOtherPresentCharacters() {
+        val ordered = CharacterIdentityContextBuilder.prioritizeDirectRecipients(
+            sceneCharacterNames = listOf("Azazel", "Gudran", "Murray", "Belfish", "Liana"),
+            directlyAddressedCharacterNames = listOf("Murray")
+        )
+        assertTrue(ordered.first() == "Murray")
+        assertTrue(ordered == listOf("Murray", "Azazel", "Gudran", "Belfish", "Liana"))
+    }
+
+    @Test
+    fun identityBudgetNeverCutsBiographyOrDescriptionInTheMiddleOfALine() {
+        val description = "GENERAL_IDENTIDAD_COMPLETA_" + "D".repeat(300)
+        val biography = "BIOGRAFIA_COMPLETA_" + "B".repeat(300)
+        val character = StoryCharacterCatalog.create(
+            "story-1", "Murray", description, biography
+        )!!
+        val context = CharacterIdentityContextBuilder.build(
+            characters = listOf(character),
+            archive = SegmentedStoryMemory(),
+            personality = CharacterPersonalityMemory(),
+            activeCharacterNames = listOf("Murray"),
+            maxChars = 500
+        )
+        val descriptionLine = context.lines().firstOrNull { it.startsWith("Identidad estable:") }
+        val biographyLine = context.lines().firstOrNull { it.startsWith("Biografía confirmada:") }
+        assertTrue(descriptionLine == null || descriptionLine == "Identidad estable: $description")
+        assertTrue(biographyLine == null || biographyLine == "Biografía confirmada: $biography")
+    }
+
 }
