@@ -153,4 +153,43 @@ class NarratorHistorySanitizerTest {
 
         assertEquals(first, repeated)
     }
+
+    @Test
+    fun legacyNpcAttributionIsRestoredWhenHistoryReturnsToTheNarrator() {
+        val murray = StoryCharacterCatalog.create("legacy-prompt-story", "Murray")!!
+        val belfish = StoryCharacterCatalog.create("legacy-prompt-story", "Belfish")!!
+        val story = Story(
+            title = "Test",
+            premise = "",
+            id = "legacy-prompt-story",
+            characters = listOf(murray, belfish)
+        )
+
+        val normalized = NarratorHistorySanitizer.normalizeLegacySpeakerAttributionForPrompt(
+            "Murray dijo: La frontera resiste.\\nBelfish respondió: Debemos reforzar el flanco.",
+            story
+        )
+
+        assertEquals(
+            "[[D:Murray]]La frontera resiste.[[/D]]\\n[[D:Belfish]]Debemos reforzar el flanco.[[/D]]",
+            normalized
+        )
+    }
+
+    @Test
+    fun unknownLegacyNamesAreNotPromotedToNpcDialogueInPromptHistory() {
+        val murray = StoryCharacterCatalog.create("legacy-prompt-story", "Murray")!!
+        val story = Story(
+            title = "Test",
+            premise = "",
+            id = "legacy-prompt-story",
+            characters = listOf(murray)
+        )
+        val input = "El desconocido dijo: No confío en nadie."
+
+        assertEquals(
+            input,
+            NarratorHistorySanitizer.normalizeLegacySpeakerAttributionForPrompt(input, story)
+        )
+    }
 }
