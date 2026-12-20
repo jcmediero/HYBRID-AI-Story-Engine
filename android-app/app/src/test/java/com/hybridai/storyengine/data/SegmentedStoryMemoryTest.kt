@@ -600,7 +600,12 @@ class SegmentedStoryMemoryTest {
             SegmentedStoryMemory().mergeLegacy(legacy, story).toJson()
         )!!
 
-        val anaScene = restored.selectForScene("Ana entra en la sala.", knownCharacterNames = listOf("Ana", "Leila"), priorityCharacterNames = listOf("Ana"))
+        val anaScene = restored.selectForScene(
+            "Ana entra en la sala.",
+            knownCharacterNames = listOf("Ana", "Leila"),
+            priorityCharacterNames = listOf("Ana"),
+            privateKnowledgeReaderNames = listOf("Ana")
+        )
         assertTrue(anaScene.contains("Relación 1"))
         assertTrue(anaScene.contains("participantes nombrados explícitamente en esta relación heredada"))
         val unrelatedScene = restored.selectForScene("Mara entra en la sala.", knownCharacterNames = listOf("Ana", "Leila"), priorityCharacterNames = listOf("Mara"))
@@ -741,6 +746,7 @@ class SegmentedStoryMemoryTest {
             sceneText = "Belfish le pregunta a Murray por la ruta.",
             knownCharacterNames = listOf("Murray", "Belfish"),
             priorityCharacterNames = listOf("Murray"),
+            privateKnowledgeReaderNames = listOf("Murray"),
             maxChars = 1000
         )
 
