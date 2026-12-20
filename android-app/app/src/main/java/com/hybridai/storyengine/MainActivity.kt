@@ -997,12 +997,14 @@ class MainActivity : FragmentActivity() {
                     memoryArchiveForTurn,
                     sceneLookupText,
                     maxChars = NarratorKnowledgeContextBuilder.DEFAULT_MAX_CHARS,
-                    // Only the protagonist and current-scene NPCs can authorize private memory blocks.
-                    // Mentions alone do not authorize private memories; only the protagonist and current-scene NPCs do.
+                    // Scene presence does not grant access to another NPC's secrets.
+                    // Only the directly addressed, present interlocutors authorize private memory.
                     priorityCharacterNames = knowledgeReaderNames,
-                    // Character-owned biography is now supplied by CharacterIdentityContextBuilder.
-                    // Keep this selector focused on shared events and authorized private knowledge.
-                    characterProfileNames = emptyList()
+                    characterProfileNames = emptyList(),
+                    privateKnowledgeReaderNames = (
+                        if (privateInteractionTargets.isNotEmpty()) privateInteractionTargets
+                        else directlyAddressedNpcNames.filter { it in sceneCharacterNames }
+                    )
                 )
                 val selectedMemoryBlocks = narratorKnowledge.selectedMemoryBlocks
                 val playerInstructions = extractParentheticalInstructions(promptText)
