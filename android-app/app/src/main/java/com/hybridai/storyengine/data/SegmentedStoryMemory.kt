@@ -164,16 +164,15 @@ data class SegmentedStoryMemory(
                     profileVisible && ownerCanKnowProfile
                 }
                 "relationship", "secret", "knowledge" -> {
-                    // Private facts are selected for the actual interlocutors, not every
-                    // NPC who happens to be present in the scene. When several NPCs are
-                    // addressed, require every one of them to be an authorized reader.
+                    // Retrieve each addressed character's own knowledge independently.
+                    // A scene with several NPCs must not require every NPC to know the fact.
                     if (privateReaderKeys.isEmpty()) {
                         false
                     } else if (block.legacyRelationship && category == "relationship") {
-                        privateReaderNames.all { name -> containsPhrase(block.content, name) }
+                        privateReaderNames.any { name -> containsPhrase(block.content, name) }
                     } else {
                         val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
-                        privateReaderKeys.all { it in readers }
+                        privateReaderKeys.any { it in readers }
                     }
                 }
                 // Only explicitly public categories are shared. Unknown categories
@@ -183,7 +182,7 @@ data class SegmentedStoryMemory(
                     // A restricted world fact is still private knowledge. The fact is
                     // available only when every current interlocutor is an authorized reader.
                     readers.isEmpty() || (
-                        privateReaderKeys.isNotEmpty() && privateReaderKeys.all { it in readers }
+                        privateReaderKeys.isNotEmpty() && privateReaderKeys.any { it in readers }
                     )
                 }
                 else -> false
@@ -277,9 +276,9 @@ data class SegmentedStoryMemory(
             val authorizedPrivateKnowledge = category in setOf("relationship", "secret", "knowledge") &&
                 privateReaderKeys.isNotEmpty() &&
                 (if (category == "relationship" && block.legacyRelationship) {
-                    privateReaderNames.all { name -> containsPhrase(block.content, name) }
+                    privateReaderNames.any { name -> containsPhrase(block.content, name) }
                 } else {
-                    privateReaderKeys.all { it in readers }
+                    privateReaderKeys.any { it in readers }
                 })
             val namedCharacterProfile = category == "character" && namedCharacter
             val relevant = overlap > 0 || priorityCharacter || namedCharacterProfile ||
@@ -400,9 +399,25 @@ data class SegmentedStoryMemory(
                 appendLine("[${block.category.uppercase()} · ${block.title} · $certaintyLabel]")
                 append(worldEventContext(block))
                 if (block.owner.isNotBlank()) appendLine("Responsable: ${block.owner}")
-                if (block.knownBy.isNotEmpty()) {
+                val categoryKey = block.category.trim().lowercase()
+                val authorizedReadersForBlock = when (categoryKey) {
+                    "relationship", "secret", "knowledge" -> {
+                        if (block.legacyRelationship && categoryKey == "relationship") {
+                            privateReaderNames.filter { name -> containsPhrase(block.content, name) }
+                        } else {
+                            block.knownBy.filter { reader -> reader.trim().lowercase() in privateReaderKeys }
+                        }
+                    }
+                    "world", "event", "chronology", "location", "plot", "protagonist" ->
+                        block.knownBy.filter { reader -> reader.trim().lowercase() in privateReaderKeys }
+                    else -> emptyList()
+                }
+                if (authorizedReadersForBlock.isNotEmpty()) {
+                    appendLine("CONOCIMIENTO PRIVADO EXCLUSIVO DE: ${authorizedReadersForBlock.distinct().joinToString(", ")}.")
+                    appendLine("Este dato no pertenece al conocimiento de los demás personajes.")
+                } else if (block.knownBy.isNotEmpty() && categoryKey !in setOf("relationship", "secret", "knowledge")) {
                     appendLine("Conocido por: ${block.knownBy.joinToString(", ")}")
-                } else if (block.legacyRelationship && block.category.equals("relationship", ignoreCase = true)) {
+                } else if (block.legacyRelationship && categoryKey == "relationship") {
                     appendLine("Conocido por: participantes nombrados explícitamente en esta relación heredada")
                 }
                 appendLine(block.content)
