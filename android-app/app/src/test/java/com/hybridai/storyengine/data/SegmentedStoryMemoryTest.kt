@@ -1120,4 +1120,38 @@ class SegmentedStoryMemoryTest {
         assertEquals("narrator", event?.sourceRole)
     }
 
+
+    @Test
+    fun latestMovementOrderRemainsPendingUntilASeparateExecutionEvent() {
+        val previousArrival = StoryMemoryBlock(
+            id = "murray-arrived", category = "location", owner = "Murray",
+            title = "Llegada anterior", content = "Murray estaba en la sala norte.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 10L, sourceRole = "narrator", state = "arrived",
+                destination = "sala norte", scenePresence = "present",
+                evidence = "Murray llega a la sala norte."
+            )
+        )
+        val pendingOrder = StoryMemoryBlock(
+            id = "murray-order", category = "location", owner = "Murray",
+            title = "Orden pendiente de Murray", content = "Murray recibe la orden de ir a la sala oeste.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 12L, sourceRole = "player", state = "ordered",
+                origin = "sala norte", destination = "sala oeste", scenePresence = "present",
+                evidence = "Murray, ve a la sala oeste."
+            )
+        )
+
+        val result = SegmentedStoryMemory(listOf(previousArrival, pendingOrder)).selectForScene(
+            sceneText = "Murray, ¿qué opinas?",
+            knownCharacterNames = listOf("Murray"),
+            priorityCharacterNames = listOf("Murray"),
+            maxChars = 1200
+        )
+
+        assertTrue(result.contains("Orden pendiente de Murray"))
+        assertTrue(result.contains("ORDENADO"))
+        assertFalse(result.contains("Llegada anterior"))
+    }
+
 }
