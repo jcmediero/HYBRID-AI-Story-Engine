@@ -103,6 +103,16 @@ internal object StoryCharacterCatalog {
         }?.id
     }
 
+    /** Resolve an alias or legacy speaker label to the exact canonical display name. */
+    fun resolveCanonicalName(story: Story, speakerName: String): String? {
+        val key = normalizeName(speakerName)
+        if (key.isBlank()) return null
+        return story.characters.firstOrNull { character ->
+            normalizeName(character.name) == key ||
+                character.aliases.any { normalizeName(it) == key }
+        }?.name
+    }
+
     /**
      * Adds canonical names for catalog aliases explicitly mentioned in the scene.
      * Scene-memory authorization uses canonical owner/knownBy names, so this lets
