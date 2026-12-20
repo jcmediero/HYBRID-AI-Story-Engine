@@ -5,25 +5,30 @@ import org.junit.Test
 
 class OrchestratorPromptInstructionsTest {
     @Test
-    fun promptDefinesTheCompactIncrementalMemoryContract() {
+    fun promptDefinesTheCompactEvidenceBoundWorldMemoryContract() {
         val prompt = OrchestratorPromptInstructions.toPromptText()
         listOf(
-            "\"character_developments\"",
-            "\"memory_blocks\"",
+            "character=ficha",
+            "relationship/secret/knowledge privados",
             "known_by",
-            "importance",
-            "owner es el sujeto",
-            "Meta del jugador",
-            "location",
-            "character es solo ficha propia",
-            "known_by vacío significa público",
-            "importance 1-5",
-            "máximo 2 bloques y 1 evolución",
-            "límite de 320 tokens",
-            "content hasta 160",
-            "change y evidence hasta 120",
-            "tags hasta 4 de 24 caracteres",
-            "known_by hasta 4 nombres de 48 caracteres"
+            "source_sequence",
+            "evidence literal exacta",
+            "event_state ordered|travelling|arrived|cancelled|provisional",
+            "scene_presence present|absent|unknown",
+            "Orden jugador=pendiente, no ejecución",
+            "ordered no mueve",
+            "arrived no implica escena salvo present",
+            "diálogo NPC sin corroborar=provisional",
+            "event/chronology",
+            "corrected sustituye anterior",
+            "No inventes ETA/distancias",
+            "character_developments",
+            "memory_blocks",
+            "máximo 2 bloques/1 evolución",
+            "320 tokens",
+            "content 160",
+            "known_by 4×48"
         ).forEach { assertTrue("Missing contract term: $it", prompt.contains(it)) }
+        assertTrue(prompt.length < 1500)
     }
 }
