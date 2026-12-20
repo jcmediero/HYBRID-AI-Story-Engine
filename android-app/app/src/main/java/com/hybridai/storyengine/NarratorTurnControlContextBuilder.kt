@@ -211,6 +211,28 @@ internal object NarratorTurnControlContextBuilder {
      * world events establish scene membership; raw narrator prose and NPC claims
      * cannot validate their own potentially mistaken entrances.
      */
+    /** Resolve canonical NPC names directly addressed by the current player turn. */
+    fun directlyAddressedCharacterNames(
+        characters: List<StoryCharacter>,
+        currentAction: String,
+        rawCurrentInput: String = ""
+    ): List<String> {
+        if (characters.isEmpty()) return emptyList()
+        val preparedCharacters = characters.map { character ->
+            PreparedCharacter(
+                character = character,
+                names = character.names().mapNotNull(::prepareName).distinctBy { it.normalized }
+            )
+        }
+        val allNames = preparedCharacters.flatMap { it.names }
+        val addressingText = rawCurrentInput.takeIf { it.isNotBlank() }?.let {
+            Regex("""\([^()]*\)""").replace(it, " ")
+                .replace(WHITESPACE_PATTERN, " ").trim()
+        } ?: currentAction
+        return directlyAddressedCharacters(addressingText, preparedCharacters, allNames)
+            .map { it.character.name }
+    }
+
     fun sceneCharacterNames(
         characters: List<StoryCharacter>,
         history: List<ChatMessage>,
