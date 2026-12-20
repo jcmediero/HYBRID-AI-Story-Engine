@@ -92,6 +92,24 @@ internal object NarratorTurnControlContextBuilder {
         "\\b(?:a|al|de|del|con|sobre|para|por|en|entre|hacia|contra|el|la|los|las|un|una|unos|unas)\\s*$"
     )
 
+    fun directlyAddressedCharacterNames(
+        characters: List<StoryCharacter>,
+        currentAction: String
+    ): List<String> {
+        if (characters.isEmpty() || currentAction.isBlank()) return emptyList()
+        val addressingText = Regex("""\([^()]*\)""").replace(currentAction, " ")
+            .replace(WHITESPACE_PATTERN, " ").trim()
+        val prepared = characters.map { character ->
+            PreparedCharacter(
+                character = character,
+                names = character.names().mapNotNull(::prepareName).distinctBy { it.normalized }
+            )
+        }
+        val allNames = prepared.flatMap { it.names }
+        return directlyAddressedCharacters(addressingText, prepared, allNames)
+            .map { it.character.name }
+    }
+
     fun build(
         characters: List<StoryCharacter>,
         history: List<ChatMessage>,

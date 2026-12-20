@@ -227,4 +227,103 @@ class NarrativeSegmentParserTest {
         assertEquals("Hola", parts.single().text)
         assertEquals(ChatSegmentKind.CHARACTER_DIALOGUE.key, parts.single().kind)
     }
+
+    @Test
+    fun legacyExplicitSpeakerPrefixesAreTypedWhenTheyMatchTheStoryCatalog() {
+        val murray = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
+            "legacy-prefix-story", "Murray", "General", "Veterano"
+        )!!
+        val belfish = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
+            "legacy-prefix-story", "Belfish", "Ogra", "Comandante"
+        )!!
+        val story = Story(
+            title = "Test",
+            premise = "",
+            id = "legacy-prefix-story",
+            characters = listOf(murray, belfish)
+        )
+
+        val parts = splitNarrativeSegments(
+            "Murray dijo: La frontera resiste. Belfish respondió: Debemos reforzar el flanco."
+                .replace(". Belfish", ".\nBelfish"),
+            story
+        )
+
+        assertEquals(2, parts.size)
+        assertEquals(listOf("Murray", "Belfish"), parts.map { it.speakerName })
+        assertEquals(listOf(murray.id, belfish.id), parts.map { it.speakerId })
+        assertEquals("La frontera resiste.", parts[0].text)
+        assertEquals("Debemos reforzar el flanco.", parts[1].text)
+        assertTrue(parts.all { it.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key })
+    }
+
+    @Test
+    fun unknownLegacySpeakerPrefixRemainsUnclassifiedNarration() {
+        val murray = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
+            "legacy-prefix-story", "Murray", "General", "Veterano"
+        )!!
+        val story = Story(
+            title = "Test",
+            premise = "",
+            id = "legacy-prefix-story",
+            characters = listOf(murray)
+        )
+
+        val parts = splitNarrativeSegments("El desconocido dijo: No confío en nadie.", story)
+
+        assertEquals(1, parts.size)
+        assertEquals(ChatSegmentKind.NARRATION.key, parts.single().kind)
+        assertEquals("El desconocido dijo: No confío en nadie.", parts.single().text)
+    }
+
+    @Test
+    fun legacyPrefixRepairDoesNotRewriteContentInsideProtocolMarkedDialogue() {
+        val murray = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
+            "legacy-prefix-story", "Murray", "General", "Veterano"
+        )!!
+        val belfish = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
+            "legacy-prefix-story", "Belfish", "Ogra", "Comandante"
+        )!!
+        val story = Story(
+            title = "Test",
+            premise = "",
+            id = "legacy-prefix-story",
+            characters = listOf(murray, belfish)
+        )
+
+        val parts = splitNarrativeSegments(
+            "[[D:Murray]]Belfish dijo: No pienso retirarme.[[/D]]",
+            story
+        )
+
+        assertEquals(1, parts.size)
+        assertEquals("Murray", parts.single().speakerName)
+        assertEquals("Belfish dijo: No pienso retirarme.", parts.single().text)
+    }
+
+    @Test
+    fun mixedProtocolAndLegacySpeakerPrefixesAreBothTypedWithoutNestedMarkers() {
+        val murray = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
+            "legacy-prefix-story", "Murray", "General", "Veterano"
+        )!!
+        val belfish = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
+            "legacy-prefix-story", "Belfish", "Ogra", "Comandante"
+        )!!
+        val story = Story(
+            title = "Test",
+            premise = "",
+            id = "legacy-prefix-story",
+            characters = listOf(murray, belfish)
+        )
+
+        val parts = splitNarrativeSegments(
+            "[[D:Murray]]Belfish dijo: esa frase no es suya.[[/D]]\nBelfish respondió: El flanco está cubierto.",
+            story
+        )
+
+        assertEquals(2, parts.size)
+        assertEquals(listOf("Murray", "Belfish"), parts.map { it.speakerName })
+        assertEquals("Belfish dijo: esa frase no es suya.", parts[0].text)
+        assertEquals("El flanco está cubierto.", parts[1].text)
+    }
 }
