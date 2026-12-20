@@ -651,7 +651,8 @@ class SegmentedStoryMemoryTest {
         val result = migrated.selectForScene(
             "Ethequiel entra en la fortaleza.",
             knownCharacterNames = listOf(story.characterName),
-            priorityCharacterNames = listOf(story.characterName)
+            priorityCharacterNames = listOf(story.characterName),
+            privateKnowledgeReaderNames = listOf(story.characterName)
         )
         assertTrue(result.contains("Relación 1"))
     }
