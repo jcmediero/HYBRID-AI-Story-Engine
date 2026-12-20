@@ -1065,7 +1065,9 @@ class MainActivity : FragmentActivity() {
                                 segmentKind = message.segmentKind,
                                 speakerId = message.speakerId,
                                 speakerName = message.speakerName,
-                                normalizedSentence = normalized
+                                normalizedSentence = normalized,
+                                sentenceText = sentence,
+                                characters = story.characters
                             )
                             if (normalized.length < 24 || seenAssistantSentences.add(deduplicationKey)) {
                                 true
