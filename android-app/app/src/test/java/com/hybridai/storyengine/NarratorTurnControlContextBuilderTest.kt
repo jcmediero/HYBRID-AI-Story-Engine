@@ -208,6 +208,26 @@ class NarratorTurnControlContextBuilderTest {
     }
 
     @Test
+    fun naturalUnpunctuatedQuestionRoutesTheNamedNpc() {
+        val questions = listOf(
+            "Murray tu que opinas?",
+            "Murray que opinas?",
+            "Murray tu que piensas de esto?",
+            "Murray que crees que deberiamos hacer?"
+        )
+        questions.forEach { question ->
+            val context = NarratorTurnControlContextBuilder.build(
+                characters = characters,
+                history = emptyList(),
+                currentAction = question,
+                rawCurrentInput = question
+            )
+            assertTrue("No se resolvió el interlocutor en: $question", context.contains("INTERLOCUTORES DIRECTOS: Murray"))
+            assertTrue(context.contains("[[D:Murray]]respuesta propia de Murray[[/D]]"))
+        }
+    }
+
+    @Test
     fun directCombatOrderWithoutCommaAddressesTheNamedNpc() {
         val gudran = com.hybridai.storyengine.data.StoryCharacter(id = "gudran", name = "Gudran")
         val context = NarratorTurnControlContextBuilder.build(
