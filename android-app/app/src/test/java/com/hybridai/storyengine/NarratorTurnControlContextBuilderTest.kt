@@ -1,7 +1,10 @@
 package com.hybridai.storyengine
 
 import com.hybridai.storyengine.data.ChatMessage
+import com.hybridai.storyengine.data.ChatSegmentKind
 import com.hybridai.storyengine.data.StoryCharacter
+import com.hybridai.storyengine.data.StoryMemoryBlock
+import com.hybridai.storyengine.data.WorldEventRecord
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
