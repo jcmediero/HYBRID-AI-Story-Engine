@@ -24,7 +24,8 @@ internal object CharacterIdentityContextBuilder {
         personality: CharacterPersonalityMemory,
         identities: NarrativeMemory = NarrativeMemory(),
         activeCharacterNames: List<String>,
-        maxChars: Int = DEFAULT_MAX_CHARS
+        maxChars: Int = DEFAULT_MAX_CHARS,
+        privateIdentityReaderNames: List<String> = activeCharacterNames
     ): String {
         require(maxChars > 0) { "maxChars must be positive" }
         if (characters.isEmpty() || activeCharacterNames.isEmpty()) return ""
@@ -45,6 +46,19 @@ internal object CharacterIdentityContextBuilder {
         }
         if (active.isEmpty()) return ""
 
+        // StoryCharacter.background has no reader/visibility metadata, so treat it as
+        // private narrator context: only expose it when exactly one NPC is addressed.
+        // Resolve aliases to canonical identities before checking any scoped profile.
+        val privateIdentityKeys = privateIdentityReaderNames.mapNotNull { requestedName ->
+            val requestedKey = StoryCharacterCatalog.normalizeName(requestedName)
+            characters.firstOrNull { character ->
+                (listOf(character.name) + character.aliases).any {
+                    StoryCharacterCatalog.normalizeName(it) == requestedKey
+                }
+            }?.name ?: requestedName
+        }.map(StoryCharacterCatalog::normalizeName).filter { it.isNotBlank() }.toSet()
+        val singlePrivateIdentityKey = privateIdentityKeys.singleOrNull()
+
         val roster = characters.joinToString(", ") { character ->
             character.name + if (character.aliases.isEmpty()) "" else " (${character.aliases.joinToString(", ")})"
         }
@@ -59,11 +73,15 @@ internal object CharacterIdentityContextBuilder {
                 appendLine("PERSONAJE · ${character.name} · ID ${character.id}")
                 if (character.aliases.isNotEmpty()) appendLine("Alias canónicos: ${character.aliases.joinToString(", ")}")
                 if (character.description.isNotBlank()) appendLine("Identidad estable: ${character.description}")
-                if (character.background.isNotBlank()) appendLine("Biografía confirmada: ${character.background}")
+                val characterKey = StoryCharacterCatalog.normalizeName(character.name)
+                val hasPrivateIdentityAccess = singlePrivateIdentityKey == characterKey
+                if (hasPrivateIdentityAccess && character.background.isNotBlank()) {
+                    appendLine("Biografía privada confirmada de este interlocutor: ${character.background}")
+                }
                 val identity = identities.characters.firstOrNull {
                     StoryCharacterCatalog.normalizeName(it.name) == StoryCharacterCatalog.normalizeName(character.name)
                 }
-                if (identity != null) {
+                if (identity != null && hasPrivateIdentityAccess) {
                     val relationLabel = if (identity.confidence.equals("confirmed", true)) "Relación confirmada con el protagonista" else "Relación no confirmada con el protagonista"
                     if (identity.relationshipToProtagonist.isNotBlank()) {
                         appendLine("$relationLabel: ${identity.relationshipToProtagonist}")
@@ -93,12 +111,13 @@ internal object CharacterIdentityContextBuilder {
                         val belongsToCharacter = characterNames.any { ownerName ->
                             StoryCharacterCatalog.normalizeName(block.owner) == StoryCharacterCatalog.normalizeName(ownerName)
                         }
-                        val characterCanKnowProfile = block.knownBy.isEmpty() || block.knownBy.any { knownName ->
-                            characterNames.any { ownerName ->
-                                StoryCharacterCatalog.normalizeName(knownName) == StoryCharacterCatalog.normalizeName(ownerName)
-                            }
-                        }
-                        belongsToCharacter && characterCanKnowProfile
+                        val readers = block.knownBy.map(StoryCharacterCatalog::normalizeName)
+                            .filter { it.isNotBlank() }.toSet()
+                        val publicProfile = readers.isEmpty()
+                        val restrictedProfileAuthorized = privateIdentityKeys.isNotEmpty() &&
+                            characterKey in privateIdentityKeys &&
+                            privateIdentityKeys.all { it in readers }
+                        belongsToCharacter && (publicProfile || restrictedProfileAuthorized)
                     }
                     .sortedWith(compareByDescending<StoryMemoryBlock> { it.importance }.thenByDescending { it.updatedAt })
                     .take(MAX_MEMORY_BLOCKS_PER_CHARACTER)
