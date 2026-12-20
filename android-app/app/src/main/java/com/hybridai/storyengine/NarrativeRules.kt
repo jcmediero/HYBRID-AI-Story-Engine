@@ -285,11 +285,38 @@ internal fun splitNarrativeSegments(
     return result
 }
 
+/**
+ * Repairs an explicitly attributed legacy dialogue prefix only when the story
+ * has a matching canonical character. Unrecognized names remain ordinary prose.
+ * This path is intentionally disabled for generations already using protocol
+ * markers, so it cannot reinterpret text inside a correctly typed dialogue.
+ */
+private fun normalizeLegacySpeakerPrefixes(text: String, story: Story): String {
+    if (NARRATIVE_MARKER_PATTERN.containsMatchIn(text) || story.characters.isEmpty()) return text
+    val names = story.characters.flatMap { character ->
+        (listOf(character.name) + character.aliases).map { it to character.name }
+    }.distinctBy { it.first.lowercase(Locale.ROOT) }
+        .sortedByDescending { it.first.length }
+    if (names.isEmpty()) return text
+
+    val alternatives = names.joinToString("|") { Regex.escape(it.first) }
+    val prefixPattern = Regex(
+        """(?im)(^|(?<=[.!?…])\\s+)($alternatives)\\s+(?:dijo|respondió|respondio|contestó|contesto|preguntó|pregunto|añadió|anadio|exclamó|exclamo|murmuró|murmuro|gritó|grito|said|replied|asked)\\s*:""",
+        RegexOption.IGNORE_CASE
+    )
+    val canonicalNames = names.associate { it.first.lowercase(Locale.ROOT) to it.second }
+    return prefixPattern.replace(text) { match ->
+        val canonical = canonicalNames[match.groupValues[2].lowercase(Locale.ROOT)] ?: return@replace match.value
+        match.groupValues[1] + "[[D:$canonical]]"
+    }
+}
+
 internal fun splitNarrativeSegments(text: String, story: Story): List<NarrativeSegment> {
+    val normalizedText = normalizeLegacySpeakerPrefixes(text, story)
     val presenceEnabled = NarratorPresenceMode.fromKey(story.narratorPresenceMode) != NarratorPresenceMode.INVISIBLE
     val wall = NarratorFourthWall.fromKey(story.narratorFourthWall)
     return splitNarrativeSegments(
-        text = text,
+        text = normalizedText,
         allowPlayerAside = presenceEnabled && wall in setOf(NarratorFourthWall.PLAYER, NarratorFourthWall.BOTH),
         allowReaderAside = presenceEnabled && wall in setOf(NarratorFourthWall.READER, NarratorFourthWall.BOTH),
         allowNarratorCharacter = NarratorPresenceMode.fromKey(story.narratorPresenceMode) == NarratorPresenceMode.CHARACTER
