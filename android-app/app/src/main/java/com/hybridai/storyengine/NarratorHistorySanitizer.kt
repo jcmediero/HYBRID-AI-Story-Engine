@@ -3,6 +3,8 @@ package com.hybridai.storyengine
 import java.text.Normalizer
 import java.util.Locale
 import com.hybridai.storyengine.data.ChatSegmentKind
+import com.hybridai.storyengine.data.StoryCharacter
+import com.hybridai.storyengine.data.StoryCharacterCatalog
 
 internal object NarratorHistorySanitizer {
 
@@ -14,18 +16,45 @@ internal object NarratorHistorySanitizer {
         segmentKind: String,
         speakerId: String,
         speakerName: String,
-        normalizedSentence: String
+        normalizedSentence: String,
+        sentenceText: String = "",
+        characters: List<StoryCharacter> = emptyList()
     ): String {
-        val speaker = when (ChatSegmentKind.fromKey(segmentKind)) {
+        val kind = ChatSegmentKind.fromKey(segmentKind)
+        val legacySpeakerId = if (
+            kind == ChatSegmentKind.NARRATION && speakerId.isBlank() && speakerName.isBlank()
+        ) resolveLegacyAttributedSpeakerId(sentenceText, characters) else null
+        val speaker = when (kind) {
             ChatSegmentKind.CHARACTER_DIALOGUE ->
                 "character:${speakerId.ifBlank { normalizeSpeakerName(speakerName) }}"
             ChatSegmentKind.NARRATOR_CHARACTER ->
                 "narrator-character:${speakerId.ifBlank { normalizeSpeakerName(speakerName) }}"
             ChatSegmentKind.NARRATOR_ASIDE ->
                 "narrator-aside:${speakerId.ifBlank { normalizeSpeakerName(speakerName) }}"
+            ChatSegmentKind.NARRATION ->
+                legacySpeakerId?.let { "character:$it" } ?: "narration"
             else -> "narration"
         }
         return "$speaker|${normalizedSentence}"
+    }
+
+    private fun resolveLegacyAttributedSpeakerId(
+        sentence: String,
+        characters: List<StoryCharacter>
+    ): String? {
+        if (sentence.isBlank() || characters.isEmpty()) return null
+        val aliases = characters.flatMap { character ->
+            (listOf(character.name) + character.aliases).map { alias -> alias to character.id }
+        }.sortedByDescending { it.first.length }
+        if (aliases.isEmpty()) return null
+        val alternatives = aliases.joinToString("|") { Regex.escape(it.first) }
+        val prefix = Regex(
+            """(?iu)^\\s*($alternatives)\\s+(?:dijo|respondio|respondió|contesto|contestó|pregunto|preguntó|añadio|añadió|exclamo|exclamó|murmuro|murmuró|grito|gritó|said|replied|asked)\\s*:"""
+        ).find(sentence) ?: return null
+        val name = prefix.groupValues[1]
+        return aliases.firstOrNull {
+            StoryCharacterCatalog.normalizeName(it.first) == StoryCharacterCatalog.normalizeName(name)
+        }?.second
     }
 
     private fun normalizeSpeakerName(value: String): String =
