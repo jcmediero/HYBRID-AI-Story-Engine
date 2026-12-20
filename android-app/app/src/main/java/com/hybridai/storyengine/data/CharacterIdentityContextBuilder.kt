@@ -141,13 +141,22 @@ internal object CharacterIdentityContextBuilder {
             // of allowing the first catalog entry to consume every character.
             // Because active is priority-ordered, directly addressed speakers keep
             // the first and largest slices when the cast is larger than the budget.
-            val remainingProfiles = active.size - active.indexOf(character)
-            val sectionBudget = if (remainingProfiles <= 1) remaining
-                else (remaining / remainingProfiles).coerceAtLeast(MIN_SECTION_CHARS)
             val separator = if (output.isEmpty()) "" else "\n\n"
             val availableForSection = (maxChars - output.length - separator.length).coerceAtLeast(0)
-            val sectionText = truncateAtLineBoundary(section, minOf(availableForSection, sectionBudget))
+            if (availableForSection <= 0) break
+
+            // Active characters arrive in priority order: direct interlocutors first.
+            // Fill each complete identity record before spending the remaining budget
+            // on a lower-priority character. If one record no longer fits, keep only
+            // complete leading fields and stop rather than starving the first speaker
+            // by splitting the budget evenly across every NPC in a crowded scene.
+            val sectionText = if (section.length <= availableForSection) {
+                section
+            } else {
+                truncateAtLineBoundary(section, availableForSection)
+            }
             if (sectionText.isNotBlank()) output.append(separator).append(sectionText)
+            if (sectionText.length < section.length) break
         }
         return output.toString().trim()
     }
