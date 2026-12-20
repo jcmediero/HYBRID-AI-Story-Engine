@@ -440,7 +440,7 @@ class MainActivity : FragmentActivity() {
                 }
                 if (!turnGate.isCurrent(recoveryTurnId)) return@launch
 
-                val updatedMemory = StoryMemory.fromOrchestratorJson(result.text)
+                val updatedMemory = StoryMemory.fromOrchestratorJson(result.text, plan.pendingMessages)
                 if (updatedMemory == null) {
                     recordActivity(story.id, "Recuperación pendiente", "La respuesta del Orquestador no superó la validación JSON; el cursor no avanzó.")
                     if (activeStory?.id == story.id) {
@@ -450,7 +450,7 @@ class MainActivity : FragmentActivity() {
                 }
 
                 val mergedMemory = OrchestratorMemoryMerger.merge(previousMemory, updatedMemory)
-                val mergedArchive = SegmentedStoryMemory.mergeOrchestratorJson(result.text, previousArchive)
+                val mergedArchive = SegmentedStoryMemory.mergeOrchestratorJson(result.text, previousArchive, plan.pendingMessages)
                     .mergeLegacy(mergedMemory, story)
                 val mergedPersonality = previousPersonality.mergeProposalsFromOrchestrator(
                     result.text, previousNarrative
@@ -701,9 +701,10 @@ class MainActivity : FragmentActivity() {
                     result to vault.readLatestMessagePage(story.id)
                 }
                 val saved = mutation.messages
+                val savedSegmentedMemory = rebuilt.segmented.retainWorldEventsBackedBy(saved)
                 suppressAutoOpening = true
                 storyMemory = rebuilt.story
-                segmentedMemory = rebuilt.segmented
+                segmentedMemory = savedSegmentedMemory
                 narrativeMemory = rebuilt.narrative
                 personalityMemory = rebuilt.personality
                 messages = latestPage.messages
@@ -758,8 +759,9 @@ class MainActivity : FragmentActivity() {
                     result to vault.readLatestMessagePage(story.id)
                 }
                 val saved = mutation.messages
+                val restoredSegmentedMemory = restored.segmented.retainWorldEventsBackedBy(saved)
                 storyMemory = restored.story
-                segmentedMemory = restored.segmented
+                segmentedMemory = restoredSegmentedMemory
                 narrativeMemory = restored.narrative
                 personalityMemory = restored.personality
                 messages = latestPage.messages
@@ -956,13 +958,15 @@ class MainActivity : FragmentActivity() {
                     characters = story.characters,
                     history = updated,
                     currentAction = latestPlayerAction,
-                    rawCurrentInput = sceneControlInput
+                    rawCurrentInput = sceneControlInput,
+                    worldEventBlocks = memoryArchiveForTurn.blocks
                 )
                 val privateInteractionTargets = NarratorTurnControlContextBuilder.privateInteractionTargetNames(
                     characters = story.characters,
                     history = updated,
                     currentAction = latestPlayerAction,
-                    rawCurrentInput = sceneControlInput
+                    rawCurrentInput = sceneControlInput,
+                    worldEventBlocks = memoryArchiveForTurn.blocks
                 )
                 // A whisper gets only the recipient's private knowledge and identity.
                 // Other scene participants remain present but are not given access to
@@ -1116,7 +1120,8 @@ class MainActivity : FragmentActivity() {
                     currentAction = latestPlayerAction,
                     rawCurrentInput = rawCurrentTurnInput,
                     isContinuation = isContinuation,
-                    privateInteractionRecipients = privateInteractionTargets
+                    privateInteractionRecipients = privateInteractionTargets,
+                    worldEventBlocks = memoryArchiveForTurn.blocks
                 )
                 val followUpContext = NarratorFollowUpContextBuilder.build(
                     currentPlayerAction = latestPlayerAction,
@@ -1466,7 +1471,7 @@ class MainActivity : FragmentActivity() {
                         val orchestratorModelInfo = engine.modelInfo(EngineRole.ORCHESTRATOR)
                         orchestratorDiagnostics = " · Orquestador COMPLETADO [$orchestratorModelInfo] · $orchestratorMetrics"
                         recordActivity(story.id, "Orquestador completado", orchestratorMetrics)
-                        val updatedMemory = StoryMemory.fromOrchestratorJson(rawMemory)
+                        val updatedMemory = StoryMemory.fromOrchestratorJson(rawMemory, recoveryPlan.pendingMessages)
                         // Never persist partial personality proposals from malformed or truncated output.
                         // Canonical continuity and personality evolution must share one accepted response.
                         val personalityWithProposals = if (updatedMemory != null) {
@@ -1476,7 +1481,7 @@ class MainActivity : FragmentActivity() {
                         }
                         if (updatedMemory != null) {
                             val savedMemory = OrchestratorMemoryMerger.merge(memoryBeforeTurn, updatedMemory)
-                            val updatedSegmentedMemory = SegmentedStoryMemory.mergeOrchestratorJson(rawMemory, memoryArchiveForTurn)
+                            val updatedSegmentedMemory = SegmentedStoryMemory.mergeOrchestratorJson(rawMemory, memoryArchiveForTurn, recoveryPlan.pendingMessages)
                                 .mergeLegacy(savedMemory, story)
                             val committed = withContext(Dispatchers.IO) {
                                 vault.commitMemoryUpdate(
