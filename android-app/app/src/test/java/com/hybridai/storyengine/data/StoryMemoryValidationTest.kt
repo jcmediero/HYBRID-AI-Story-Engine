@@ -215,4 +215,23 @@ class StoryMemoryValidationTest {
         assertNotNull(StoryMemory.fromOrchestratorJson(raw, listOf(source)))
     }
 
+
+    @Test
+    fun playerMovementOrderCannotBeRecordedAsCompletedTravel() {
+        val evidence = "Murray, ve a la sala oeste."
+        val source = RecoveryMessage(
+            sequence = 11L, role = "user", text = evidence,
+            segmentKind = ChatSegmentKind.PLAYER.key
+        )
+        val travelling = completeEmptyResponse.replace(
+            "\"memory_blocks\": []",
+            "\"memory_blocks\": [{\"category\":\"location\",\"owner\":\"Murray\",\"title\":\"Orden\",\"content\":\"Murray va a la sala oeste.\",\"confidence\":\"confirmed\",\"importance\":3,\"known_by\":[],\"tags\":[],\"source_sequence\":11,\"event_state\":\"travelling\",\"destination\":\"sala oeste\",\"scene_presence\":\"absent\",\"evidence\":\"$evidence\"}]"
+        )
+        val ordered = travelling.replace("\"event_state\":\"travelling\"", "\"event_state\":\"ordered\"")
+            .replace("\"scene_presence\":\"absent\"", "\"scene_presence\":\"present\"")
+
+        assertNull(StoryMemory.fromOrchestratorJson(travelling, listOf(source)))
+        assertNotNull(StoryMemory.fromOrchestratorJson(ordered, listOf(source)))
+    }
+
 }
