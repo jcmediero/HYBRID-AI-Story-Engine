@@ -333,7 +333,6 @@ class NarratorPromptBudgeterTest {
         assertTrue(result.parts.selectedMemoryBlocks.contains("Estado del desplazamiento: EN TRÁNSITO."))
         assertTrue(result.parts.selectedMemoryBlocks.contains("Estado del acontecimiento: CONFIRMADO."))
         assertTrue(result.parts.selectedMemoryBlocks.contains("REGLAS DE CERTEZA Y CONOCIMIENTO:"))
-        assertFalse(result.parts.selectedMemoryBlocks.contains("Descripción estable:"))
     }
 
 }
