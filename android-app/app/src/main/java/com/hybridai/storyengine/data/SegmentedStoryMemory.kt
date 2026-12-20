@@ -223,6 +223,34 @@ data class SegmentedStoryMemory(
             }
             .take(MAX_PRIORITY_LOCATION_BLOCKS)
         val priorityLocationIds = latestEventLocations.map { it.id }.toSet()
+        val priorityEventIds = eligibleBlocks
+            .filter { block ->
+                val event = block.worldEvent
+                val category = block.category.trim().lowercase()
+                val owner = block.owner.trim().lowercase()
+                category in setOf("event", "chronology") &&
+                    event != null &&
+                    event.isValidForCategory(block.category, block.confidence) &&
+                    block.confidence == "confirmed" &&
+                    event.state in setOf("confirmed", "corrected", "cancelled") &&
+                    (owner.isBlank() || owner in priorityOwners || owner in mentionedOwners || owner in setOf("world", "mundo"))
+            }
+            .groupBy { it.owner.trim().lowercase().ifBlank { "__shared__" } }
+            .values
+            .mapNotNull { candidates ->
+                candidates.maxWithOrNull(
+                    compareBy<StoryMemoryBlock> { it.worldEvent?.sourceSequence ?: 0L }
+                        .thenBy { it.worldEvent?.sourceOffset ?: 0 }
+                        .thenBy { blocks.indexOf(it) }
+                )
+            }
+            .sortedWith(
+                compareByDescending<StoryMemoryBlock> { it.worldEvent?.sourceSequence ?: 0L }
+                    .thenByDescending { it.worldEvent?.sourceOffset ?: 0 }
+            )
+            .take(MAX_PRIORITY_EVENT_BLOCKS)
+            .map { it.id }
+            .toSet()
 
         val rankedByScore = eligibleBlocks.mapNotNull { block ->
             // Search beyond the opening paragraph: long memories often place a key
@@ -244,6 +272,7 @@ data class SegmentedStoryMemory(
             val genericSharedCharacter = category == "character" &&
                 block.owner.isBlank() && readers.isEmpty()
             val priorityLocation = category == "location" && block.id in priorityLocationIds
+            val priorityEvent = category in setOf("event", "chronology") && block.id in priorityEventIds
             val protagonistCueMatch = category == "protagonist" && hasProtagonistCue
             val authorizedPrivateKnowledge = category in setOf("relationship", "secret", "knowledge") &&
                 privateReaderKeys.isNotEmpty() &&
@@ -254,7 +283,7 @@ data class SegmentedStoryMemory(
                 })
             val namedCharacterProfile = category == "character" && namedCharacter
             val relevant = overlap > 0 || priorityCharacter || namedCharacterProfile ||
-                genericSharedCharacter || priorityLocation || protagonistCueMatch || authorizedPrivateKnowledge
+                genericSharedCharacter || priorityLocation || priorityEvent || protagonistCueMatch || authorizedPrivateKnowledge
             if (!relevant) return@mapNotNull null
             val categoryBoost = when (category) {
                 "character" -> when {
@@ -286,6 +315,12 @@ data class SegmentedStoryMemory(
                 val index = priorityOwners.indexOf(block.owner.trim().lowercase())
                 if (index < 0) Int.MAX_VALUE else index
             }
+        val priorityEvents = rankedByScore
+            .filter { it.first.id in priorityEventIds }
+            .sortedWith(
+                compareByDescending<Pair<StoryMemoryBlock, Int>> { it.first.worldEvent?.sourceSequence ?: 0L }
+                    .thenByDescending { it.first.worldEvent?.sourceOffset ?: 0 }
+            )
         val currentLocationOrderByOwner = priorityLocations.mapNotNull { (block, _) ->
             block.worldEvent?.let { event ->
                 block.owner.trim().lowercase() to (event.sourceSequence to event.sourceOffset)
@@ -312,10 +347,11 @@ data class SegmentedStoryMemory(
                 else specificLocationReference || laterMovementOrder
             }
         }
-        val ranked = priorityRanked + priorityLocations + secondaryLocationBlocks +
+        val ranked = priorityRanked + priorityLocations + priorityEvents + secondaryLocationBlocks +
             rankedByScore.filterNot { (block, _) ->
                 (block.category.trim().lowercase() == "character" && block.owner.trim().lowercase() in priorityOwners) ||
-                    block.category.trim().equals("location", ignoreCase = true)
+                    block.category.trim().equals("location", ignoreCase = true) ||
+                    (block.category.trim().lowercase() in setOf("event", "chronology") && block.id in priorityEventIds)
             }
 
         val selected = mutableListOf<StoryMemoryBlock>()
@@ -326,6 +362,7 @@ data class SegmentedStoryMemory(
             val isPriorityProfile = originalBlock.category.trim().lowercase() == "character" &&
                 originalBlock.owner.trim().lowercase() in priorityOwners
             val isPriorityLocation = originalBlock.id in priorityLocationIds
+            val isPriorityEvent = originalBlock.id in priorityEventIds
             val eventContextChars = worldEventContext(originalBlock).length
             val remainingContentChars = (maxChars - chars - eventContextChars).coerceAtLeast(0)
             val block = when {
@@ -334,6 +371,10 @@ data class SegmentedStoryMemory(
                 isPriorityLocation ->
                     originalBlock.copy(content = originalBlock.content.take(
                         minOf(MAX_PRIORITY_LOCATION_CHARS, remainingContentChars)
+                    ))
+                isPriorityEvent ->
+                    originalBlock.copy(content = originalBlock.content.take(
+                        minOf(MAX_PRIORITY_EVENT_CHARS, remainingContentChars)
                     ))
                 else -> originalBlock
             }
@@ -487,6 +528,8 @@ data class SegmentedStoryMemory(
         private const val MAX_PRIORITY_PROFILE_CHARS = 700
         private const val MAX_PRIORITY_LOCATION_CHARS = 320
         private const val MAX_PRIORITY_LOCATION_BLOCKS = 8
+        private const val MAX_PRIORITY_EVENT_BLOCKS = 3
+        private const val MAX_PRIORITY_EVENT_CHARS = 240
         private const val MAX_BLOCKS = 500
 
         private val SPANISH_STOPWORDS = setOf(
