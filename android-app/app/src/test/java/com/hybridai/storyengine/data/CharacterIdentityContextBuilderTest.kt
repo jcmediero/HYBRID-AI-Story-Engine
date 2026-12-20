@@ -263,11 +263,18 @@ class CharacterIdentityContextBuilderTest {
             privateIdentityReaderNames = listOf("Murray", "Liana")
         )
 
-        assertFalse(context.contains("BIOGRAFIA_PRIVADA_MURRAY"))
-        assertFalse(context.contains("BIOGRAFIA_PRIVADA_LIANA"))
-        assertFalse(context.contains("DATO_PRIVADO_MURRAY"))
-        assertFalse(context.contains("DATO_PRIVADO_LIANA"))
+        // Both direct interlocutors receive their own biography and private file,
+        // without the old all-readers-must-match rule suppressing both.
+        assertTrue(context.contains("BIOGRAFIA_PRIVADA_MURRAY"))
+        assertTrue(context.contains("BIOGRAFIA_PRIVADA_LIANA"))
+        assertTrue(context.contains("DATO_PRIVADO_MURRAY"))
+        assertTrue(context.contains("DATO_PRIVADO_LIANA"))
         assertTrue(context.contains("DATO_COMPARTIDO"))
+        val murrayStart = context.indexOf("PERSONAJE · Murray")
+        val lianaStart = context.indexOf("PERSONAJE · Liana")
+        assertTrue(murrayStart >= 0 && lianaStart > murrayStart)
+        assertTrue(context.substring(murrayStart, lianaStart).contains("BIOGRAFIA_PRIVADA_MURRAY"))
+        assertTrue(context.substring(lianaStart).contains("BIOGRAFIA_PRIVADA_LIANA"))
     }
 
 }
