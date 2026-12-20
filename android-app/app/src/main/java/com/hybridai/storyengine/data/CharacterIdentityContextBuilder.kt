@@ -125,7 +125,10 @@ internal object CharacterIdentityContextBuilder {
             val remainingProfiles = active.size - active.indexOf(character)
             val sectionBudget = if (remainingProfiles <= 1) remaining
                 else (remaining / remainingProfiles).coerceAtLeast(MIN_SECTION_CHARS)
-            output.append(truncateAtLineBoundary(section, minOf(remaining, sectionBudget))).append("\n\n")
+            val separator = if (output.isEmpty()) "" else "\n\n"
+            val availableForSection = (maxChars - output.length - separator.length).coerceAtLeast(0)
+            val sectionText = truncateAtLineBoundary(section, minOf(availableForSection, sectionBudget))
+            if (sectionText.isNotBlank()) output.append(separator).append(sectionText)
         }
         return output.toString().trim()
     }
