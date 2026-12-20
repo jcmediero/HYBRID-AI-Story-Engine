@@ -245,9 +245,9 @@ internal object NarratorPromptBudgeter {
         val reducedOptionalContent = reducePrefix(optionalContent.toString().trim())
         return listOf(
             reducedOptionalContent,
-            protectedBlocks.joinToString("\\n\\n"),
+            protectedBlocks.joinToString("\n\n"),
             knowledgeRules
-        ).filter { it.isNotBlank() }.joinToString("\\n\\n")
+        ).filter { it.isNotBlank() }.joinToString("\n\n")
     }
 
     private fun reducePrefix(value: String): String {
