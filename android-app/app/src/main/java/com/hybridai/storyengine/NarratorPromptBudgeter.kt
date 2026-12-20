@@ -230,7 +230,8 @@ internal object NarratorPromptBudgeter {
             val block = memoryContent.substring(header.range.first, end).trim()
             val category = header.groupValues[1]
             val protected = when (category) {
-                "LOCATION" -> block.contains("Estado del desplazamiento:")
+                "LOCATION" -> block.contains("Estado del desplazamiento:") ||
+                    block.contains("Estado temporal:")
                 "EVENT", "CHRONOLOGY" -> block.contains("Orden temporal:")
                 else -> false
             }
