@@ -431,8 +431,8 @@ data class SegmentedStoryMemory(
                     "pruebas explícitas. No deduzcas parentescos, identidades ni relaciones como confirmados por una " +
                     "pregunta, parecido físico, sospecha o afirmación no verificada. Cada personaje solo conoce lo que " +
                     "ha presenciado o aprendido. En relationship, secret y knowledge, solo conocen los personajes de " +
-                    "Conocido por; lista vacía significa nadie. En world, event, chronology, location, plot y protagonist, " +
-                    "lista vacía significa público; si hay lista, solo esos lectores. En character, la ficha pertenece " +
+                    "Conocido por o CONOCIMIENTO PRIVADO EXCLUSIVO DE; lista vacía significa nadie. En world, event, chronology, location, plot y protagonist, " +
+                    "lista vacía significa público; si hay lista o etiqueta privada, solo esos lectores. En character, la ficha pertenece " +
                     "al owner. Nunca transfieras conocimiento entre personajes ni reveles datos privados sin autorización."
             )
         }.trim()
