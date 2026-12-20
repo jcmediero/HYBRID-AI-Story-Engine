@@ -49,7 +49,7 @@ internal object NarratorHistorySanitizer {
         if (text.isBlank() || story.characters.isEmpty()) return text
         val segments = splitNarrativeSegments(text, story)
         if (segments.none { it.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key }) return text
-        return segments.joinToString("\\n") { segment ->
+        return segments.joinToString("\n") { segment ->
             if (segment.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key && segment.speakerName.isNotBlank()) {
                 "[[D:${segment.speakerName}]]${segment.text}[[/D]]"
             } else {
