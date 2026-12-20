@@ -876,4 +876,42 @@ class SegmentedStoryMemoryTest {
         assertTrue(result.isEmpty())
     }
 
+
+    @Test
+    fun readerRestrictedWorldFactsAreNotExposedByScenePresenceAlone() {
+        val lianaKnowledge = StoryMemoryBlock(
+            id = "liana-route", category = "world", owner = "Liana",
+            title = "Ruta reservada", content = "La ruta secreta atraviesa el paso oriental.",
+            knownBy = listOf("Liana"), importance = 5
+        )
+        val sharedKnowledge = StoryMemoryBlock(
+            id = "shared-route", category = "world", owner = "Liana",
+            title = "Ruta compartida", content = "La ruta pública atraviesa el paso occidental.",
+            knownBy = listOf("Murray", "Liana"), importance = 5
+        )
+
+        val murrayOnly = SegmentedStoryMemory(listOf(lianaKnowledge, sharedKnowledge)).selectForScene(
+            sceneText = "Murray pregunta por la ruta.",
+            knownCharacterNames = listOf("Alexander", "Murray", "Liana"),
+            priorityCharacterNames = listOf("Alexander", "Murray", "Liana"),
+            characterProfileNames = emptyList(),
+            privateKnowledgeReaderNames = listOf("Murray"),
+            maxChars = 4000
+        )
+        assertTrue(murrayOnly.contains("Ruta compartida"))
+        assertTrue(!murrayOnly.contains("Ruta reservada"))
+        assertTrue(!murrayOnly.contains("paso oriental"))
+
+        val both = SegmentedStoryMemory(listOf(lianaKnowledge, sharedKnowledge)).selectForScene(
+            sceneText = "Murray y Liana, informadme de la ruta.",
+            knownCharacterNames = listOf("Murray", "Liana"),
+            priorityCharacterNames = listOf("Murray", "Liana"),
+            characterProfileNames = emptyList(),
+            privateKnowledgeReaderNames = listOf("Murray", "Liana"),
+            maxChars = 4000
+        )
+        assertTrue(both.contains("Ruta compartida"))
+        assertTrue(!both.contains("Ruta reservada"))
+    }
+
 }
