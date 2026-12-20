@@ -627,7 +627,11 @@ class SegmentedStoryMemoryTest {
             knownBy = emptyList()
         )
         val result = SegmentedStoryMemory(listOf(relationship))
-            .selectForScene("Ana entra en la sala.", knownCharacterNames = listOf("Ana"))
+            .selectForScene(
+                "Ana entra en la sala.",
+                knownCharacterNames = listOf("Ana"),
+                priorityCharacterNames = listOf("Ana")
+            )
         assertTrue(!result.contains("Relación privada"))
     }
 
