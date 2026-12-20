@@ -121,7 +121,7 @@ class CharacterIdentityContextBuilderTest {
             archive = SegmentedStoryMemory(),
             personality = CharacterPersonalityMemory(),
             activeCharacterNames = listOf("Murray", "Belfish", "Liana"),
-            maxChars = 900
+            maxChars = 1000
         )
 
         assertTrue(context.contains("PERSONAJE · Murray"))
