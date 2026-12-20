@@ -300,4 +300,30 @@ class NarrativeSegmentParserTest {
         assertEquals("Murray", parts.single().speakerName)
         assertEquals("Belfish dijo: No pienso retirarme.", parts.single().text)
     }
+
+    @Test
+    fun mixedProtocolAndLegacySpeakerPrefixesAreBothTypedWithoutNestedMarkers() {
+        val murray = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
+            "legacy-prefix-story", "Murray", "General", "Veterano"
+        )!!
+        val belfish = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
+            "legacy-prefix-story", "Belfish", "Ogra", "Comandante"
+        )!!
+        val story = Story(
+            title = "Test",
+            premise = "",
+            id = "legacy-prefix-story",
+            characters = listOf(murray, belfish)
+        )
+
+        val parts = splitNarrativeSegments(
+            "[[D:Murray]]Belfish dijo: esa frase no es suya.[[/D]]\\nBelfish respondió: El flanco está cubierto.",
+            story
+        )
+
+        assertEquals(2, parts.size)
+        assertEquals(listOf("Murray", "Belfish"), parts.map { it.speakerName })
+        assertEquals("Belfish dijo: esa frase no es suya.", parts[0].text)
+        assertEquals("El flanco está cubierto.", parts[1].text)
+    }
 }
