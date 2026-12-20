@@ -1078,7 +1078,16 @@ class MainActivity : FragmentActivity() {
                         }.asReversed()
                         message.toNarratorContextText(retained.joinToString(" ").trim())
                     }
-                    if (content.isBlank()) null else (message.role to content)
+                    val promptContent = if (
+                        message.role == "assistant" &&
+                        message.segmentKind == ChatSegmentKind.NARRATION.key &&
+                        message.speakerName.isBlank()
+                    ) {
+                        NarratorHistorySanitizer.normalizeLegacySpeakerAttributionForPrompt(content, story)
+                    } else {
+                        content
+                    }
+                    if (promptContent.isBlank()) null else (message.role to promptContent)
                 }.asReversed().let(NarratorHistorySanitizer::removeEmptyAssistantRepliesAndAdjacentDuplicatePlayerTurns)
                 // Bound the actual role-separated history, not just its diagnostic preview.
                 // Prioritize the newest sanitized turns and trim only the oldest retained excerpt.
