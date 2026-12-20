@@ -9,6 +9,7 @@ class OrchestratorPromptInstructionsTest {
         val prompt = OrchestratorPromptInstructions.toPromptText()
         listOf(
             "character=ficha",
+            "character=ficha; world/event/chronology/location/plot/protagonist: known_by vacío=público; lista=lectores.",
             "relationship/secret/knowledge privados",
             "known_by",
             "source_sequence",
