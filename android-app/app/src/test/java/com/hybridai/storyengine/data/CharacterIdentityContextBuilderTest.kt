@@ -51,7 +51,8 @@ class CharacterIdentityContextBuilderTest {
             identities = NarrativeMemory(characters = listOf(
                 CharacterIdentity(name = "Murray", relationshipToProtagonist = "amigo", confidence = "confirmed")
             )),
-            activeCharacterNames = listOf("Murray", "Belfish")
+            activeCharacterNames = listOf("Murray", "Belfish"),
+            privateIdentityReaderNames = listOf("Murray")
         )
 
         assertTrue(context.contains("SEPARACIÓN DE VOCES"))
@@ -157,6 +158,90 @@ class CharacterIdentityContextBuilderTest {
         val biographyLine = context.lines().firstOrNull { it.startsWith("Biografía confirmada:") }
         assertTrue(descriptionLine == "Identidad estable: $description")
         assertTrue(biographyLine == null || biographyLine == "Biografía confirmada: $biography")
+    }
+
+
+    @Test
+    fun onlyTheDirectNpcReceivesPrivateBiographyAndRestrictedIdentityMemory() {
+        val murray = StoryCharacterCatalog.create(
+            "story-1", "Murray", "General lagarto", "BIOGRAFIA_PRIVADA_MURRAY"
+        )!!
+        val liana = StoryCharacterCatalog.create(
+            "story-1", "Liana", "Consejera elfa", "BIOGRAFIA_PRIVADA_LIANA"
+        )!!
+        val archive = SegmentedStoryMemory(listOf(
+            StoryMemoryBlock(
+                id = "murray-private", category = "character", owner = "Murray",
+                title = "Expediente de Murray", content = "DATO_PRIVADO_MURRAY",
+                knownBy = listOf("Murray"), importance = 5
+            ),
+            StoryMemoryBlock(
+                id = "liana-private", category = "character", owner = "Liana",
+                title = "Expediente de Liana", content = "DATO_PRIVADO_LIANA",
+                knownBy = listOf("Liana"), importance = 5
+            ),
+            StoryMemoryBlock(
+                id = "liana-public", category = "character", owner = "Liana",
+                title = "Dato público de Liana", content = "DATO_PUBLICO_LIANA",
+                knownBy = emptyList(), importance = 4
+            )
+        ))
+
+        val context = CharacterIdentityContextBuilder.build(
+            characters = listOf(murray, liana),
+            archive = archive,
+            personality = CharacterPersonalityMemory(),
+            activeCharacterNames = listOf("Murray", "Liana"),
+            privateIdentityReaderNames = listOf("Murray")
+        )
+
+        assertTrue(context.contains("BIOGRAFIA_PRIVADA_MURRAY"))
+        assertTrue(context.contains("DATO_PRIVADO_MURRAY"))
+        assertFalse(context.contains("BIOGRAFIA_PRIVADA_LIANA"))
+        assertFalse(context.contains("DATO_PRIVADO_LIANA"))
+        assertTrue(context.contains("DATO_PUBLICO_LIANA"))
+        assertTrue(context.contains("Identidad estable: Consejera elfa"))
+    }
+
+    @Test
+    fun multipleDirectNpcReadersReceiveOnlySharedRestrictedIdentityFacts() {
+        val murray = StoryCharacterCatalog.create(
+            "story-1", "Murray", "General lagarto", "BIOGRAFIA_PRIVADA_MURRAY"
+        )!!
+        val liana = StoryCharacterCatalog.create(
+            "story-1", "Liana", "Consejera elfa", "BIOGRAFIA_PRIVADA_LIANA"
+        )!!
+        val archive = SegmentedStoryMemory(listOf(
+            StoryMemoryBlock(
+                id = "murray-private", category = "character", owner = "Murray",
+                title = "Expediente de Murray", content = "DATO_PRIVADO_MURRAY",
+                knownBy = listOf("Murray"), importance = 5
+            ),
+            StoryMemoryBlock(
+                id = "liana-private", category = "character", owner = "Liana",
+                title = "Expediente de Liana", content = "DATO_PRIVADO_LIANA",
+                knownBy = listOf("Liana"), importance = 5
+            ),
+            StoryMemoryBlock(
+                id = "shared", category = "character", owner = "Murray",
+                title = "Informe compartido", content = "DATO_COMPARTIDO",
+                knownBy = listOf("Murray", "Liana"), importance = 5
+            )
+        ))
+
+        val context = CharacterIdentityContextBuilder.build(
+            characters = listOf(murray, liana),
+            archive = archive,
+            personality = CharacterPersonalityMemory(),
+            activeCharacterNames = listOf("Murray", "Liana"),
+            privateIdentityReaderNames = listOf("Murray", "Liana")
+        )
+
+        assertFalse(context.contains("BIOGRAFIA_PRIVADA_MURRAY"))
+        assertFalse(context.contains("BIOGRAFIA_PRIVADA_LIANA"))
+        assertFalse(context.contains("DATO_PRIVADO_MURRAY"))
+        assertFalse(context.contains("DATO_PRIVADO_LIANA"))
+        assertTrue(context.contains("DATO_COMPARTIDO"))
     }
 
 }

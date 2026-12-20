@@ -972,6 +972,11 @@ class MainActivity : FragmentActivity() {
                 } else {
                     (listOf(story.characterName) + sceneCharacterNames).distinct()
                 }
+                val privateKnowledgeReaderNames = if (privateInteractionTargets.isNotEmpty()) {
+                    privateInteractionTargets
+                } else {
+                    directlyAddressedNpcNames.filter { it in sceneCharacterNames }
+                }
                 val activeIdentityNames = if (privateInteractionTargets.isNotEmpty()) {
                     privateInteractionTargets
                 } else {
@@ -1004,10 +1009,7 @@ class MainActivity : FragmentActivity() {
                     // Only the directly addressed, present interlocutors authorize private memory.
                     priorityCharacterNames = knowledgeReaderNames,
                     characterProfileNames = emptyList(),
-                    privateKnowledgeReaderNames = (
-                        if (privateInteractionTargets.isNotEmpty()) privateInteractionTargets
-                        else directlyAddressedNpcNames.filter { it in sceneCharacterNames }
-                    )
+                    privateKnowledgeReaderNames = privateKnowledgeReaderNames
                 )
                 val selectedMemoryBlocks = narratorKnowledge.selectedMemoryBlocks
                 val playerInstructions = extractParentheticalInstructions(promptText)
@@ -1142,7 +1144,8 @@ class MainActivity : FragmentActivity() {
                     personality = personalityMemory,
                     identities = narrativeMemory,
                     activeCharacterNames = activeIdentityNames,
-                    maxChars = 1800
+                    maxChars = 1800,
+                    privateIdentityReaderNames = privateKnowledgeReaderNames
                 )
                 val combinedIdentityContext = listOf(
                     characterIdentityContext.takeIf { it.isNotBlank() },
