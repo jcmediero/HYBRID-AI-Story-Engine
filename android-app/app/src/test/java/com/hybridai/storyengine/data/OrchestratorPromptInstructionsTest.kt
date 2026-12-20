@@ -26,8 +26,8 @@ class OrchestratorPromptInstructionsTest {
             "memory_blocks",
             "máximo 2 bloques/1 evolución",
             "320 tokens",
-            "content 160",
-            "known_by 4×48"
+            "content≤160",
+            "known_by≤4×48"
         ).forEach { assertTrue("Missing contract term: $it", prompt.contains(it)) }
         assertTrue(prompt.length < 1500)
     }
