@@ -101,7 +101,7 @@ internal object NarratorPromptBudgeter {
         }
 
         while (promptTokens > maxPromptTokens && compactParts.identities.isNotBlank()) {
-            val reduced = reducePrefix(compactParts.identities)
+            val reduced = reduceIdentitySection(compactParts.identities)
             if (reduced == compactParts.identities) break
             compactParts = compactParts.copy(identities = reduced)
             trimmedSections.addIfAbsent("identidades")
@@ -184,6 +184,32 @@ internal object NarratorPromptBudgeter {
         val headChars = (retainedChars + 1) / 2
         val tailChars = retainedChars - headChars
         return value.take(headChars) + marker + value.takeLast(tailChars)
+    }
+
+    /**
+     * Identity records are atomic: remove the lowest-priority NPC block first.
+     * If only one remains, remove complete trailing facts rather than slicing a
+     * biography, personality directive, or speaker label in the middle.
+     */
+    private fun reduceIdentitySection(value: String): String {
+        val starts = Regex("(?m)^PERSONAJE · ").findAll(value).map { it.range.first }.toList()
+        if (starts.isEmpty()) return reducePrefix(value)
+        val header = value.substring(0, starts.first()).trimEnd()
+        val blocks = starts.mapIndexed { index, start ->
+            val end = starts.getOrNull(index + 1) ?: value.length
+            value.substring(start, end).trim()
+        }
+        if (blocks.size > 1) {
+            return listOf(header, blocks.dropLast(1).joinToString("\\n\\n"))
+                .filter { it.isNotBlank() }
+                .joinToString("\\n\\n")
+        }
+        val lines = blocks.single().lines().toMutableList()
+        if (lines.size <= 1) return header
+        lines.removeAt(lines.lastIndex)
+        return listOf(header, lines.joinToString("\\n"))
+            .filter { it.isNotBlank() }
+            .joinToString("\\n\\n")
     }
 
     private fun reduceMemorySection(value: String): String {
