@@ -31,7 +31,7 @@ class NarratorTurnControlContextBuilderTest {
         )
 
         assertTrue(names.contains("Murray"))
-        assertTrue(dialogueContext.contains("PRESENCIA CONFIRMADA POR EL JUGADOR: Murray"))
+        assertTrue(dialogueContext.contains("PRESENCIA CONFIRMADA EN EL ESTADO CANÓNICO: Murray"))
         assertFalse(dialogueContext.contains("INTERLOCUTORES DIRECTOS"))
     }
 
