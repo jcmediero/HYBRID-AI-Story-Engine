@@ -300,21 +300,21 @@ class NarratorTurnControlContextBuilderTest {
     }
 
     @Test
-    fun imperativeMovementSendsSingleNpcOutOfTheCurrentScene() {
+    fun imperativeMovementOrderDoesNotCompleteNpcDeparture() {
         val context = NarratorTurnControlContextBuilder.build(
             characters = characters,
             history = listOf(ChatMessage(role = "user", text = "Belfish, ve a la sala oeste y vigila el panteón.")),
             currentAction = "Belfish, ve a la sala oeste y vigila el panteón."
         )
 
-        assertTrue(context.contains("FUERA DE ESCENA"))
-        assertTrue(context.contains("Belfish"))
+        assertFalse(context.contains("FUERA DE ESCENA"))
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Belfish"))
     }
 
 
 
     @Test
-    fun npcOrderedToLeadAGroupLeavesTheCurrentScene() {
+    fun futureMovementOrderDoesNotCompleteNpcDeparture() {
         val command = "Gudran, tú guiarás a los magos negros hacia la entrada norte."
         val context = NarratorTurnControlContextBuilder.build(
             characters = characters + com.hybridai.storyengine.data.StoryCharacter(id = "gudran", name = "Gudran"),
@@ -322,8 +322,8 @@ class NarratorTurnControlContextBuilderTest {
             currentAction = command
         )
 
-        assertTrue(context.contains("FUERA DE ESCENA"))
-        assertTrue(context.contains("Gudran"))
+        assertFalse(context.contains("FUERA DE ESCENA"))
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Gudran"))
     }
 
     @Test
@@ -433,7 +433,7 @@ class NarratorTurnControlContextBuilderTest {
     }
 
     @Test
-    fun coordinatedMarchOrderSendsEveryNamedNpcOutOfTheScene() {
+    fun coordinatedMarchOrderDoesNotCompleteNpcDepartures() {
         val command = "Murray y Belfish, destruid la resistencia fronteriza, podéis llevaros 8000 soldados, marchad inmediatamente."
         val context = NarratorTurnControlContextBuilder.build(
             characters = characters,
@@ -441,9 +441,8 @@ class NarratorTurnControlContextBuilderTest {
             currentAction = command
         )
 
-        assertTrue(context.contains("FUERA DE ESCENA"))
-        assertTrue(context.contains("Murray"))
-        assertTrue(context.contains("Belfish"))
+        assertFalse(context.contains("FUERA DE ESCENA"))
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray, Belfish"))
     }
 
     @Test
@@ -782,7 +781,7 @@ class NarratorTurnControlContextBuilderTest {
     }
 
     @Test
-    fun explicitPlayerMovementOrderStillMarksNpcAsLeavingCurrentScene() {
+    fun explicitPlayerMovementOrderDoesNotMarkDepartureBeforeExecution() {
         val command = "Murray, dirígete a la sala oeste y reúne a los guardias."
         val context = NarratorTurnControlContextBuilder.build(
             characters = characters,
@@ -790,8 +789,8 @@ class NarratorTurnControlContextBuilderTest {
             currentAction = command
         )
 
-        assertTrue(context.contains("FUERA DE ESCENA"))
-        assertTrue(context.contains("Murray"))
+        assertFalse(context.contains("FUERA DE ESCENA"))
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray"))
     }
 
     @Test
@@ -816,7 +815,7 @@ class NarratorTurnControlContextBuilderTest {
     }
 
     @Test
-    fun explicitVocativeMovementUsingVeAStillMarksNpcAsDeparted() {
+    fun explicitVocativeMovementUsingVeAIsStillOnlyAnOrder() {
         val command = "Murray, ve a la sala oeste."
         val context = NarratorTurnControlContextBuilder.build(
             characters = characters,
@@ -824,8 +823,8 @@ class NarratorTurnControlContextBuilderTest {
             currentAction = command
         )
 
-        assertTrue(context.contains("FUERA DE ESCENA"))
-        assertTrue(context.contains("Murray"))
+        assertFalse(context.contains("FUERA DE ESCENA"))
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray"))
     }
 
     @Test
@@ -920,6 +919,178 @@ class NarratorTurnControlContextBuilderTest {
                 "Liana y Bel, ¿qué queréis decir?"
             )
         )
+    }
+
+
+    @Test
+    fun validatedNarratorArrivalResolvesPendingSummonAndEnablesNpcResponse() {
+        val summon = ChatMessage(sequence = 3L, role = "user", text = "Necesito que traigas a Liana.")
+        val arrivalText = "Liana entra en la sala del trono."
+        val arrival = StoryMemoryBlock(
+            id = "liana-arrival", category = "location", owner = "Liana",
+            title = "Llegada de Liana", content = arrivalText,
+            worldEvent = WorldEventRecord(
+                sourceSequence = 4L, sourceRole = "narrator", state = "arrived",
+                destination = "sala del trono", scenePresence = "present", evidence = arrivalText
+            )
+        )
+        val history = listOf(
+            summon,
+            ChatMessage(sequence = 4L, role = "assistant", text = arrivalText)
+        )
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters, history = history, currentAction = "Liana, informa",
+            worldEventBlocks = listOf(arrival)
+        )
+        val sceneNames = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters, history = history, currentAction = "Liana, informa",
+            worldEventBlocks = listOf(arrival)
+        )
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Liana"))
+        assertFalse(context.contains("CONVOCATORIA PENDIENTE"))
+        assertFalse(context.contains("FUERA DE ESCENA"))
+        assertTrue(sceneNames.contains("Liana"))
+    }
+
+    @Test
+    fun validatedNarratorDepartureKeepsNpcOutOfSceneAndBlocksDirectDialogue() {
+        val departureText = "Murray sale de la sala del trono y viaja hacia la sala oeste."
+        val departure = StoryMemoryBlock(
+            id = "murray-departure", category = "location", owner = "Murray",
+            title = "Viaje de Murray", content = departureText,
+            worldEvent = WorldEventRecord(
+                sourceSequence = 5L, sourceRole = "narrator", state = "travelling",
+                origin = "sala del trono", destination = "sala oeste",
+                scenePresence = "absent", evidence = departureText
+            )
+        )
+        val history = listOf(
+            ChatMessage(sequence = 3L, role = "user", text = "Murray está presente."),
+            ChatMessage(sequence = 4L, role = "user", text = "Murray, dirígete a la sala oeste."),
+            ChatMessage(sequence = 5L, role = "assistant", text = departureText)
+        )
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters, history = history, currentAction = "Murray, responde",
+            worldEventBlocks = listOf(departure)
+        )
+        assertTrue(context.contains("FUERA DE ESCENA SEGÚN EL ESTADO CANÓNICO"))
+        assertFalse(context.contains("INTERLOCUTORES DIRECTOS: Murray"))
+    }
+
+    @Test
+    fun olderNarratorEventCannotOverrideNewerPlayerPresenceCorrection() {
+        val olderArrival = StoryMemoryBlock(
+            id = "old-arrival", category = "location", owner = "Liana",
+            title = "Llegada antigua", content = "Liana había entrado en la sala.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 6L, sourceRole = "narrator", state = "arrived",
+                destination = "sala del trono", scenePresence = "present",
+                evidence = "Liana entra en la sala."
+            )
+        )
+        val history = listOf(
+            ChatMessage(sequence = 6L, role = "assistant", text = "Liana entra en la sala."),
+            ChatMessage(sequence = 7L, role = "user", text = "Liana se marcha por el pasillo.")
+        )
+        val names = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters, history = history, currentAction = "La reunión continúa.",
+            worldEventBlocks = listOf(olderArrival)
+        )
+        assertFalse(names.contains("Liana"))
+    }
+
+    @Test
+    fun npcDialogueClaimDoesNotBecomeCanonicalScenePresence() {
+        val claim = StoryMemoryBlock(
+            id = "liana-claim", category = "location", owner = "Liana",
+            title = "Declaración de Liana", content = "Liana afirma que está aquí.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 2L, sourceRole = "npc", state = "arrived",
+                destination = "sala del trono", scenePresence = "present",
+                evidence = "Estoy aquí."
+            )
+        )
+        val history = listOf(
+            ChatMessage(
+                sequence = 2L, role = "assistant", text = "Estoy aquí.",
+                segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key, speakerName = "Liana"
+            )
+        )
+        val names = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters, history = history, currentAction = "La conversación continúa.",
+            worldEventBlocks = listOf(claim)
+        )
+        assertFalse(names.contains("Liana"))
+    }
+
+    @Test
+    fun rawAssistantNarrationStillCannotValidateItsOwnEntranceWithoutLedgerEvidence() {
+        val history = listOf(
+            ChatMessage(sequence = 2L, role = "assistant", text = "Liana entra en la sala del trono.")
+        )
+        val names = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters, history = history, currentAction = "La conversación continúa."
+        )
+        assertFalse(names.contains("Liana"))
+    }
+
+    @Test
+    fun orderCanRecordNpcAsPresentWithoutStartingDeparture() {
+        val orderedWhilePresent = StoryMemoryBlock(
+            id = "murray-order-present", category = "location", owner = "Murray",
+            title = "Orden recibida en escena",
+            content = "Murray recibe la orden de dirigirse a la sala oeste.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 1L, sourceRole = "narrator", state = "ordered",
+                origin = "sala del trono", destination = "sala oeste",
+                scenePresence = "present",
+                evidence = "Murray recibe la orden de dirigirse a la sala oeste."
+            )
+        )
+        val names = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters, history = emptyList(), currentAction = "La reunión continúa.",
+            worldEventBlocks = listOf(orderedWhilePresent)
+        )
+        assertTrue(names.contains("Murray"))
+    }
+
+    @Test
+    fun hypotheticalNarratorTravelDoesNotChangeCanonicalScenePresence() {
+        val history = listOf(ChatMessage(sequence = 3L, role = "user", text = "Murray está presente."))
+        val uncertainDeparture = StoryMemoryBlock(
+            id = "murray-uncertain-departure", category = "location", owner = "Murray",
+            title = "Posible salida de Murray", content = "Quizá Murray se dirija a la sala oeste.",
+            confidence = "hypothesis",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 4L, sourceRole = "narrator", state = "provisional",
+                destination = "sala oeste", scenePresence = "unknown",
+                evidence = "Quizá Murray se dirija a la sala oeste."
+            )
+        )
+        val names = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters, history = history, currentAction = "La reunión continúa.",
+            worldEventBlocks = listOf(uncertainDeparture)
+        )
+        assertTrue(names.contains("Murray"))
+    }
+
+    @Test
+    fun arrivalAtUnknownDestinationDoesNotMakeNpcPresentInCurrentScene() {
+        val history = listOf(ChatMessage(sequence = 3L, role = "user", text = "Murray está aquí."))
+        val arrival = StoryMemoryBlock(
+            id = "murray-arrived-unknown-scene", category = "location", owner = "Murray",
+            title = "Llegada de Murray", content = "Murray ha llegado a la fortaleza del este.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 4L, sourceRole = "narrator", state = "arrived",
+                destination = "fortaleza del este", scenePresence = "unknown",
+                evidence = "Murray ha llegado a la fortaleza del este."
+            )
+        )
+        val names = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters, history = history, currentAction = "Murray, responde",
+            worldEventBlocks = listOf(arrival)
+        )
+        assertFalse(names.contains("Murray"))
     }
 
 }
