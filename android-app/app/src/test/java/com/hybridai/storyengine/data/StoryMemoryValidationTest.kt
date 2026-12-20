@@ -187,11 +187,16 @@ class StoryMemoryValidationTest {
             "\"memory_blocks\": []",
             "\"memory_blocks\": [{\"category\":\"location\",\"owner\":\"Murray\",\"title\":\"Viaje\",\"content\":\"Murray viaja.\",\"confidence\":\"confirmed\",\"importance\":3,\"known_by\":[],\"tags\":[],\"event_state\":\"travelling\",\"scene_presence\":\"absent\",\"evidence\":\"Murray viaja.\"}]"
         )
-        val unknownState = missingSequence
-            .replace("\"event_state\":\"travelling\"", "\"event_state\":\"teleported\"")
-            .replace("\"source_sequence\":7,", "\"source_sequence\":7,")
+        val unknownState = completeEmptyResponse.replace(
+            "\"memory_blocks\": []",
+            "\"memory_blocks\": [{\"category\":\"location\",\"owner\":\"Murray\",\"title\":\"Viaje\",\"content\":\"Murray viaja.\",\"confidence\":\"confirmed\",\"importance\":3,\"known_by\":[],\"tags\":[],\"source_sequence\":7,\"event_state\":\"teleported\",\"scene_presence\":\"absent\",\"evidence\":\"Murray viaja.\"}]"
+        )
+        val source = RecoveryMessage(
+            sequence = 7L, role = "assistant", text = "Murray viaja.",
+            segmentKind = ChatSegmentKind.NARRATION.key
+        )
         assertNull(StoryMemory.fromOrchestratorJson(missingSequence))
-        assertNull(StoryMemory.fromOrchestratorJson(unknownState))
+        assertNull(StoryMemory.fromOrchestratorJson(unknownState, listOf(source)))
     }
 
     @Test
