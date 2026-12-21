@@ -980,6 +980,7 @@ class SegmentedStoryMemoryTest {
         assertTrue(result.contains("Ubicación actual"))
         assertTrue(result.contains("EN TRÁNSITO"))
         assertTrue(result.contains("secuencia 12"))
+        assertTrue(result.contains("posición de evidencia 0"))
         assertTrue(!result.contains("Ubicación anterior"))
     }
 
