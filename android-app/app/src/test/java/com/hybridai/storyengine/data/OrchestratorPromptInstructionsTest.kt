@@ -32,6 +32,8 @@ class OrchestratorPromptInstructionsTest {
             "event/chronology",
             "supersedes_source_sequence",
             "supersedes_source_offset",
+            "arrived solo con llegada explícita completada",
+            "cancelled solo con cancelación explícita",
             "sin ambas referencias exactas, no sustituye nada",
             "No inventes ETA",
             "character_developments",
