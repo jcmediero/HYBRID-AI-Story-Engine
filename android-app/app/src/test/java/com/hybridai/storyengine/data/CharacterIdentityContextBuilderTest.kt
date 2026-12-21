@@ -184,7 +184,7 @@ class CharacterIdentityContextBuilderTest {
             maxChars = 1000
         )
         val descriptionLine = context.lines().firstOrNull { it.startsWith("Identidad estable:") }
-        val biographyLine = context.lines().firstOrNull { it.startsWith("Biografía confirmada:") }
+        val biographyLine = context.lines().firstOrNull { it.startsWith("Biografía privada confirmada de este interlocutor:") }
         assertTrue(descriptionLine == "Identidad estable: $description")
         assertTrue(biographyLine == null || biographyLine == "Biografía confirmada: $biography")
     }
