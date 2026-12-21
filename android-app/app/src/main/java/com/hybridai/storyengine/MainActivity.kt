@@ -920,12 +920,23 @@ class MainActivity : FragmentActivity() {
                     characters = story.characters,
                     currentAction = rawCurrentTurnInput.ifBlank { latestPlayerAction }
                 )
+                // A manual Continue on a private scene remains inside that same
+                // recipient scope; every other turn must address the exact recipients again.
+                val historyReaderNames = if (isContinuation) {
+                    val lastPlayerAction = historyBeforeCurrentTurn.lastOrNull { it.role == "user" }?.text.orEmpty()
+                    NarratorTurnControlContextBuilder.explicitPrivateInteractionTargetNames(
+                        story.characters,
+                        lastPlayerAction
+                    ).ifEmpty { directlyAddressedNpcNames }
+                } else {
+                    directlyAddressedNpcNames
+                }
                 // Filter private dialogue once, before both history injection and follow-up
                 // anchoring. This prevents a second context path from bypassing the filter.
                 val privacyFilteredHistory = if (isOpening) emptyList() else NarratorHistoryPrivacyFilter.filter(
                     messages = historyBeforeCurrentTurn,
                     story = story,
-                    currentDirectlyAddressedCharacterNames = directlyAddressedNpcNames
+                    currentDirectlyAddressedCharacterNames = historyReaderNames
                 )
                 val removedPrivateHistoryMessages = historyBeforeCurrentTurn.size - privacyFilteredHistory.size
                 val promptHistoryMessages = privacyFilteredHistory.takeLast(NarratorHistoryContextBuilder.DEFAULT_MAX_MESSAGES)
