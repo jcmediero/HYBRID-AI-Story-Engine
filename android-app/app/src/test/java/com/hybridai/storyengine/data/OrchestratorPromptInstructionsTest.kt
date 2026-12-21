@@ -14,7 +14,7 @@ class OrchestratorPromptInstructionsTest {
             "known_by=testigos/receptores",
             "presencia no prueba conocimiento",
             "secretos no se comparten por cercanía",
-            "[ALCANCE PRIVADO EXCLUSIVO PARA]",
+            "[CONTENIDO PRIVADO: NPC AUTORIZADO]",
             "conserva ese alcance en cada lote y contexto reciente",
             "No conviertas contenido privado en world/event/chronology/location/plot público",
             "known_by limitado a lectores indicados",
