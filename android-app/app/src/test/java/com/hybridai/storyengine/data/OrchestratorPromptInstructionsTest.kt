@@ -13,7 +13,7 @@ class OrchestratorPromptInstructionsTest {
             "relationship/secret/knowledge privados",
             "known_by=testigos/receptores",
             "presencia no prueba conocimiento",
-            "los secretos no se comparten por cercanía",
+            "secretos no se comparten por cercanía",
             "Susurro: owner=emisor",
             "known_by=emisor+destinatario",
             "Solo JSON; sin razonamiento",
