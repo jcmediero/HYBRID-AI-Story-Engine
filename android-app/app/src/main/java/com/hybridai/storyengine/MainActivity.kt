@@ -1138,6 +1138,10 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = "Iniciando generación del Narrador…"
                 val narratorSystemPrompt = buildString {
                     append(NarratorCoreRules.toPromptText()).append("\n\n")
+                    // This canon boundary is mandatory and must never be compacted with optional story configuration.
+                    append(
+                        "LÍMITE DE CANON: los comentarios metanarrativos dirigidos al jugador o lector no son sucesos del mundo, diálogos o pensamientos de personajes; ningún personaje los oye ni los conoce salvo que ocurra explícitamente dentro de la ficción. No los conviertas en recuerdos, hechos, relaciones ni conocimientos.\n\n"
+                    )
                     append(
                         narrativeSegmentFormatInstruction(
                             allowPlayerAside = story.narratorPresenceMode != NarratorPresenceMode.INVISIBLE.key &&
