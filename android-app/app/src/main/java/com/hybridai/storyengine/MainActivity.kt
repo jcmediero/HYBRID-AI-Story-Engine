@@ -1381,7 +1381,7 @@ class MainActivity : FragmentActivity() {
                     recordActivity(
                         story.id,
                         "Atribución de diálogo rechazada",
-                        "Voces no autorizadas descartadas: ${speakerValidation.rejectedSpeakerNames.joinToString()}; permitidas: ${allowedDialogueSpeakers?.joinToString().orEmpty().ifBlank { "ninguna" }}."
+                        "Voces no autorizadas o bloques repetidos descartados: ${speakerValidation.rejectedSpeakerNames.joinToString()}; permitidas: ${allowedDialogueSpeakers?.joinToString().orEmpty().ifBlank { "ninguna" }}."
                     )
                 }
                 val plainAnswer = answerParts.joinToString("\n") { it.text }
