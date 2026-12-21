@@ -1138,16 +1138,6 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = "Iniciando generación del Narrador…"
                 val narratorSystemPrompt = buildString {
                     append(NarratorCoreRules.toPromptText()).append("\n\n")
-                    NarratorStyleProfile.promptFor(story.narratorStyleProfile).takeIf { it.isNotBlank() }?.let {
-                        append(it).append("\n\n")
-                    }
-                    NarratorDeliveryProfile.promptFor(story.narratorTone, story.narratorIntensity).takeIf { it.isNotBlank() }?.let {
-                        append(it).append("\n\n")
-                    }
-                    NarratorPresenceProfile.promptFor(
-                        story.narratorPresenceMode, story.narratorPresencePersona, story.narratorFourthWall,
-                        story.narratorCharacterName, story.narratorCharacterDescription
-                    ).takeIf { it.isNotBlank() }?.let { append(it).append("\n\n") }
                     append(
                         narrativeSegmentFormatInstruction(
                             allowPlayerAside = story.narratorPresenceMode != NarratorPresenceMode.INVISIBLE.key &&
@@ -1163,13 +1153,29 @@ class MainActivity : FragmentActivity() {
                         "El último mensaje puede incluir CONTEXTO DE REFERENCIA y ACCIÓN DEL JUGADOR: el contexto no es diálogo ni una acción nueva. " +
                         "No reveles razonamientos internos. Las marcas de segmentos son estructura interna: emítelas exactamente y la app las ocultará al presentar el texto. Los comentarios metanarrativos solo se permiten si la configuración de esta historia los habilita.\n\n"
                     )
-                    append("TÍTULO: ${story.title.take(100)}\n")
-                    if (story.premise.isNotBlank()) append("PREMISA: ${story.premise.take(450)}\n")
-                    if (story.characterName.isNotBlank()) append("PROTAGONISTA: ${story.characterName}\n")
-                    if (story.characterDescription.isNotBlank()) append("DESCRIPCIÓN: ${story.characterDescription.take(450)}\n")
-                    if (story.characterBackground.isNotBlank()) append("TRASFONDO: ${story.characterBackground.take(500)}\n")
-                    append(StorylinePromptBuilder.toPromptText(story.storyline))
                 }
+                // Story-specific style and descriptive material is lower-priority context.
+                // Keep it outside the stable system rules so the prompt budgeter can
+                // compact it before touching canonical continuity or recent dialogue.
+                val narratorStoryConfiguration = buildString {
+                    NarratorStyleProfile.promptFor(story.narratorStyleProfile).takeIf { it.isNotBlank() }?.let {
+                        appendLine(it)
+                    }
+                    NarratorDeliveryProfile.promptFor(story.narratorTone, story.narratorIntensity).takeIf { it.isNotBlank() }?.let {
+                        appendLine(it)
+                    }
+                    NarratorPresenceProfile.promptFor(
+                        story.narratorPresenceMode, story.narratorPresencePersona, story.narratorFourthWall,
+                        story.narratorCharacterName, story.narratorCharacterDescription
+                    ).takeIf { it.isNotBlank() }?.let { appendLine(it) }
+                    appendLine("REFERENCIA DE LA HISTORIA:")
+                    appendLine("TÍTULO: ${story.title.take(100)}")
+                    if (story.premise.isNotBlank()) appendLine("PREMISA: ${story.premise.take(450)}")
+                    if (story.characterName.isNotBlank()) appendLine("PROTAGONISTA: ${story.characterName}")
+                    if (story.characterDescription.isNotBlank()) appendLine("DESCRIPCIÓN: ${story.characterDescription.take(450)}")
+                    if (story.characterBackground.isNotBlank()) appendLine("TRASFONDO: ${story.characterBackground.take(500)}")
+                    append(StorylinePromptBuilder.toPromptText(story.storyline))
+                }.trim()
                 // Old Narrator turns may contain a repeated loop. Keep the newest occurrence
                 // of each assistant sentence so stale repetitions do not reinforce themselves.
                 // User messages are preserved verbatim (apart from meta-only parentheticals).
@@ -1270,8 +1276,8 @@ class MainActivity : FragmentActivity() {
                     continuity = if (hasCanonicalContinuity) continuity else "",
                     selectedMemoryBlocks = selectedMemoryBlocks,
                     identities = combinedIdentityContext,
-                    // Personality directives and approved evolution are already projected per NPC in characterIdentityContext.
-                    personality = "",
+                    // Lower-priority story configuration is compacted before canon, identities and recent dialogue.
+                    personality = narratorStoryConfiguration,
                     playerInstructions = narratorInstructions,
                     turnDirective = turnDirective,
                     playerAction = latestPlayerAction
