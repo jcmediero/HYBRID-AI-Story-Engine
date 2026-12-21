@@ -127,7 +127,9 @@ class NarratorTurnControlContextBuilderTest {
             currentAction = "Liana, responde"
         )
         val summonCommands = listOf(
+            "Liana, ven",
             "Liana, ven conmigo",
+            "Liana, entra",
             "Liana, acompáñame",
             "Liana, únete a nosotros",
             "Liana, acércate"
