@@ -8,6 +8,48 @@ import org.junit.Test
 
 class NarrativeRulesTest {
     @Test
+    fun directSpeakerValidationDropsWrongNpcWithoutReassigningTheirWords() {
+        val segments = listOf(
+            NarrativeSegment("Murray responde.", ChatSegmentKind.CHARACTER_DIALOGUE.key, "Murray"),
+            NarrativeSegment("Azazel se adelanta.", ChatSegmentKind.CHARACTER_DIALOGUE.key, "Azazel"),
+            NarrativeSegment("La sala queda en silencio.", ChatSegmentKind.NARRATION.key)
+        )
+
+        val result = validateDialogueSpeakerAttribution(segments, listOf("Murray"))
+
+        assertEquals(listOf("Murray", ""), result.segments.map { it.speakerName })
+        assertEquals(listOf("Azazel"), result.rejectedSpeakerNames)
+        assertEquals("Murray responde.", result.segments.first().text)
+        assertEquals("La sala queda en silencio.", result.segments.last().text)
+    }
+
+    @Test
+    fun emptyAllowedSpeakerListRejectsAllNpcDialogueButKeepsNarration() {
+        val segments = listOf(
+            NarrativeSegment("No debería hablar.", ChatSegmentKind.CHARACTER_DIALOGUE.key, "Belfish"),
+            NarrativeSegment("La puerta permanece cerrada.", ChatSegmentKind.NARRATION.key)
+        )
+
+        val result = validateDialogueSpeakerAttribution(segments, emptyList())
+
+        assertEquals(listOf("La puerta permanece cerrada."), result.segments.map { it.text })
+        assertEquals(listOf("Belfish"), result.rejectedSpeakerNames)
+    }
+
+    @Test
+    fun nullAllowedSpeakerListDoesNotRestrictOrdinaryOpenTurn() {
+        val segments = listOf(
+            NarrativeSegment("Murray habla.", ChatSegmentKind.CHARACTER_DIALOGUE.key, "Murray"),
+            NarrativeSegment("Azazel responde.", ChatSegmentKind.CHARACTER_DIALOGUE.key, "Azazel")
+        )
+
+        val result = validateDialogueSpeakerAttribution(segments, null)
+
+        assertEquals(segments, result.segments)
+        assertTrue(result.rejectedSpeakerNames.isEmpty())
+    }
+
+    @Test
     fun explicitCorrectionToCurrentVoiceAndEmotionIsNotDiscardedAsPersonality() {
         val correction = "Mi voz no era angustia, sino una orden con rabia desbocada"
         val playerMessage = " (" + correction + ") "
