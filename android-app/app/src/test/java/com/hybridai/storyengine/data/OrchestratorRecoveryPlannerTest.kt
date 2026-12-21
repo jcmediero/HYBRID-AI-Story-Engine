@@ -249,7 +249,7 @@ class OrchestratorRecoveryPlannerTest {
         val publicMessage = RecoveryMessage(8L, "user", "¿Qué hacemos ahora?")
 
         assertEquals(
-            "[MENSAJE #7] [LECTORES AUTORIZADOS PARA ESTE CONTENIDO PRIVADO: Alexander, Azazel] DIÁLOGO DE Azazel: El pacto sigue oculto.",
+            "[MENSAJE #7] DIÁLOGO DE Azazel: El pacto sigue oculto.[LECTORES AUTORIZADOS PARA ESTE CONTENIDO PRIVADO: Alexander, Azazel]",
             privateMessage.toOrchestratorTranscript()
         )
         assertEquals(
