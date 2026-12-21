@@ -282,6 +282,7 @@ class NarratorPromptBudgeterTest {
         assertTrue(result.history.none { it.second.contains("LIANA_REPLY") })
     }
 
+    // The leading memory anchor must survive compaction even under a tight budget.
     @Test
     fun compactsOptionalContextButNeverCutsPlayerActionOrTurnDirective() {
         val parts = NarratorPromptParts(
