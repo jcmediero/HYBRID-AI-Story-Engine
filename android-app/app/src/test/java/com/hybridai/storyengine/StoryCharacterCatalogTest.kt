@@ -115,6 +115,21 @@ class StoryCharacterCatalogTest {
     }
 
     @Test
+    fun voiceProfileSurvivesCharacterJsonRoundTripAndLegacyRecordsDefaultToEmpty() {
+        val character = StoryCharacterCatalog.create(
+            "story-1", "Murray", "General pragmático", "Veterano de frontera",
+            "Frases breves, vocabulario militar y respuestas prácticas; humor seco, sin metáforas."
+        )!!
+        val decoded = StoryCharacterJson.decode(StoryCharacterJson.encode(listOf(character))).single()
+        assertEquals(character.voice, decoded.voice)
+
+        val legacy = StoryCharacterJson.decode(
+            JSONArray().put(org.json.JSONObject().put("id", "legacy").put("name", "Liana"))
+        ).single()
+        assertEquals("", legacy.voice)
+    }
+
+    @Test
     fun malformedCharacterEntriesAreSkippedWithoutDroppingValidRecords() {
         val array = JSONArray()
             .put(org.json.JSONObject().put("id", "").put("name", "Sin ID"))
