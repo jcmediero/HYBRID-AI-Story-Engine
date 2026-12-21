@@ -1279,7 +1279,7 @@ class SegmentedStoryMemoryTest {
         val withSecond = SegmentedStoryMemory.mergeOrchestratorJson(
             eventJson(8, "Reunión de Murray", secondEvidence), first, listOf(secondSource)
         )
-        val correction = """{"memory_blocks":[{"category":"event","owner":"Murray","title":"Rectificación de la segunda reunión","content":"$correctionEvidence","confidence":"confirmed","importance":4,"known_by":[],"tags":[],"source_sequence":12,"event_state":"corrected","scene_presence":"unknown","supersedes_source_sequence":8,"evidence":"$correctionEvidence"}]}"""
+        val correction = """{"memory_blocks":[{"category":"event","owner":"Murray","title":"Rectificación de la segunda reunión","content":"$correctionEvidence","confidence":"confirmed","importance":4,"known_by":[],"tags":[],"source_sequence":12,"event_state":"corrected","scene_presence":"unknown","supersedes_source_sequence":8,"supersedes_source_offset":0,"evidence":"$correctionEvidence"}]}"""
 
         val merged = SegmentedStoryMemory.mergeOrchestratorJson(correction, withSecond, listOf(correctionSource))
         val remainingSequences = merged.blocks.mapNotNull { it.worldEvent?.sourceSequence }.toSet()
@@ -1289,6 +1289,7 @@ class SegmentedStoryMemoryTest {
         assertTrue(merged.blocks.any {
             it.worldEvent?.sourceSequence == 12L &&
                 it.worldEvent?.supersedesSourceSequence == 8L &&
+                it.worldEvent?.supersedesSourceOffset == 0 &&
                 it.title == "Rectificación de la segunda reunión"
         })
     }
@@ -1313,7 +1314,7 @@ class SegmentedStoryMemoryTest {
     fun correctionCannotPointToSameOrFutureSourceSequence() {
         val evidence = "Murray rectifica el informe anterior."
         val source = RecoveryMessage(9L, "assistant", evidence, segmentKind = ChatSegmentKind.NARRATION.key)
-        val sameSequence = """{"memory_blocks":[{"category":"event","owner":"Murray","title":"Corrección","content":"$evidence","confidence":"confirmed","importance":3,"known_by":[],"tags":[],"source_sequence":9,"event_state":"corrected","scene_presence":"unknown","supersedes_source_sequence":9,"evidence":"$evidence"}]}"""
+        val sameSequence = """{"memory_blocks":[{"category":"event","owner":"Murray","title":"Corrección","content":"$evidence","confidence":"confirmed","importance":3,"known_by":[],"tags":[],"source_sequence":9,"event_state":"corrected","scene_presence":"unknown","supersedes_source_sequence":9,"supersedes_source_offset":0,"evidence":"$evidence"}]}"""
         val futureSequence = sameSequence.replace("\"supersedes_source_sequence\":9", "\"supersedes_source_sequence\":10")
 
         assertTrue(SegmentedStoryMemory.mergeOrchestratorJson(sameSequence, SegmentedStoryMemory(), listOf(source)).blocks.isEmpty())
