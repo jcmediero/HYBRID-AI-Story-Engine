@@ -133,4 +133,20 @@ class ThermalProtectionTest {
         assertTrue(error.diagnostics.contains("térmica=severo"))
     }
 
+
+    @Test
+    fun deferredBackgroundWorkResumesWhenThermalPressureFallsBelowModerate() {
+        assertTrue(shouldResumeDeferredBackgroundWork(2, 1))
+        assertTrue(shouldResumeDeferredBackgroundWork(3, 0))
+        assertFalse(shouldResumeDeferredBackgroundWork(2, 2))
+        assertFalse(shouldResumeDeferredBackgroundWork(2, 3))
+    }
+
+    @Test
+    fun noResumeSignalIsCreatedWhenPreviousThermalStateWasNotDeferred() {
+        assertFalse(shouldResumeDeferredBackgroundWork(0, 1))
+        assertFalse(shouldResumeDeferredBackgroundWork(1, 0))
+        assertFalse(shouldResumeDeferredBackgroundWork(-1, 0))
+    }
+
 }
