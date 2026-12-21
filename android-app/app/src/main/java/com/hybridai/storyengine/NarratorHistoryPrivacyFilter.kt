@@ -55,11 +55,22 @@ internal object NarratorHistoryPrivacyFilter {
      */
     fun removeRepliesForDeletedUserMessage(
         messages: List<ChatMessage>,
-        deletedMessageIndex: Int
+        deletedMessageIndex: Int,
+        story: Story
     ): List<ChatMessage> {
         val deleted = messages.getOrNull(deletedMessageIndex) ?: return messages
+        val privateTargets = if (deleted.role == "user") {
+            NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+                characters = story.characters,
+                history = messages.take(deletedMessageIndex + 1),
+                currentAction = deleted.text,
+                rawCurrentInput = deleted.text
+            )
+        } else {
+            emptyList()
+        }
         if (deleted.role != "user" ||
-            !NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(deleted.text)
+            (!NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(deleted.text) && privateTargets.isEmpty())
         ) {
             return messages.filterIndexed { index, _ -> index != deletedMessageIndex }
         }
