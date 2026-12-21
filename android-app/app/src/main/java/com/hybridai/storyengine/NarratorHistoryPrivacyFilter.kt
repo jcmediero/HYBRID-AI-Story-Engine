@@ -48,7 +48,9 @@ internal object NarratorHistoryPrivacyFilter {
             }
             // A follow-up can inherit the private recipient from the preceding private
             // exchange even when this message does not repeat "secret" wording.
-            if (resolvedPrivateTargets.isEmpty()) return@mapIndexedNotNull message
+            if (!hasExplicitPrivateIntent && resolvedPrivateTargets.isEmpty()) {
+                return@mapIndexedNotNull message
+            }
             val privateTargets = resolvedPrivateTargets
                 .map(::canonicalKey)
                 .filter { it.isNotBlank() }
