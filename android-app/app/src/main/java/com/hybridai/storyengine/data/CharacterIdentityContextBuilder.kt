@@ -60,13 +60,15 @@ internal object CharacterIdentityContextBuilder {
         val roster = characters.joinToString(", ") { character ->
             character.name + if (character.aliases.isEmpty()) "" else " (${character.aliases.joinToString(", ")})"
         }
+        // Keep global guidance compact: identity records must retain most of the
+        // budget, especially when a scene contains several NPCs.
         val header = buildString {
-            append("REPARTO REGISTRADO: ${roster.take(360)}\n")
-            append("IDENTIDADES INDIVIDUALES ACTIVAS (cada bloque pertenece exclusivamente a su personaje; nunca transfieras rasgos, recuerdos, voz, conocimientos ni opiniones entre NPC):\n")
-            append("SEPARACIÓN DE VOCES Y REGISTRO ORAL: cada NPC responde desde su personalidad, experiencias, objetivos y conocimientos propios. No reutilices la misma conclusión, argumento, metáfora, ritmo ni frase entre NPC. Haz reconocible quién habla por su grado de franqueza, cortesía, vocabulario, longitud de frase, humor y forma de reaccionar, siempre que la ficha lo respalde. El diálogo debe sonar hablado y espontáneo, no como una declaración solemne. No inventes acentos, muletillas ni rasgos canónicos sin base; si faltan datos, usa conversación sencilla y natural.\n")
+            append("REPARTO: ${roster.take(220)}\n")
+            append("FICHAS INDIVIDUALES: cada dato pertenece a su personaje; no transfieras recuerdos, conocimientos ni rasgos.\n")
+            append("VOCES: diálogo oral y espontáneo, distinto por personalidad y situación. No repitas argumentos ni metáforas entre NPC; no inventes acentos ni muletillas.\n")
         }
         val output = StringBuilder(truncateAtLineBoundary(header, maxChars))
-        for (character in active) {
+        for ((characterIndex, character) in active.withIndex()) {
             val section = buildString {
                 appendLine("PERSONAJE · ${character.name} · ID ${character.id}")
                 if (character.aliases.isNotEmpty()) appendLine("Alias canónicos: ${character.aliases.joinToString(", ")}")
@@ -143,18 +145,25 @@ internal object CharacterIdentityContextBuilder {
             val availableForSection = (maxChars - output.length - separator.length).coerceAtLeast(0)
             if (availableForSection <= 0) break
 
-            // Active characters arrive in priority order: direct interlocutors first.
-            // Fill each complete identity record before spending the remaining budget
-            // on a lower-priority character. If one record no longer fits, keep only
-            // complete leading fields and stop rather than starving the first speaker
-            // by splitting the budget evenly across every NPC in a crowded scene.
-            val sectionText = if (section.length <= availableForSection) {
-                section
-            } else {
-                truncateAtLineBoundary(section, availableForSection)
+            // Reserve enough room for a minimal record for every later NPC. A long
+            // biography or memory line is optional and must not starve other speakers.
+            val laterCharacters = active.size - characterIndex - 1
+            val reserveForLater = laterCharacters * MIN_CHARS_PER_CHARACTER
+            val sectionBudget = (availableForSection - reserveForLater)
+                .coerceAtLeast(if (laterCharacters == 0) availableForSection else MIN_CHARS_PER_CHARACTER)
+                .coerceAtMost(availableForSection)
+            val selectedLines = StringBuilder()
+            for (line in section.lineSequence()) {
+                if (line.isBlank()) continue
+                val extra = line.length + if (selectedLines.isEmpty()) 0 else 1
+                if (selectedLines.length + extra <= sectionBudget) {
+                    if (selectedLines.isNotEmpty()) selectedLines.append('\n')
+                    selectedLines.append(line)
+                }
+                // Oversized optional fields are skipped, not used as a reason to
+                // discard this NPC or all subsequent NPCs.
             }
-            if (sectionText.isNotBlank()) output.append(separator).append(sectionText)
-            if (sectionText.length < section.length) break
+            if (selectedLines.isNotEmpty()) output.append(separator).append(selectedLines)
         }
         return output.toString().trim()
     }
@@ -174,6 +183,7 @@ internal object CharacterIdentityContextBuilder {
     }
 
     private const val DEFAULT_MAX_CHARS = 1800
+    private const val MIN_CHARS_PER_CHARACTER = 90
     private const val MAX_DIRECTIVES_PER_CHARACTER = 4
     private const val MAX_EVOLUTION_PER_CHARACTER = 3
     private const val MAX_MEMORY_BLOCKS_PER_CHARACTER = 3
