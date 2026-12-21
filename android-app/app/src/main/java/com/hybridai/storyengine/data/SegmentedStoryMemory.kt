@@ -657,14 +657,13 @@ data class SegmentedStoryMemory(
             fun isSuperseded(old: StoryMemoryBlock, correction: StoryMemoryBlock): Boolean {
                 if (old.id == correction.id ||
                     !old.category.equals(correction.category, ignoreCase = true) ||
-                    !old.owner.trim().equals(correction.owner.trim(), ignoreCase = true) ||
-                    !old.title.trim().equals(correction.title.trim(), ignoreCase = true)
+                    !old.owner.trim().equals(correction.owner.trim(), ignoreCase = true)
                 ) return false
                 val previousEvent = old.worldEvent ?: return false
                 val correctedEvent = correction.worldEvent ?: return false
-                return previousEvent.sourceSequence < correctedEvent.sourceSequence ||
-                    (previousEvent.sourceSequence == correctedEvent.sourceSequence &&
-                        previousEvent.sourceOffset < correctedEvent.sourceOffset)
+                // A correction must name the exact source event it replaces. Titles are
+                // descriptive labels, not identities: two independent events can share one.
+                return correctedEvent.supersedesSourceSequence == previousEvent.sourceSequence
             }
             val supersededPrevious = previous.blocks.filter { old ->
                 corrections.any { correction -> isSuperseded(old, correction) }
