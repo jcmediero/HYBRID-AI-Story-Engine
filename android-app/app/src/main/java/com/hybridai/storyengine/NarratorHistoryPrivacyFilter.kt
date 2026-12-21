@@ -41,7 +41,7 @@ internal object NarratorHistoryPrivacyFilter {
                 .map(::canonicalKey)
                 .filter { it.isNotBlank() }
                 .toSet()
-            if (privateTargets.isEmpty() || currentReaders == privateTargets) {
+            if (privateTargets.isNotEmpty() && currentReaders == privateTargets) {
                 message
             } else {
                 null

@@ -54,6 +54,26 @@ class NarratorHistoryPrivacyFilterTest {
     }
 
     @Test
+    fun failsClosedWhenPrivateRequestHasNoExplicitRecipient() {
+        val messages = listOf(
+            ChatMessage(role = "user", text = "Cuéntame algo en secreto."),
+            ChatMessage(
+                role = "assistant",
+                text = "La ruta del norte está comprometida.",
+                segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key,
+                speakerName = "Azazel",
+                speakerId = "azazel"
+            )
+        )
+        val filtered = NarratorHistoryPrivacyFilter.filter(
+            messages = messages,
+            story = story,
+            currentDirectlyAddressedCharacterNames = listOf("Azazel")
+        )
+        assertFalse(filtered.any { it.text.contains("ruta del norte") })
+    }
+
+    @Test
     fun privateNpcReplyIsHiddenWhenRecipientAndAnotherNpcAreAddressedTogether() {
         val filtered = NarratorHistoryPrivacyFilter.filter(
             messages = history(),
