@@ -133,7 +133,7 @@ class NarratorTurnControlContextBuilderTest {
         )
 
         assertFalse(absentCall.contains("Liana"))
-        assertTrue(explicitReturn.contains("Liana"))
+        assertFalse(explicitReturn.contains("Liana"))
 
         val absentDialogueContext = NarratorTurnControlContextBuilder.build(
             characters = characters,
@@ -145,9 +145,16 @@ class NarratorTurnControlContextBuilderTest {
             history = history,
             currentAction = "Liana, ven conmigo"
         )
+        val allowedAfterSummon = NarratorTurnControlContextBuilder.expectedDialogueSpeakerNames(
+            characters = characters,
+            history = history,
+            currentAction = "Liana, ven conmigo"
+        )
         assertFalse(absentDialogueContext.contains("INTERLOCUTORES DIRECTOS"))
         assertTrue(absentDialogueContext.contains("FUERA DE ESCENA"))
-        assertTrue(returnedDialogueContext.contains("INTERLOCUTORES DIRECTOS: Liana"))
+        assertTrue(returnedDialogueContext.contains("CONVOCATORIA PENDIENTE DEL JUGADOR: Liana"))
+        assertFalse(returnedDialogueContext.contains("INTERLOCUTORES DIRECTOS"))
+        assertEquals(emptyList<String>(), allowedAfterSummon)
     }
 
     @Test
