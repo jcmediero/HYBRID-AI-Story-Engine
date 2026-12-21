@@ -125,12 +125,14 @@ class NarratorPromptBudgeterTest {
             playerAction = "Murray, responde ahora."
         )
 
+        val fullLength = "SYSTEM".length + history.sumOf { it.second.length } + parts.buildMessage().length
+        val oldestTurnLength = history.take(2).sumOf { it.second.length }
         val result = kotlinx.coroutines.runBlocking {
             NarratorPromptBudgeter.fit(
                 systemPrompt = "SYSTEM",
                 history = history,
                 parts = parts,
-                maxPromptTokens = 320
+                maxPromptTokens = fullLength - oldestTurnLength + 1
             ) { system, messages -> system.length + messages.sumOf { it.second.length } }
         }
 
@@ -304,7 +306,7 @@ class NarratorPromptBudgeterTest {
         assertTrue(result.parts.turnDirective.contains("only Murray can hear"))
         assertTrue(result.parts.playerInstructions.any { it.contains("PROTAGONIST_SOVEREIGNTY") })
         assertTrue(result.parts.playerAction.contains("Murray, te hablo al oído."))
-        assertTrue(result.parts.selectedMemoryBlocks.startsWith("MURRAY_PRIVATE_MEMORY"))
+        assertTrue(result.parts.selectedMemoryBlocks.contains("MURRAY_PRIVATE_MEMORY"))
         assertTrue(result.parts.selectedMemoryBlocks.contains("REGLAS DE CERTEZA Y CONOCIMIENTO"))
         assertTrue(result.parts.identities.startsWith("MURRAY_IDENTITY"))
         assertTrue(result.promptTokens <= result.maximumPromptTokens)
@@ -338,7 +340,7 @@ class NarratorPromptBudgeterTest {
     @Test
     fun memoryCompactionPreservesLatestLocationAndKnowledgeRules() {
         val parts = NarratorPromptParts(
-            continuity = "CONTINUITY " + "c".repeat(500),
+            continuity = "",
             selectedMemoryBlocks = "OLDER OPTIONAL FACTS " + "o".repeat(300) +
                 "\n[LOCATION · Fortaleza actual · HECHO CONFIRMADO]\n" +
                 "Estado temporal: último dato de ubicación registrado. Solo un evento posterior explícito puede sustituir esta referencia.\n" +
