@@ -259,6 +259,39 @@ class NarrativeSegmentParserTest {
     }
 
     @Test
+    fun adjacentExactDuplicateLongNpcBubbleIsCollapsedWithinOneGeneratedTurn() {
+        val azazel = StoryCharacter(id = "az-id", name = "Azazel")
+        val story = Story(title = "Duplicate test", premise = "", characters = listOf(azazel))
+        val repeated = "La guerra no se gana con discusiones. Necesitamos actuar ahora."
+        val raw = "[[D:Azazel]]$repeated[[/D]] [[D:Azazel]]$repeated[[/D]]"
+
+        val parts = splitNarrativeSegments(raw, story)
+
+        assertEquals(1, parts.size)
+        assertEquals("Azazel", parts.single().speakerName)
+        assertEquals(repeated, parts.single().text)
+    }
+
+    @Test
+    fun differentNpcVoicesAreNeverCollapsedEvenWhenTheirWordsMatch() {
+        val story = Story(
+            title = "Duplicate test",
+            premise = "",
+            characters = listOf(
+                StoryCharacter(id = "az-id", name = "Azazel"),
+                StoryCharacter(id = "mu-id", name = "Murray")
+            )
+        )
+        val repeated = "La guerra no se gana con discusiones. Necesitamos actuar ahora."
+        val raw = "[[D:Azazel]]$repeated[[/D]] [[D:Murray]]$repeated[[/D]]"
+
+        val parts = splitNarrativeSegments(raw, story)
+
+        assertEquals(2, parts.size)
+        assertEquals(listOf("Azazel", "Murray"), parts.map { it.speakerName })
+    }
+
+    @Test
     fun unknownLegacySpeakerPrefixRemainsUnclassifiedNarration() {
         val murray = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
             "legacy-prefix-story", "Murray", "General", "Veterano"
