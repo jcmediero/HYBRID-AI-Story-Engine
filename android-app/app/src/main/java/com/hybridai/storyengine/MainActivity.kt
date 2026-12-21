@@ -1070,6 +1070,7 @@ class MainActivity : FragmentActivity() {
                     history = updated,
                     currentAction = latestPlayerAction,
                     rawCurrentInput = sceneControlInput,
+                    worldEventBlocks = memoryArchiveForTurn.blocks
                 )
                 val privateInteractionTargets = NarratorTurnControlContextBuilder.privateInteractionTargetNames(
                     characters = story.characters,
