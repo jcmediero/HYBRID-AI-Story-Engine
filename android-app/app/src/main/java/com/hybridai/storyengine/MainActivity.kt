@@ -904,17 +904,31 @@ class MainActivity : FragmentActivity() {
                     isContinuation = isContinuation,
                     promptText = promptText
                 )
-                val promptHistoryMessages = (if ((addUserMessage || replayExistingUserTurn) && updated.isNotEmpty()) {
+                val historyBeforeCurrentTurn = if ((addUserMessage || replayExistingUserTurn) && updated.isNotEmpty()) {
                     updated.dropLast(1)
                 } else {
                     updated
-                }).takeLast(NarratorHistoryContextBuilder.DEFAULT_MAX_MESSAGES)
+                }
                 val latestPlayerAction = if (addUserMessage || replayExistingUserTurn) {
                     Regex("""\([^()]*\)""").replace(promptText, " ")
                         .replace(Regex("""\s+"""), " ").trim().let { excerptPlayerActionForPrompt(it) }
                 } else {
                     ""
                 }
+                val rawCurrentTurnInput = if (addUserMessage || replayExistingUserTurn) promptText else ""
+                val directlyAddressedNpcNames = NarratorTurnControlContextBuilder.directlyAddressedCharacterNames(
+                    characters = story.characters,
+                    currentAction = rawCurrentTurnInput.ifBlank { latestPlayerAction }
+                )
+                // Filter private dialogue once, before both history injection and follow-up
+                // anchoring. This prevents a second context path from bypassing the filter.
+                val privacyFilteredHistory = if (isOpening) emptyList() else NarratorHistoryPrivacyFilter.filter(
+                    messages = historyBeforeCurrentTurn,
+                    story = story,
+                    currentDirectlyAddressedCharacterNames = directlyAddressedNpcNames
+                )
+                val removedPrivateHistoryMessages = historyBeforeCurrentTurn.size - privacyFilteredHistory.size
+                val promptHistoryMessages = privacyFilteredHistory.takeLast(NarratorHistoryContextBuilder.DEFAULT_MAX_MESSAGES)
                 // Preserve user-supplied protagonist background as confirmed canon even when the Orchestrator is not loaded.
                 if (story.characterBackground.isNotBlank() && storyMemory.protagonistBackground.isBlank()) {
                     storyMemory = storyMemory.copy(protagonistBackground = story.characterBackground.take(1200))
@@ -928,13 +942,11 @@ class MainActivity : FragmentActivity() {
                         vault.writeSegmentedStoryMemory(story.id, memoryArchiveForTurn)
                     }
                 }
-                val previousAssistantMessages = updated
-                    .dropLast(if (addUserMessage || replayExistingUserTurn) 1 else 0)
-                // Follow-up references are selected from the immediately preceding
-                // Narrator response group, never from older turns or unlabelled prose.
+                // Follow-up references use the same privacy-filtered projection as the
+                // ordinary history. Never let a quoted antecedent bypass access control.
                 val previousTurnNpcReplies =
                     NarratorFollowUpContextBuilder.previousTurnNpcReplies(
-                        messages = previousAssistantMessages,
+                        messages = privacyFilteredHistory,
                         currentPlayerAction = latestPlayerAction,
                         story = story
                     )
@@ -945,11 +957,6 @@ class MainActivity : FragmentActivity() {
                 val priorityCharacterNames = CharacterCatalogContextBuilder.mentionedCanonicalNames(
                     story,
                     if (addUserMessage || replayExistingUserTurn) promptText else latestPlayerAction
-                )
-                val rawCurrentTurnInput = if (addUserMessage || replayExistingUserTurn) promptText else ""
-                val directlyAddressedNpcNames = NarratorTurnControlContextBuilder.directlyAddressedCharacterNames(
-                    characters = story.characters,
-                    currentAction = rawCurrentTurnInput.ifBlank { latestPlayerAction }
                 )
                 val sceneControlInput = rawCurrentTurnInput.ifBlank {
                     if (isContinuation) updated.lastOrNull { it.role == "user" }?.text.orEmpty() else ""
@@ -1064,17 +1071,7 @@ class MainActivity : FragmentActivity() {
                 // User messages are preserved verbatim (apart from meta-only parentheticals).
                 val seenAssistantSentences = mutableSetOf<String>()
                 var removedRepeatedAssistantSentences = 0
-                // Private NPC replies remain in the canonical archive, but are projected
-                // only when the current turn addresses exactly the same private recipient set.
-                // This closes the history path that could re-expose a whisper after memory filtering.
-                val privacyFilteredHistory = if (isOpening) emptyList() else NarratorHistoryPrivacyFilter.filter(
-                    messages = promptHistoryMessages,
-                    story = story,
-                    currentDirectlyAddressedCharacterNames = directlyAddressedNpcNames,
-                    worldEventBlocks = memoryArchiveForTurn.blocks
-                )
-                val removedPrivateHistoryMessages = promptHistoryMessages.size - privacyFilteredHistory.size
-                val sanitizedHistory = if (isOpening) emptyList() else privacyFilteredHistory.asReversed().mapNotNull { message ->
+                val sanitizedHistory = if (isOpening) emptyList() else promptHistoryMessages.asReversed().mapNotNull { message ->
                     val content = if (message.role == "user") {
                         removePersonalityOnlyParentheticalInstructions(message.text)
                     } else {

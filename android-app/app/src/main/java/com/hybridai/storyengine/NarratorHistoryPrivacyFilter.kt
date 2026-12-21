@@ -26,10 +26,10 @@ internal object NarratorHistoryPrivacyFilter {
             .filter { it.isNotBlank() }
             .toSet()
 
+        var precedingUserIndex = -1
         return messages.mapIndexedNotNull { index, message ->
+            if (message.role == "user") precedingUserIndex = index
             if (message.role != "assistant") return@mapIndexedNotNull message
-
-            val precedingUserIndex = messages.subList(0, index).indexOfLast { it.role == "user" }
             if (precedingUserIndex < 0) return@mapIndexedNotNull message
 
             val privateAction = messages[precedingUserIndex].text
