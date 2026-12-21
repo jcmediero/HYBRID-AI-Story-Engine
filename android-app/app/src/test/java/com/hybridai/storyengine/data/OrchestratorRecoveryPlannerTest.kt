@@ -183,6 +183,24 @@ class OrchestratorRecoveryPlannerTest {
     }
 
     @Test
+    fun recoveryBatchStopsAtPrivatePublicScopeBoundary() {
+        val history = listOf(
+            RecoveryMessage(1L, "user", "susurro", privateReaders = listOf("Alexander", "Azazel")),
+            RecoveryMessage(2L, "assistant", "secreto", privateReaders = listOf("Alexander", "Azazel")),
+            RecoveryMessage(3L, "user", "pregunta pública"),
+            RecoveryMessage(4L, "assistant", "respuesta pública")
+        )
+
+        val batch = OrchestratorRecoveryPlanner.plan(
+            history, lastProcessedSequence = 0L, maxBatchSize = 4
+        )
+
+        assertEquals(listOf(1L, 2L), batch.pendingMessages.map { it.sequence })
+        assertTrue(batch.hasMorePending)
+        assertEquals(2L, batch.nextCursor)
+    }
+
+    @Test
     fun privateRecipientScopeIsSerializedIntoEveryRecoveryTranscript() {
         val privateMessage = RecoveryMessage(
             sequence = 7L,
