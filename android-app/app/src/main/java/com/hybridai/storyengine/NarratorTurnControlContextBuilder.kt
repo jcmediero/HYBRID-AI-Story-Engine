@@ -65,7 +65,7 @@ internal object NarratorTurnControlContextBuilder {
         """^\s*(?:[, :]\s*)?(?:vete(?:\s+a)?|dirigete(?:\s+a)?|te\s+marches|te\s+retires|marchate|marchad|marchen|marchaos|retirate|retiren|retiraos|unete|unios|acercate|acercaos|guiad|id(?:\s+a)?)\b"""
     )
     private val DIRECT_SUMMON_AFTER_NAME_PATTERN = Regex(
-        """^\s*[, :]?\s*(?:(?:ven|venid)\s+(?:conmigo|con\s+(?:nosotros|nosotras)|a(?:\s+(?:la|el))?|al|hacia|hasta|aqui|aca)|(?:entra|entrad|entren)\s+(?:en|a|al))\b"""
+        """^\s*[, :]?\s*(?:(?:ven|venid)\s+(?:conmigo|con\s+(?:nosotros|nosotras)|a(?:\s+(?:la|el))?|al|hacia|hasta|aqui|aca)|(?:acompaname|acompanadme|unete(?:\s+a\s+(?:nosotros|nosotras))?|unios(?:\s+a\s+(?:nosotros|nosotras))?|acercate|acercaos)|(?:entra|entrad|entren)\s+(?:en|a|al))\b"""
     )
     private val VOCATIVE_SUMMON_WITH_PUNCTUATION_PATTERN = Regex(
         """^\s*[, :]\s*(?:acude|acudid|vuelve|regresa|entra|entrad|entren|llega|llegad|lleguen|pasa|pasad|pasen)\s+(?:a|al|en|hacia|hasta)\b"""
