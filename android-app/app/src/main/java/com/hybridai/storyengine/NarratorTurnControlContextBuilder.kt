@@ -282,6 +282,43 @@ internal object NarratorTurnControlContextBuilder {
     }
 
     /**
+     * Returns the only NPCs allowed to own dialogue in an explicitly routed turn.
+     * Null leaves ordinary open-scene dialogue unrestricted. An empty list means
+     * the requested NPC is canonically absent and no NPC may answer in their place.
+     */
+    fun expectedDialogueSpeakerNames(
+        characters: List<StoryCharacter>,
+        history: List<ChatMessage>,
+        currentAction: String,
+        rawCurrentInput: String = "",
+        worldEventBlocks: List<StoryMemoryBlock> = emptyList()
+    ): List<String>? {
+        if (characters.isEmpty()) return null
+        val addressed = directlyAddressedCharacterNames(
+            characters = characters,
+            currentAction = currentAction,
+            rawCurrentInput = rawCurrentInput
+        )
+        val present = sceneCharacterNames(
+            characters = characters,
+            history = history,
+            currentAction = currentAction,
+            rawCurrentInput = rawCurrentInput,
+            worldEventBlocks = worldEventBlocks
+        )
+        if (addressed.isNotEmpty()) {
+            val presentKeys = present.map(::normalize).toSet()
+            return addressed.filter { normalize(it) in presentKeys }
+        }
+        val effectiveText = normalize(rawCurrentInput.ifBlank { currentAction })
+        return if (GROUP_DEBATE_CUE_PATTERN.containsMatchIn(effectiveText) && present.isNotEmpty()) {
+            present
+        } else {
+            null
+        }
+    }
+
+    /**
      * A bring/summon order or a vocative "come here" command keeps an absent target
      * off-scene until a later confirmed arrival. It never erases an already-confirmed
      * presence merely because the player issued a movement order.
