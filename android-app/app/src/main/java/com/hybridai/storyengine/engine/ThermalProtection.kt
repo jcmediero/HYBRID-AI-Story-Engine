@@ -32,6 +32,9 @@ internal fun preflightMetricsLabel(role: String, reason: String, thermalStatus: 
 /** Background maintenance yields as soon as Android reports moderate thermal pressure. */
 internal fun shouldDeferBackgroundWork(status: Int): Boolean = status >= 2
 
+/** Manual model activation is allowed at moderate pressure; severe pressure still blocks allocation. */
+internal fun shouldDeferOrchestratorModelLoad(status: Int): Boolean = status >= 3
+
 internal fun resolveThermalThreadProfile(
     status: Int,
     defaultGenerationThreads: Int,
@@ -53,3 +56,7 @@ class ThermalProtectionException(val partialText: String = "", val diagnostics: 
 /** Background maintenance is postponed without treating the player's scene as failed. */
 class BackgroundWorkDeferredException(val diagnostics: String = "") :
     Exception("El Orquestador ha aplazado la actualización para reducir la carga térmica del dispositivo.")
+
+/** Manual Orchestrator activation is postponed only at severe thermal pressure. */
+class OrchestratorModelLoadDeferredException(val diagnostics: String = "") :
+    Exception("La temperatura del dispositivo es severa. La carga manual del Orquestador se ha aplazado hasta que se enfríe.")
