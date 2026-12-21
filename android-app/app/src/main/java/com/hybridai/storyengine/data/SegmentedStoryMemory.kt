@@ -474,7 +474,7 @@ data class SegmentedStoryMemory(
             appendLine("Estado del acontecimiento: $eventLabel.")
         }
         if (event.storyTime.isNotBlank()) appendLine("Tiempo narrativo explícito: ${event.storyTime}")
-        appendLine("Orden temporal: secuencia ${event.sourceSequence}; fuente ${event.sourceRole}. No uses la hora del dispositivo como cronología ficticia.")
+        appendLine("Orden temporal: secuencia ${event.sourceSequence}; posición de evidencia ${event.sourceOffset}; fuente ${event.sourceRole}. No uses la hora del dispositivo como cronología ficticia.")
         appendLine("Evidencia literal: «${event.evidence}»")
     }
 
