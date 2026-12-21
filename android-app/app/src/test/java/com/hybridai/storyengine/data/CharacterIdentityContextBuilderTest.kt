@@ -57,6 +57,9 @@ class CharacterIdentityContextBuilderTest {
 
         assertTrue(context.contains("SEPARACIÓN DE VOCES"))
         assertTrue(context.contains("No reutilices la misma conclusión"))
+        assertTrue(context.contains("REGISTRO ORAL"))
+        assertTrue(context.contains("El diálogo debe sonar hablado y espontáneo"))
+        assertTrue(context.contains("longitud de frase"))
         assertTrue(context.contains("no inventes rasgos canónicos"))
         assertTrue(context.contains("Habla con frases secas."))
         assertTrue(context.contains("Relación confirmada con el protagonista: amigo"))
