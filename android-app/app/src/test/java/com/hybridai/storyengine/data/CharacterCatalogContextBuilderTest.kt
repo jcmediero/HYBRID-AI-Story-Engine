@@ -45,6 +45,19 @@ class CharacterCatalogContextBuilderTest {
     }
 
     @Test
+    fun provisionalCharactersAreClearlyMarkedAndNotPresentedAsConfirmedCanon() {
+        val provisional = StoryCharacterCatalog.create("story-1", "Liana")!!.copy(
+            isProvisional = true,
+            discoveryEvidence = "Liana entra en la sala."
+        )
+        val story = Story(title = "Test", premise = "", characters = listOf(provisional))
+        val context = CharacterCatalogContextBuilder.build(story, "Liana entra en la sala.")
+        assertTrue(context.contains("fichas confirmadas y provisionales"))
+        assertTrue(context.contains("FICHA PROVISIONAL"))
+        assertTrue(context.contains("Evidencia de aparición"))
+    }
+
+    @Test
     fun contextHonorsItsCharacterBudget() {
         val context = CharacterCatalogContextBuilder.build(
             storyWithCharacters(),

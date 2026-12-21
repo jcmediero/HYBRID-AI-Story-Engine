@@ -64,7 +64,8 @@ class StoryCharacterDiscoveryTest {
         val mentionOnly = listOf(
             RecoveryMessage(2L, "user", "¿Liana podría ser la reina?")
         )
-        val unchanged = StoryCharacterDiscovery.apply(story, candidate(), mentionOnly)
+        val raw = candidate().replace("Liana entra en la sala.", "¿Liana podría ser la reina?")
+        val unchanged = StoryCharacterDiscovery.apply(story, raw, mentionOnly)
         assertEquals(1, unchanged.characters.size)
     }
 

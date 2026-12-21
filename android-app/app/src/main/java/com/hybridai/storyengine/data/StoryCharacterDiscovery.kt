@@ -46,14 +46,22 @@ internal object StoryCharacterDiscovery {
             .filter { it.isNotBlank() && StoryCharacterCatalog.normalizeName(it) != normalizedName }
             .distinctBy(StoryCharacterCatalog::normalizeName)
 
-        val protagonistKeys = (listOf(story.characterName, story.narratorCharacterName) + aliases)
+        val protagonistKeys = listOf(story.characterName, story.narratorCharacterName)
             .map(StoryCharacterCatalog::normalizeName).filter { it.isNotBlank() }.toSet()
-        if (normalizedName in protagonistKeys) return story
-        if (source.role == "user" && !Regex(
-                "\\b(presenta|introduce|aparece|crea|entra|se llama|su nombre es)\\b",
-                RegexOption.IGNORE_CASE
-            ).containsMatchIn(source.text)
+        if (normalizedName in protagonistKeys || aliases.any {
+                StoryCharacterCatalog.normalizeName(it) in protagonistKeys
+            }
         ) return story
+        val explicitUserIntroduction = Regex(
+            "\\b(presenta|introduce|crea|entra|se llama|su nombre es|aparece en escena|aparece ante)\\b",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(source.text)
+        val narratedAction = Regex(
+            "\\b(entra|aparece|se acerca|responde|habla|se presenta|irrumpe|llega|pregunta|ordena|avanza)\\b",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(evidence)
+        if (source.role == "user" && !explicitUserIntroduction) return story
+        if (source.role == "assistant" && !speakerMatches && !narratedAction) return story
 
         val matchingIds = (listOf(name) + aliases)
             .mapNotNull { StoryCharacterCatalog.resolveId(story, it) }

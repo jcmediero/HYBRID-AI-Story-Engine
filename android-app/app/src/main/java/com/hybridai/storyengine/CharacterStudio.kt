@@ -68,7 +68,7 @@ internal fun CharacterStudioDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    "Personajes de «${story.title}». Sus fichas se guardan en esta historia y no se envían automáticamente al Narrador.",
+                    "Personajes de «${story.title}». Sus fichas se guardan en esta historia y se incorporan al contexto narrativo cuando son relevantes para la escena.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Button(onClick = { beginEdit(null) }, modifier = Modifier.fillMaxWidth()) {
