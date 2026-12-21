@@ -650,9 +650,28 @@ data class SegmentedStoryMemory(
                     worldEvent = boundEvent
                 )
             }
-            val corrections = boundBlocks.filter { block ->
+            val candidateCorrections = boundBlocks.filter { block ->
                 block.category.trim().lowercase() in setOf("event", "chronology") &&
                     block.worldEvent?.state == "corrected"
+            }
+            // A correction is canonical only when its exact sequence+offset target
+            // exists in the current archive or in this same incoming batch.
+            // Otherwise it is an unsupported claim and must not enter memory.
+            val corrections = candidateCorrections.filter { correction ->
+                val event = correction.worldEvent ?: return@filter false
+                (previous.blocks + boundBlocks).any { target ->
+                    val targetEvent = target.worldEvent ?: return@any false
+                    target.id != correction.id &&
+                        target.category.equals(correction.category, ignoreCase = true) &&
+                        target.owner.trim().equals(correction.owner.trim(), ignoreCase = true) &&
+                        targetEvent.sourceSequence == event.supersedesSourceSequence &&
+                        targetEvent.sourceOffset == event.supersedesSourceOffset &&
+                        targetEvent.sourceSequence < event.sourceSequence
+                }
+            }
+            val acceptedCorrectionIds = corrections.map { it.id }.toSet()
+            val acceptedBoundBlocks = boundBlocks.filter { block ->
+                block.worldEvent?.state != "corrected" || block.id in acceptedCorrectionIds
             }
             fun isSuperseded(old: StoryMemoryBlock, correction: StoryMemoryBlock): Boolean {
                 if (old.id == correction.id ||
@@ -669,13 +688,13 @@ data class SegmentedStoryMemory(
             val supersededPrevious = previous.blocks.filter { old ->
                 corrections.any { correction -> isSuperseded(old, correction) }
             }
-            val supersededIncoming = boundBlocks.filter { old ->
+            val supersededIncoming = acceptedBoundBlocks.filter { old ->
                 corrections.any { correction -> isSuperseded(old, correction) }
             }.toSet()
             val archiveWithoutSupersededVersions = if (supersededPrevious.isEmpty()) previous
                 else previous.copy(blocks = previous.blocks - supersededPrevious.toSet())
             return archiveWithoutSupersededVersions.merge(
-                parsed.copy(blocks = boundBlocks.filterNot { it in supersededIncoming })
+                parsed.copy(blocks = acceptedBoundBlocks.filterNot { it in supersededIncoming })
             )
         }
     }
