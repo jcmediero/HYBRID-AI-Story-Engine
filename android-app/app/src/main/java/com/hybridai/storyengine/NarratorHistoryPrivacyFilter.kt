@@ -35,8 +35,22 @@ internal object NarratorHistoryPrivacyFilter {
                 return@mapIndexedNotNull message
             }
 
-            val privateTargets = NarratorTurnControlContextBuilder
-                .explicitPrivateInteractionTargetNames(story.characters, privateAction)
+            val resolvedPrivateTargets = if (
+                NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(privateAction)
+            ) {
+                NarratorTurnControlContextBuilder.explicitPrivateInteractionTargetNames(
+                    story.characters,
+                    privateAction
+                )
+            } else {
+                NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+                    characters = story.characters,
+                    history = messages.take(precedingUserIndex + 1),
+                    currentAction = privateAction,
+                    rawCurrentInput = privateAction
+                )
+            }
+            val privateTargets = resolvedPrivateTargets
                 .map(::canonicalKey)
                 .filter { it.isNotBlank() }
                 .toSet()
