@@ -65,7 +65,7 @@ internal object CharacterIdentityContextBuilder {
         val header = buildString {
             append("REPARTO: ${roster.take(220)}\n")
             append("FICHAS INDIVIDUALES: cada dato pertenece a su personaje; no transfieras recuerdos, conocimientos ni rasgos.\n")
-            append("VOCES: diálogo oral y espontáneo, distinto por personalidad y situación. No repitas argumentos ni metáforas entre NPC; no inventes acentos ni muletillas.\n")
+            append("VOCES: cada NPC debe sonar reconocible por su propio ritmo, vocabulario, franqueza, humor y forma de razonar. Prioriza su perfil explícito; no copies giros de otros. Sin perfil, deriva con prudencia de su identidad y oficio, sin inventar acentos ni muletillas.\n")
         }
         val output = StringBuilder(truncateAtLineBoundary(header, maxChars))
         for ((characterIndex, character) in active.withIndex()) {
@@ -73,6 +73,7 @@ internal object CharacterIdentityContextBuilder {
                 appendLine("PERSONAJE · ${character.name} · ID ${character.id}")
                 if (character.aliases.isNotEmpty()) appendLine("Alias canónicos: ${character.aliases.joinToString(", ")}")
                 if (character.description.isNotBlank()) appendLine("Identidad estable: ${character.description}")
+                if (character.voice.isNotBlank()) appendLine("VOZ PROPIA Y CANÓNICA: ${character.voice}. Respeta este perfil sin convertirlo en una muletilla ni repetir siempre la misma fórmula.")
                 val characterKey = StoryCharacterCatalog.normalizeName(character.name)
                 // Each directly addressed NPC receives only their own private biography.
                 // Multiple direct interlocutors no longer suppress one another's identity.
