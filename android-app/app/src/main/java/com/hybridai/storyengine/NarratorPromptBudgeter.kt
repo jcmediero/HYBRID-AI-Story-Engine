@@ -76,22 +76,9 @@ internal object NarratorPromptBudgeter {
             promptTokens = count()
         }
 
-        // First discard only the oldest complete turns. The newest four messages
-        // are a hard conversational floor: removing all recent dialogue caused the
-        // Narrator to forget the last NPC reply and the player's immediate orders.
-        while (promptTokens > maxPromptTokens &&
-            compactHistory.size > MIN_RETAINED_HISTORY_MESSAGES
-        ) {
-            val unitSize = oldestHistoryUnitSize(compactHistory)
-            if (compactHistory.size - unitSize < MIN_RETAINED_HISTORY_MESSAGES) break
-            val removed = removeOldestHistoryUnit(compactHistory)
-            if (removed.isEmpty()) break
-            removed.forEach { removedHistoryCharacters += it.second.length }
-            promptTokens = count()
-        }
-
-        // Compact optional context before sacrificing the retained conversation.
-        // Current action, turn controls and explicit player instructions are immutable.
+        // Compact canonical continuity, structured memory and identity projections
+        // before removing older dialogue. Current action, turn controls, privacy
+        // boundaries and explicit player instructions remain immutable.
         while (promptTokens > maxPromptTokens && compactParts.continuity.isNotBlank()) {
             val reduced = reducePrefix(compactParts.continuity)
             if (reduced == compactParts.continuity) break
@@ -115,6 +102,20 @@ internal object NarratorPromptBudgeter {
             if (reduced == compactParts.identities) break
             compactParts = compactParts.copy(identities = reduced)
             trimmedSections.addIfAbsent("identidades")
+            promptTokens = count()
+        }
+
+
+        // Only after lower-priority context has been compacted, discard complete
+        // oldest turns. The newest four messages remain a hard conversational floor.
+        while (promptTokens > maxPromptTokens &&
+            compactHistory.size > MIN_RETAINED_HISTORY_MESSAGES
+        ) {
+            val unitSize = oldestHistoryUnitSize(compactHistory)
+            if (compactHistory.size - unitSize < MIN_RETAINED_HISTORY_MESSAGES) break
+            val removed = removeOldestHistoryUnit(compactHistory)
+            if (removed.isEmpty()) break
+            removed.forEach { removedHistoryCharacters += it.second.length }
             promptTokens = count()
         }
 
