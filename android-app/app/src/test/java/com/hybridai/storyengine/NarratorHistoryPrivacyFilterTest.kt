@@ -185,6 +185,51 @@ class NarratorHistoryPrivacyFilterTest {
     }
 
     @Test
+    fun orchestratorRecoveryCarriesPrivateScopeAcrossReplyButNotIntoNextPublicTurn() {
+        val messages = listOf(
+            ChatMessage(role = "user", text = "Azazel, dime un secreto al oído para que nadie más lo oiga.", sequence = 1L),
+            ChatMessage(
+                role = "assistant", text = "El pacto sigue oculto.", sequence = 2L,
+                segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key, speakerName = "Azazel", speakerId = "azazel"
+            ),
+            ChatMessage(role = "user", text = "Belfish, ¿qué opinas de la frontera?", sequence = 3L),
+            ChatMessage(
+                role = "assistant", text = "Reforzaría el flanco sur.", sequence = 4L,
+                segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key, speakerName = "Belfish", speakerId = "belfish"
+            )
+        )
+
+        val projected = projectOrchestratorRecoveryMessages(messages, story)
+
+        assertEquals(listOf("Azazel"), projected[0].privateReaders)
+        assertEquals(listOf("Azazel"), projected[1].privateReaders)
+        assertTrue(projected[0].toOrchestratorTranscript().contains("ALCANCE PRIVADO EXCLUSIVO PARA: Azazel"))
+        assertTrue(projected[1].toOrchestratorTranscript().contains("ALCANCE PRIVADO EXCLUSIVO PARA: Azazel"))
+        assertTrue(projected[2].privateReaders.isEmpty())
+        assertTrue(projected[3].privateReaders.isEmpty())
+        assertFalse(projected[3].toOrchestratorTranscript().contains("ALCANCE PRIVADO"))
+    }
+
+    @Test
+    fun orchestratorRecoveryPreservesInheritedPrivateScopeWhenOriginalPromptIsOutsideBatch() {
+        val messages = listOf(
+            ChatMessage(role = "user", text = "Azazel, dime algo al oído.", sequence = 1L),
+            ChatMessage(role = "assistant", text = "El emisario trabaja para el enemigo.", sequence = 2L),
+            ChatMessage(role = "user", text = "Azazel, haz lo mismo que antes.", sequence = 3L),
+            ChatMessage(
+                role = "assistant", text = "El pacto fue sellado bajo la fortaleza.", sequence = 4L,
+                segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key, speakerName = "Azazel", speakerId = "azazel"
+            )
+        )
+
+        val projected = projectOrchestratorRecoveryMessages(messages, story)
+
+        assertEquals(listOf("Azazel"), projected[2].privateReaders)
+        assertEquals(listOf("Azazel"), projected[3].privateReaders)
+        assertTrue(projected[3].toOrchestratorTranscript().contains("ALCANCE PRIVADO EXCLUSIVO PARA: Azazel"))
+    }
+
+    @Test
     fun deletingInheritedPrivatePromptAlsoRemovesItsReply() {
         val messages = listOf(
             ChatMessage(role = "user", text = "Azazel, dime algo al oído."),
