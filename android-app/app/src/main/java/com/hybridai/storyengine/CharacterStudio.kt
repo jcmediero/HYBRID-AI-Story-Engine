@@ -44,6 +44,7 @@ internal fun CharacterStudioDialog(
     var aliases by remember(story.id) { mutableStateOf("") }
     var description by remember(story.id) { mutableStateOf("") }
     var background by remember(story.id) { mutableStateOf("") }
+    var voice by remember(story.id) { mutableStateOf("") }
     var editorError by remember(story.id) { mutableStateOf("") }
     var deleteTarget by remember(story.id) { mutableStateOf<StoryCharacter?>(null) }
 
@@ -53,6 +54,7 @@ internal fun CharacterStudioDialog(
         aliases = character?.aliases?.joinToString(", ").orEmpty()
         description = character?.description.orEmpty()
         background = character?.background.orEmpty()
+        voice = character?.voice.orEmpty()
         editorError = ""
         editorOpen = true
     }
@@ -134,6 +136,14 @@ internal fun CharacterStudioDialog(
                         minLines = 3
                     )
                     OutlinedTextField(
+                        value = voice,
+                        onValueChange = { voice = it.take(700) },
+                        label = { Text("Voz y forma de hablar (opcional)") },
+                        supportingText = { Text("Describe ritmo, vocabulario, franqueza, humor y registro. Evita imponer muletillas o acentos.") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2
+                    )
+                    OutlinedTextField(
                         value = background,
                         onValueChange = { background = it.take(2400) },
                         label = { Text("Trasfondo") },
@@ -156,12 +166,14 @@ internal fun CharacterStudioDialog(
                         name = cleanName,
                         aliases = parsedAliases,
                         description = description.trim(),
-                        background = background.trim()
+                        background = background.trim(),
+                        voice = voice.trim()
                     ) ?: StoryCharacterCatalog.create(
                         storyId = story.id,
                         name = cleanName,
                         description = description,
-                        background = background
+                        background = background,
+                        voice = voice
                     )?.copy(aliases = parsedAliases)
 
                     if (candidate == null) {
