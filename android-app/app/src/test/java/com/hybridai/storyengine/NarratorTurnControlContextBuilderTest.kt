@@ -1115,14 +1115,17 @@ class NarratorTurnControlContextBuilderTest {
             title = "Orden recibida en escena",
             content = "Murray recibe la orden de dirigirse a la sala oeste.",
             worldEvent = WorldEventRecord(
-                sourceSequence = 1L, sourceRole = "narrator", state = "ordered",
+                sourceSequence = 2L, sourceRole = "player", state = "ordered",
                 origin = "sala del trono", destination = "sala oeste",
                 scenePresence = "present",
-                evidence = "Murray recibe la orden de dirigirse a la sala oeste."
+                evidence = "Murray, ve a la sala oeste."
             )
         )
+        val history = listOf(
+            ChatMessage(sequence = 1L, role = "user", text = "Murray está presente.")
+        )
         val names = NarratorTurnControlContextBuilder.sceneCharacterNames(
-            characters = characters, history = emptyList(), currentAction = "La reunión continúa.",
+            characters = characters, history = history, currentAction = "La reunión continúa.",
             worldEventBlocks = listOf(orderedWhilePresent)
         )
         assertTrue(names.contains("Murray"))
