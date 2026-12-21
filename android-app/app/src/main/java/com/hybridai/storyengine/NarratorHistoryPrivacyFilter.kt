@@ -28,7 +28,6 @@ internal object NarratorHistoryPrivacyFilter {
         var precedingUserIndex = -1
         return messages.mapIndexedNotNull { index, message ->
             if (message.role == "user") precedingUserIndex = index
-            if (message.role != "assistant") return@mapIndexedNotNull message
             if (precedingUserIndex < 0) return@mapIndexedNotNull message
 
             val privateAction = messages[precedingUserIndex].text
@@ -41,10 +40,13 @@ internal object NarratorHistoryPrivacyFilter {
                 .map(::canonicalKey)
                 .filter { it.isNotBlank() }
                 .toSet()
-            if (privateTargets.isNotEmpty() && currentReaders == privateTargets) {
-                message
-            } else {
-                null
+            val authorized = privateTargets.isNotEmpty() && currentReaders == privateTargets
+            when {
+                message.role == "user" && authorized -> message
+                message.role == "user" -> null
+                message.role == "assistant" && authorized -> message
+                message.role == "assistant" -> null
+                else -> message
             }
         }
     }
