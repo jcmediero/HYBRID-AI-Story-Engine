@@ -79,6 +79,9 @@ internal object NarratorTurnControlContextBuilder {
     private val MARKED_REPORT_PATTERN = Regex(
         "\\b(?:dijo que|informa que|afirma que|explica que|cuenta que|pregunta si|vio como|escucho que|ve a|mira a|observa a|encuentra a|llama a|ordena a|manda a|pide a|habla con)\\b"
     )
+    private val GROUP_DEBATE_CUE_PATTERN = Regex(
+        """\b(?:debat\w*|discut\w*|deliber\w*|entre\s+todos|consejo(?:\s+de\s+guerra)?)\b"""
+    )
     private val ORDER_CUE_PATTERN = Regex(
         "\\b(?:quiero que|necesito que|te ordeno que|os ordeno que|ordeno que|ordeno|ordenad|marchad|marchen|ven|venid|acude|acudid|entra|entrad|entren|llega|llegad|lleguen|pasa|pasad|pasen|presentate|presentaos|incorporate|incorporaos|vuelve|regresa|acercate|acercaos|unete|unios|destruye|destruid|destruyan|ataca|atacad|ataquen|defiende|defended|defiendan|vigila|vigilad|vigilen|guia|guiad|guiara|guiaras|ve a la|ve al|ve hacia|ve hasta|vete a|id a|trae|traed|traigan|lleva|llevad|retira|retirad|protege|proteged|refuerza|reforzad|investiga|investigad|comunica|comunicad|convoca|convocad|envia|enviad|asigna|asignad|acompaname|acompanadme|prepara|preparad|preparen|despliega|desplegad|desplieguen|construye|construid|construyan|recluta|reclutad|recluten|reune|reunid|reunan|negocia|negociad|negocien|escolta|escoltad|escolten|captura|capturad|capturen|abre|abrid|abran|cierra|cerrad|cierren|evacua|evacuad|evacuen|reparte|repartid|repartan|divide|dividid|dividan|reagrupa|reagrupad|reagrupen|espera|esperad|esperen|manten|mantened|mantengan|reten|retened|retengan|custodia|custodiad|custodien)\\b"
     )
@@ -195,6 +198,15 @@ internal object NarratorTurnControlContextBuilder {
                 lines += "ÚNICOS PERSONAJES DEL REPARTO PRESENTES EN ESTA ESCENA: ${present.joinToString(", ") { it.character.name }}. Respeta esta exclusividad."
             } else {
                 lines += "PRESENCIA CONFIRMADA EN EL ESTADO CANÓNICO: ${present.joinToString(", ") { it.character.name }}. Están en la escena actual; su presencia no obliga a que hablen."
+            }
+            if (
+                addressed.isEmpty() &&
+                privateRecipients.isEmpty() &&
+                present.size >= 2 &&
+                GROUP_DEBATE_CUE_PATTERN.containsMatchIn(currentInput)
+            ) {
+                val available = present.joinToString(", ") { it.character.name }
+                lines += "DEBATE GRUPAL SOLICITADO. Voces disponibles y presentes: $available. Elige solo 2 o 3 personajes pertinentes al asunto; no hagas hablar a todos ni a ausentes. Emite una intervención por personaje con [[D:Nombre]]...[[/D]], sin repetir personaje ni respuesta. Cada intervención debe reaccionar a un argumento anterior, aportar una postura propia y, cuando proceda, discrepar con razones. Propón medidas concretas con objetivo, coste o riesgo; evita monólogos independientes, máximas y metáforas. Cierra con una síntesis operativa, sin decidir por Alexander."
             }
         }
 
