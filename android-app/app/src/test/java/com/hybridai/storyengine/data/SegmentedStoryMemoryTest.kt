@@ -1322,4 +1322,49 @@ class SegmentedStoryMemoryTest {
         assertTrue(SegmentedStoryMemory.mergeOrchestratorJson(futureSequence, SegmentedStoryMemory(), listOf(source)).blocks.isEmpty())
     }
 
+
+    @Test
+    fun locationArrivalRejectsEvidenceThatOnlyDescribesMovementTowardDestination() {
+        val evidence = "Murray se dirige a la sala oeste."
+        val raw = """{"memory_blocks":[{"category":"location","owner":"Murray","title":"Llegada","content":"Murray ha llegado a la sala oeste.","confidence":"confirmed","importance":4,"known_by":[],"tags":[],"source_sequence":30,"event_state":"arrived","destination":"sala oeste","scene_presence":"present","evidence":"$evidence"}]}"""
+        val source = RecoveryMessage(30L, "assistant", evidence, segmentKind = ChatSegmentKind.NARRATION.key)
+
+        val merged = SegmentedStoryMemory.mergeOrchestratorJson(raw, SegmentedStoryMemory(), listOf(source))
+
+        assertTrue(merged.blocks.isEmpty())
+    }
+
+    @Test
+    fun locationTravellingRejectsEvidenceThatAlreadyConfirmsArrival() {
+        val evidence = "Murray ha llegado a la sala oeste."
+        val raw = """{"memory_blocks":[{"category":"location","owner":"Murray","title":"Viaje","content":"Murray viaja a la sala oeste.","confidence":"confirmed","importance":4,"known_by":[],"tags":[],"source_sequence":31,"event_state":"travelling","destination":"sala oeste","scene_presence":"absent","evidence":"$evidence"}]}"""
+        val source = RecoveryMessage(31L, "assistant", evidence, segmentKind = ChatSegmentKind.NARRATION.key)
+
+        val merged = SegmentedStoryMemory.mergeOrchestratorJson(raw, SegmentedStoryMemory(), listOf(source))
+
+        assertTrue(merged.blocks.isEmpty())
+    }
+
+    @Test
+    fun orderedLocationRequiresAnExplicitPlayerMovementOrder() {
+        val evidence = "Murray se dirige a la sala oeste."
+        val raw = """{"memory_blocks":[{"category":"location","owner":"Murray","title":"Orden","content":"Murray recibe la orden de ir a la sala oeste.","confidence":"confirmed","importance":4,"known_by":[],"tags":[],"source_sequence":32,"event_state":"ordered","destination":"sala oeste","scene_presence":"present","evidence":"$evidence"}]}"""
+        val source = RecoveryMessage(32L, "assistant", evidence, segmentKind = ChatSegmentKind.NARRATION.key)
+
+        val merged = SegmentedStoryMemory.mergeOrchestratorJson(raw, SegmentedStoryMemory(), listOf(source))
+
+        assertTrue(merged.blocks.isEmpty())
+    }
+
+    @Test
+    fun cancelledLocationRequiresExplicitCancellationEvidence() {
+        val evidence = "Murray se dirige a la sala oeste."
+        val raw = """{"memory_blocks":[{"category":"location","owner":"Murray","title":"Cancelación","content":"El viaje de Murray se cancela.","confidence":"confirmed","importance":4,"known_by":[],"tags":[],"source_sequence":33,"event_state":"cancelled","destination":"sala oeste","scene_presence":"unknown","evidence":"$evidence"}]}"""
+        val source = RecoveryMessage(33L, "assistant", evidence, segmentKind = ChatSegmentKind.NARRATION.key)
+
+        val merged = SegmentedStoryMemory.mergeOrchestratorJson(raw, SegmentedStoryMemory(), listOf(source))
+
+        assertTrue(merged.blocks.isEmpty())
+    }
+
 }
