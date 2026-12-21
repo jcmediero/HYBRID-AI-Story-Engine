@@ -28,7 +28,7 @@ internal fun RecoveryMessage.toOrchestratorTranscript(textOverride: String = tex
         ?.joinToString(", ")
         ?.let { "[LECTORES AUTORIZADOS PARA ESTE CONTENIDO PRIVADO: $it] " }
         .orEmpty()
-    return "[MENSAJE #$sequence] $privacyScope$attributed"
+    return "[MENSAJE #$sequence] $attributed$privacyScope"
 }
 
 internal data class OrchestratorRecoveryBatch(
