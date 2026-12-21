@@ -35,6 +35,10 @@ internal fun shouldDeferBackgroundWork(status: Int): Boolean = status >= 2
 /** Manual model activation is allowed at moderate pressure; severe pressure still blocks allocation. */
 internal fun shouldDeferOrchestratorModelLoad(status: Int): Boolean = status >= 3
 
+/** Resume a deferred batch only when thermal pressure falls below the background-work threshold. */
+internal fun shouldResumeDeferredBackgroundWork(previousStatus: Int, currentStatus: Int): Boolean =
+    shouldDeferBackgroundWork(previousStatus) && !shouldDeferBackgroundWork(currentStatus)
+
 internal fun resolveThermalThreadProfile(
     status: Int,
     defaultGenerationThreads: Int,
