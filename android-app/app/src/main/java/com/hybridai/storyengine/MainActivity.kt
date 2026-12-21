@@ -109,6 +109,7 @@ internal fun projectOrchestratorRecoveryMessages(
             segmentKind = message.segmentKind,
             speakerName = message.speakerName,
             privateReaders = activePrivateReaders
+                .let { readers -> if (readers.isEmpty()) emptyList() else (listOf(story.characterName) + readers).distinct() }
         )
     }
 }
