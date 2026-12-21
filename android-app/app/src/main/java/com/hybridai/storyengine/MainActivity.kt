@@ -704,7 +704,8 @@ class MainActivity : FragmentActivity() {
                             NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(previousMessages[index].text) ->
                             NarratorHistoryPrivacyFilter.removeRepliesForDeletedUserMessage(
                                 messages = previousMessages,
-                                deletedMessageIndex = index
+                                deletedMessageIndex = index,
+                                story = story
                             )
                         else -> previousMessages.filterIndexed { messageIndex, _ -> messageIndex != index }
                     }
