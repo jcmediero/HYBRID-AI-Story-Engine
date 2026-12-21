@@ -25,6 +25,21 @@ class NarrativeRulesTest {
     }
 
     @Test
+    fun routedTurnRejectsRepeatedDialogueBlocksFromTheSameNpc() {
+        val segments = listOf(
+            NarrativeSegment("Murray propone avanzar.", ChatSegmentKind.CHARACTER_DIALOGUE.key, "Murray"),
+            NarrativeSegment("Azazel discrepa.", ChatSegmentKind.CHARACTER_DIALOGUE.key, "Azazel"),
+            NarrativeSegment("Azazel repite la misma postura.", ChatSegmentKind.CHARACTER_DIALOGUE.key, "Azazel"),
+            NarrativeSegment("La discusión continúa.", ChatSegmentKind.NARRATION.key)
+        )
+
+        val result = validateDialogueSpeakerAttribution(segments, listOf("Murray", "Azazel"))
+
+        assertEquals(listOf("Murray", "Azazel", ""), result.segments.map { it.speakerName })
+        assertEquals(listOf("Azazel (bloque repetido)"), result.rejectedSpeakerNames)
+    }
+
+    @Test
     fun emptyAllowedSpeakerListRejectsAllNpcDialogueButKeepsNarration() {
         val segments = listOf(
             NarrativeSegment("No debería hablar.", ChatSegmentKind.CHARACTER_DIALOGUE.key, "Belfish"),
