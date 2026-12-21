@@ -204,8 +204,8 @@ class NarratorHistoryPrivacyFilterTest {
 
         assertEquals(listOf("Azazel"), projected[0].privateReaders)
         assertEquals(listOf("Azazel"), projected[1].privateReaders)
-        assertTrue(projected[0].toOrchestratorTranscript().contains("ALCANCE PRIVADO EXCLUSIVO PARA: Azazel"))
-        assertTrue(projected[1].toOrchestratorTranscript().contains("ALCANCE PRIVADO EXCLUSIVO PARA: Azazel"))
+        assertTrue(projected[0].toOrchestratorTranscript().contains("CONTENIDO PRIVADO: NPC AUTORIZADO Azazel; EL JUGADOR TAMBIÉN LO CONOCE"))
+        assertTrue(projected[1].toOrchestratorTranscript().contains("CONTENIDO PRIVADO: NPC AUTORIZADO Azazel; EL JUGADOR TAMBIÉN LO CONOCE"))
         assertTrue(projected[2].privateReaders.isEmpty())
         assertTrue(projected[3].privateReaders.isEmpty())
         assertFalse(projected[3].toOrchestratorTranscript().contains("ALCANCE PRIVADO"))
@@ -227,7 +227,7 @@ class NarratorHistoryPrivacyFilterTest {
 
         assertEquals(listOf("Azazel"), projected[2].privateReaders)
         assertEquals(listOf("Azazel"), projected[3].privateReaders)
-        assertTrue(projected[3].toOrchestratorTranscript().contains("ALCANCE PRIVADO EXCLUSIVO PARA: Azazel"))
+        assertTrue(projected[3].toOrchestratorTranscript().contains("CONTENIDO PRIVADO: NPC AUTORIZADO Azazel; EL JUGADOR TAMBIÉN LO CONOCE"))
     }
 
     @Test
