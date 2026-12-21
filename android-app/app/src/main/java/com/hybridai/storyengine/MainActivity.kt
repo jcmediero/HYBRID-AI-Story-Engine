@@ -1362,8 +1362,34 @@ class MainActivity : FragmentActivity() {
                     .replace(Regex("""(?is)<think>.*?(?:</think>|$)"""), "")
                     .replace(Regex("""(?i)</?think>"""), "")
                     .trim()
-                val answerParts = splitNarrativeSegments(answer, story)
+                val parsedAnswerParts = splitNarrativeSegments(answer, story)
+                val allowedDialogueSpeakers = NarratorTurnControlContextBuilder.expectedDialogueSpeakerNames(
+                    characters = story.characters,
+                    history = historyBeforeCurrentTurn,
+                    currentAction = latestPlayerAction,
+                    rawCurrentInput = rawCurrentTurnInput,
+                    worldEventBlocks = memoryArchiveForTurn.blocks
+                )
+                val speakerValidation = validateDialogueSpeakerAttribution(
+                    segments = parsedAnswerParts,
+                    allowedSpeakerNames = allowedDialogueSpeakers
+                )
+                val answerParts = speakerValidation.segments
+                if (speakerValidation.rejectedSpeakerNames.isNotEmpty()) {
+                    recordActivity(
+                        story.id,
+                        "Atribución de diálogo rechazada",
+                        "Voces no autorizadas descartadas: ${speakerValidation.rejectedSpeakerNames.joinToString()}; permitidas: ${allowedDialogueSpeakers?.joinToString().orEmpty().ifBlank { "ninguna" }}."
+                    )
+                }
                 val plainAnswer = answerParts.joinToString("\n") { it.text }
+                if (answerParts.isEmpty() && speakerValidation.rejectedSpeakerNames.isNotEmpty()) {
+                    streamingText = ""
+                    streamingStatus = ""
+                    notice = "Respuesta descartada: el modelo atribuyó el diálogo a un personaje distinto del interlocutor autorizado. Puedes volver a intentarlo."
+                    recordActivity(story.id, "Respuesta no guardada", notice)
+                    return@launch
+                }
                 val canonicalAnswer = canonicalNarrativeText(answerParts)
                 val narratorRevealsBackstory = !isOpening && orchestratorLoaded &&
                     Regex("""(?iu)\b(recuerdo|recordó|recordaba|infancia|niñez|de pequeño|de pequeña|años atrás|cuando era niño|cuando era niña|su madre|su padre|su familia|antes de llegar|en el pasado)\b""")
