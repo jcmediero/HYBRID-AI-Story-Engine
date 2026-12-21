@@ -35,8 +35,9 @@ internal data class NarratorPromptBudgetResult(
 }
 
 /**
- * Compacts only optional context and old history. The current player action,
- * direct turn-control rules, and explicit player instructions are never cut.
+ * Compacts optional context and old history. Canonical continuity, the current
+ * player action, direct turn-control rules, and explicit player instructions are
+ * never cut. If they cannot fit after safe compaction, the turn remains unfit.
  *
  * countTokens must use the active model's actual chat template and tokenizer.
  */
@@ -76,16 +77,9 @@ internal object NarratorPromptBudgeter {
             promptTokens = count()
         }
 
-        // Compact canonical continuity, structured memory and identity projections
-        // before removing older dialogue. Current action, turn controls, privacy
-        // boundaries and explicit player instructions remain immutable.
-        while (promptTokens > maxPromptTokens && compactParts.continuity.isNotBlank()) {
-            val reduced = reduceContinuitySection(compactParts.continuity)
-            if (reduced == compactParts.continuity) break
-            compactParts = compactParts.copy(continuity = reduced)
-            trimmedSections.addIfAbsent("continuidad")
-            promptTokens = count()
-        }
+        // Canonical continuity is immutable: it contains the legacy story summary,
+        // protagonist background and canonical lists. Compacting it by character
+        // prefix can silently erase locations, relationships or confirmed facts.
 
         // Memory and identity blocks are ordered by relevance/recipient priority.
         // Preserve the knowledge-boundary rules and the beginning of each projection.
@@ -221,23 +215,6 @@ internal object NarratorPromptBudgeter {
         return listOf(header, lines.joinToString("\n"))
             .filter { it.isNotBlank() }
             .joinToString("\n\n")
-    }
-
-    /**
-     * Canonical continuity is structured as facts/labels followed by descriptive
-     * material. Keep the first non-empty line intact (it carries the canonical
-     * key/value anchor) and compact only the descriptive tail. If there is no
-     * separate tail, fail closed instead of deleting the canonical fact.
-     */
-    private fun reduceContinuitySection(value: String): String {
-        val firstLineEnd = value.indexOf('\n')
-        if (firstLineEnd < 0) return value
-        val canonicalAnchor = value.substring(0, firstLineEnd)
-        val descriptiveTail = value.substring(firstLineEnd + 1).trim()
-        if (descriptiveTail.isBlank()) return value
-        val reducedTail = reducePrefix(descriptiveTail)
-        if (reducedTail == descriptiveTail) return value
-        return if (reducedTail.isBlank()) canonicalAnchor else "$canonicalAnchor\n$reducedTail"
     }
 
     private fun reduceMemorySection(value: String): String {
