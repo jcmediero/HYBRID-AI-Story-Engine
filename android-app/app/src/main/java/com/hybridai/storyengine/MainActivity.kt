@@ -920,26 +920,6 @@ class MainActivity : FragmentActivity() {
                     characters = story.characters,
                     currentAction = rawCurrentTurnInput.ifBlank { latestPlayerAction }
                 )
-                // A manual Continue on a private scene remains inside that same
-                // recipient scope; every other turn must address the exact recipients again.
-                val historyReaderNames = if (isContinuation) {
-                    val lastPlayerAction = historyBeforeCurrentTurn.lastOrNull { it.role == "user" }?.text.orEmpty()
-                    NarratorTurnControlContextBuilder.explicitPrivateInteractionTargetNames(
-                        story.characters,
-                        lastPlayerAction
-                    ).ifEmpty { directlyAddressedNpcNames }
-                } else {
-                    directlyAddressedNpcNames
-                }
-                // Filter private dialogue once, before both history injection and follow-up
-                // anchoring. This prevents a second context path from bypassing the filter.
-                val privacyFilteredHistory = if (isOpening) emptyList() else NarratorHistoryPrivacyFilter.filter(
-                    messages = historyBeforeCurrentTurn,
-                    story = story,
-                    currentDirectlyAddressedCharacterNames = historyReaderNames
-                )
-                val removedPrivateHistoryMessages = historyBeforeCurrentTurn.size - privacyFilteredHistory.size
-                val promptHistoryMessages = privacyFilteredHistory.takeLast(NarratorHistoryContextBuilder.DEFAULT_MAX_MESSAGES)
                 // Preserve user-supplied protagonist background as confirmed canon even when the Orchestrator is not loaded.
                 if (story.characterBackground.isNotBlank() && storyMemory.protagonistBackground.isBlank()) {
                     storyMemory = storyMemory.copy(protagonistBackground = story.characterBackground.take(1200))
@@ -953,6 +933,32 @@ class MainActivity : FragmentActivity() {
                         vault.writeSegmentedStoryMemory(story.id, memoryArchiveForTurn)
                     }
                 }
+                val sceneControlInput = rawCurrentTurnInput.ifBlank {
+                    if (isContinuation) updated.lastOrNull { it.role == "user" }?.text.orEmpty() else ""
+                }
+                // A manual Continue on a private scene remains inside that same recipient
+                // scope, but only if the recipient is still present in the canonical scene.
+                val historyReaderNames = if (isContinuation) {
+                    NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+                        characters = story.characters,
+                        history = updated,
+                        currentAction = latestPlayerAction,
+                        rawCurrentInput = sceneControlInput,
+                        worldEventBlocks = memoryArchiveForTurn.blocks
+                    ).ifEmpty { directlyAddressedNpcNames }
+                } else {
+                    directlyAddressedNpcNames
+                }
+                // Filter private dialogue once, before both history injection and follow-up
+                // anchoring. This prevents a second context path from bypassing the filter.
+                val privacyFilteredHistory = if (isOpening) emptyList() else NarratorHistoryPrivacyFilter.filter(
+                    messages = historyBeforeCurrentTurn,
+                    story = story,
+                    currentDirectlyAddressedCharacterNames = historyReaderNames
+                )
+                val removedPrivateHistoryMessages = historyBeforeCurrentTurn.size - privacyFilteredHistory.size
+                val promptHistoryMessages = privacyFilteredHistory.takeLast(NarratorHistoryContextBuilder.DEFAULT_MAX_MESSAGES)
+
                 // Follow-up references use the same privacy-filtered projection as the
                 // ordinary history. Never let a quoted antecedent bypass access control.
                 val previousTurnNpcReplies =
@@ -969,9 +975,6 @@ class MainActivity : FragmentActivity() {
                     story,
                     if (addUserMessage || replayExistingUserTurn) promptText else latestPlayerAction
                 )
-                val sceneControlInput = rawCurrentTurnInput.ifBlank {
-                    if (isContinuation) updated.lastOrNull { it.role == "user" }?.text.orEmpty() else ""
-                }
                 val sceneCharacterNames = NarratorTurnControlContextBuilder.sceneCharacterNames(
                     characters = story.characters,
                     history = updated,
