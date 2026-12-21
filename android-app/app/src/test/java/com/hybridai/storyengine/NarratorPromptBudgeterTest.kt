@@ -52,7 +52,7 @@ class NarratorPromptBudgeterTest {
             "user" to "RECENT_PLAYER_TURN",
             "assistant" to "RECENT_NPC_REPLY"
         )
-        val continuity = "CANONICAL_LOCATION: throne room " + "c".repeat(500)
+        val continuity = "CANONICAL_LOCATION: throne room\\nDescripción ampliada: " + "c".repeat(500)
         val parts = NarratorPromptParts(
             continuity = continuity,
             selectedMemoryBlocks = "",
@@ -65,7 +65,7 @@ class NarratorPromptBudgeterTest {
                 systemPrompt = "SYSTEM",
                 history = history,
                 parts = parts,
-                maxPromptTokens = 500
+                maxPromptTokens = 440
             ) { system, messages -> system.length + messages.sumOf { it.second.length } }
         }
 
@@ -95,7 +95,7 @@ class NarratorPromptBudgeterTest {
                 systemPrompt = "SYSTEM",
                 history = history,
                 parts = parts,
-                maxPromptTokens = 500
+                maxPromptTokens = 320
             ) { system, messages -> system.length + messages.sumOf { it.second.length } }
         }
 
