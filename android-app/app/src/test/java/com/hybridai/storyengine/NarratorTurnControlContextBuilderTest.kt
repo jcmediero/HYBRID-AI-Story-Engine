@@ -130,6 +130,8 @@ class NarratorTurnControlContextBuilderTest {
             "Liana, ven",
             "Liana, ven conmigo",
             "Liana, entra",
+            "Liana, vuelve",
+            "Liana, regresa",
             "Liana, acompáñame",
             "Liana, únete a nosotros",
             "Liana, acércate"
