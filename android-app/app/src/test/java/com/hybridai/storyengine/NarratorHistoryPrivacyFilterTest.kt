@@ -38,8 +38,9 @@ class NarratorHistoryPrivacyFilterTest {
             story = story,
             currentDirectlyAddressedCharacterNames = listOf("Belfish")
         )
-        assertEquals(2, filtered.size)
+        assertEquals(1, filtered.size)
         assertFalse(filtered.any { it.text.contains("ruta del norte") })
+        assertFalse(filtered.any { it.role == "user" && it.text.contains("secreto al oído") })
     }
 
     @Test
@@ -80,8 +81,9 @@ class NarratorHistoryPrivacyFilterTest {
             story = story,
             currentDirectlyAddressedCharacterNames = listOf("Azazel", "Belfish")
         )
-        assertEquals(2, filtered.size)
+        assertEquals(1, filtered.size)
         assertFalse(filtered.any { it.text.contains("ruta del norte") })
+        assertFalse(filtered.any { it.role == "user" && it.text.contains("secreto al oído") })
     }
 
     @Test
@@ -130,6 +132,25 @@ class NarratorHistoryPrivacyFilterTest {
         assertTrue(filtered.any { it.text.contains("reforzar la muralla") })
     }
     @Test
+    fun privatePlayerPromptIsHiddenFromUnauthorizedNpcButPreservedForItsRecipient() {
+        val privateHistory = listOf(
+            ChatMessage(role = "user", text = "Azazel, recuerda que el rey ha ordenado ocultar el pacto al resto. Dímelo al oído."),
+            ChatMessage(role = "assistant", text = "El pacto sigue oculto.", segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key, speakerName = "Azazel")
+        )
+        val unauthorized = NarratorHistoryPrivacyFilter.filter(
+            messages = privateHistory, story = story,
+            currentDirectlyAddressedCharacterNames = listOf("Belfish")
+        )
+        val authorized = NarratorHistoryPrivacyFilter.filter(
+            messages = privateHistory, story = story,
+            currentDirectlyAddressedCharacterNames = listOf("Azazel")
+        )
+        assertTrue(unauthorized.isEmpty())
+        assertEquals(2, authorized.size)
+        assertTrue(authorized.first().text.contains("ocultar el pacto"))
+    }
+
+        @Test
     fun deletingPrivatePromptAlsoRemovesItsReplyButKeepsLaterPublicTurns() {
         val messages = history() + listOf(
             ChatMessage(role = "user", text = "Belfish, ¿qué opinas de la frontera?"),
