@@ -70,6 +70,31 @@ class CharacterIdentityContextBuilderTest {
     }
 
     @Test
+    fun explicitVoiceProfileIsInjectedOnlyIntoItsOwnCharacterCard() {
+        val murray = StoryCharacterCatalog.create(
+            "story-1", "Murray", "General pragmático", "Veterano de frontera",
+            "Frases breves, vocabulario militar y respuestas prácticas; humor seco."
+        )!!
+        val liana = StoryCharacterCatalog.create(
+            "story-1", "Liana", "Consejera", "Elfa diplomática",
+            "Frases fluidas, ironía sutil y preguntas incisivas."
+        )!!
+        val context = CharacterIdentityContextBuilder.build(
+            characters = listOf(murray, liana),
+            archive = SegmentedStoryMemory(),
+            personality = CharacterPersonalityMemory(),
+            activeCharacterNames = listOf("Murray", "Liana")
+        )
+
+        val murrayCard = context.substringAfter("PERSONAJE · Murray").substringBefore("PERSONAJE · Liana")
+        val lianaCard = context.substringAfter("PERSONAJE · Liana")
+        assertTrue(murrayCard.contains("vocabulario militar"))
+        assertFalse(murrayCard.contains("ironía sutil"))
+        assertTrue(lianaCard.contains("ironía sutil"))
+        assertFalse(lianaCard.contains("vocabulario militar"))
+    }
+
+    @Test
     fun resolvesActiveAliasesAndDoesNotInjectInactiveCharacters() {
         val character = StoryCharacterCatalog.create(
             "story-1", "Lía", "Exploradora", "Viajó al norte."
