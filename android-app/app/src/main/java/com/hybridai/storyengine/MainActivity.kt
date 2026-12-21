@@ -1008,7 +1008,8 @@ class MainActivity : FragmentActivity() {
                 val rawCurrentTurnInput = if (addUserMessage || replayExistingUserTurn) promptText else ""
                 val directlyAddressedNpcNames = NarratorTurnControlContextBuilder.directlyAddressedCharacterNames(
                     characters = story.characters,
-                    currentAction = rawCurrentTurnInput.ifBlank { latestPlayerAction }
+                    currentAction = rawCurrentTurnInput.ifBlank { latestPlayerAction },
+                    rawCurrentInput = rawCurrentTurnInput
                 )
                 // Preserve user-supplied protagonist background as confirmed canon even when the Orchestrator is not loaded.
                 if (story.characterBackground.isNotBlank() && storyMemory.protagonistBackground.isBlank()) {
