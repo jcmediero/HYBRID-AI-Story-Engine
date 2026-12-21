@@ -129,4 +129,36 @@ class NarratorHistoryPrivacyFilterTest {
         assertFalse(filtered.any { it.text.contains("ruta del norte") })
         assertTrue(filtered.any { it.text.contains("reforzar la muralla") })
     }
+    @Test
+    fun deletingPrivatePromptAlsoRemovesItsReplyButKeepsLaterPublicTurns() {
+        val messages = history() + listOf(
+            ChatMessage(role = "user", text = "Belfish, ¿qué opinas de la frontera?"),
+            ChatMessage(
+                role = "assistant", text = "Propongo reforzar la muralla norte.",
+                segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key,
+                speakerName = "Belfish", speakerId = "belfish"
+            )
+        )
+        val updated = NarratorHistoryPrivacyFilter.removeRepliesForDeletedUserMessage(
+            messages = messages, deletedMessageIndex = 1, story = story
+        )
+        assertFalse(updated.any { it.text.contains("ruta del norte") })
+        assertTrue(updated.any { it.text.contains("Belfish, ¿qué opinas") })
+        assertTrue(updated.any { it.text.contains("reforzar la muralla") })
+    }
+
+    @Test
+    fun deletingPublicPromptDoesNotDeleteItsAssistantReply() {
+        val messages = listOf(
+            ChatMessage(role = "user", text = "Azazel, informa sobre la frontera."),
+            ChatMessage(role = "assistant", text = "La frontera está tranquila."),
+            ChatMessage(role = "user", text = "Belfish, ¿qué opinas?")
+        )
+        val updated = NarratorHistoryPrivacyFilter.removeRepliesForDeletedUserMessage(
+            messages = messages, deletedMessageIndex = 0, story = story
+        )
+        assertTrue(updated.any { it.text.contains("La frontera está tranquila") })
+        assertEquals(2, updated.size)
+    }
+
 }
