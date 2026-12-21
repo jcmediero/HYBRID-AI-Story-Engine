@@ -663,7 +663,8 @@ data class SegmentedStoryMemory(
                 val correctedEvent = correction.worldEvent ?: return false
                 // A correction must name the exact source event it replaces. Titles are
                 // descriptive labels, not identities: two independent events can share one.
-                return correctedEvent.supersedesSourceSequence == previousEvent.sourceSequence
+                return correctedEvent.supersedesSourceSequence == previousEvent.sourceSequence &&
+                    correctedEvent.supersedesSourceOffset == previousEvent.sourceOffset
             }
             val supersededPrevious = previous.blocks.filter { old ->
                 corrections.any { correction -> isSuperseded(old, correction) }
