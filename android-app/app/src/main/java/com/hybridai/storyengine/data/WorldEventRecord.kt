@@ -21,7 +21,9 @@ data class WorldEventRecord(
     val scenePresence: String = "unknown",
     val evidence: String,
     /** Exact earlier event sequence this correction replaces; never infer from title alone. */
-    val supersedesSourceSequence: Long? = null
+    val supersedesSourceSequence: Long? = null,
+    /** Exact character offset of the superseded evidence within that source message. */
+    val supersedesSourceOffset: Int? = null
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("source_sequence", sourceSequence)
@@ -33,7 +35,10 @@ data class WorldEventRecord(
         .put("story_time", storyTime)
         .put("scene_presence", scenePresence)
         .put("evidence", evidence)
-        .apply { supersedesSourceSequence?.let { put("supersedes_source_sequence", it) } }
+        .apply {
+            supersedesSourceSequence?.let { put("supersedes_source_sequence", it) }
+            supersedesSourceOffset?.let { put("supersedes_source_offset", it) }
+        }
 
     /** Bind the model's cited event to the exact pending message that supports it. */
     internal fun bindTo(message: RecoveryMessage): WorldEventRecord? {
@@ -62,10 +67,12 @@ data class WorldEventRecord(
         if (storyTime.length > MAX_STORY_TIME_CHARS) return false
         if (scenePresence !in SCENE_PRESENCE_STATES) return false
         if (sourceRole.isNotBlank() && sourceRole !in SOURCE_ROLES) return false
-        if (supersedesSourceSequence != null &&
+        if ((supersedesSourceSequence == null) != (supersedesSourceOffset == null)) return false
+        if (supersedesSourceSequence != null && supersedesSourceOffset != null &&
             (category.trim().lowercase() !in setOf("event", "chronology") ||
                 state != "corrected" || supersedesSourceSequence <= 0L ||
-                supersedesSourceSequence >= sourceSequence)
+                supersedesSourceOffset < 0 || supersedesSourceSequence > sourceSequence ||
+                (supersedesSourceSequence == sourceSequence && supersedesSourceOffset >= sourceOffset))
         ) return false
         if (state == "provisional" && confidence == "confirmed") return false
         if (state == "provisional" && scenePresence != "unknown") return false
@@ -138,6 +145,11 @@ data class WorldEventRecord(
             val supersedesSourceSequence = supersedes?.toLong()?.also { value ->
                 require(supersedes.toDouble().isFinite() && supersedes.toDouble() == value.toDouble() && value > 0L)
             }
+            val supersedesOffset = json.opt("supersedes_source_offset") as? Number
+            val supersedesSourceOffset = supersedesOffset?.toInt()?.also { value ->
+                require(supersedesOffset.toDouble().isFinite() && supersedesOffset.toDouble() == value.toDouble() && value >= 0)
+            }
+            require((supersedesSourceSequence == null) == (supersedesSourceOffset == null))
             WorldEventRecord(
                 sourceSequence = sourceSequence,
                 sourceRole = "",
@@ -148,7 +160,8 @@ data class WorldEventRecord(
                 storyTime = storyTime,
                 scenePresence = scenePresence,
                 evidence = evidence,
-                supersedesSourceSequence = supersedesSourceSequence
+                supersedesSourceSequence = supersedesSourceSequence,
+                supersedesSourceOffset = supersedesSourceOffset
             )
         }.getOrNull()
 
@@ -173,6 +186,12 @@ data class WorldEventRecord(
             require(!json.has("supersedes_source_sequence") || supersedes != null) {
                 "La secuencia del acontecimiento sustituido no es válida."
             }
+            val supersedesOffset = json.opt("supersedes_source_offset") as? Number
+            val supersedesSourceOffset = supersedesOffset?.toInt()?.also { value ->
+                require(supersedesOffset.toDouble().isFinite() && supersedesOffset.toDouble() == value.toDouble() && value >= 0)
+            }
+            require((supersedesSourceSequence == null) == (supersedesSourceOffset == null))
+            require(!json.has("supersedes_source_offset") || supersedesOffset != null)
             WorldEventRecord(
                 sourceSequence = sourceSequence,
                 sourceRole = sourceRole,
@@ -183,7 +202,8 @@ data class WorldEventRecord(
                 storyTime = json.optString("story_time").trim(),
                 scenePresence = json.optString("scene_presence").trim().lowercase(),
                 evidence = json.optString("evidence").trim(),
-                supersedesSourceSequence = supersedesSourceSequence
+                supersedesSourceSequence = supersedesSourceSequence,
+                supersedesSourceOffset = supersedesSourceOffset
             )
         }.getOrNull()
     }
