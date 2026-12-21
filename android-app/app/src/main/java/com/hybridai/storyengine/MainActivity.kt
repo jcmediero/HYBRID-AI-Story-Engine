@@ -1893,7 +1893,7 @@ class MainActivity : FragmentActivity() {
                 }
             },
             onSaveCharacter = { candidate ->
-                if (busy || activeStory?.id != currentStory.id) {
+                if (busy || orchestratorActive || activeStory?.id != currentStory.id) {
                     "La historia está ocupada. Inténtalo de nuevo cuando termine la generación."
                 } else {
                     val result = StoryCharacterCatalog.upsert(
@@ -1918,7 +1918,7 @@ class MainActivity : FragmentActivity() {
                 }
             },
             onDeleteCharacter = { characterId ->
-                if (!busy && activeStory?.id == currentStory.id) {
+                if (!busy && !orchestratorActive && activeStory?.id == currentStory.id) {
                     val updatedStory = currentStory.copy(
                         characters = currentStory.characters.filterNot { it.id == characterId }
                     )

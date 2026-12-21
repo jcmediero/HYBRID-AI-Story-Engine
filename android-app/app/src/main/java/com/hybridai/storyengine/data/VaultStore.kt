@@ -170,8 +170,10 @@ class VaultStore(context: Context) {
         return array.toString()
     }
 
-    fun writeStories(stories: List<Story>) = synchronized(memoryUpdateLock) {
-        preferences.edit().putString("stories", encrypt(encodeStories(stories))).commit()
+    fun writeStories(stories: List<Story>) {
+        synchronized(memoryUpdateLock) {
+            preferences.edit().putString("stories", encrypt(encodeStories(stories))).commit()
+        }
     }
 
     fun deleteStory(storyId: String) = synchronized(memoryUpdateLock) {
