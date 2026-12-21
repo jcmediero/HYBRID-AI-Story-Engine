@@ -1065,7 +1065,17 @@ class MainActivity : FragmentActivity() {
                 // User messages are preserved verbatim (apart from meta-only parentheticals).
                 val seenAssistantSentences = mutableSetOf<String>()
                 var removedRepeatedAssistantSentences = 0
-                val sanitizedHistory = if (isOpening) emptyList() else promptHistoryMessages.asReversed().mapNotNull { message ->
+                // Private NPC replies remain in the canonical archive, but are projected
+                // only when the current turn addresses exactly the same private recipient set.
+                // This closes the history path that could re-expose a whisper after memory filtering.
+                val privacyFilteredHistory = if (isOpening) emptyList() else NarratorHistoryPrivacyFilter.filter(
+                    messages = promptHistoryMessages,
+                    story = story,
+                    currentDirectlyAddressedCharacterNames = directlyAddressedNpcNames,
+                    worldEventBlocks = memoryArchiveForTurn.blocks
+                )
+                val removedPrivateHistoryMessages = promptHistoryMessages.size - privacyFilteredHistory.size
+                val sanitizedHistory = if (isOpening) emptyList() else privacyFilteredHistory.asReversed().mapNotNull { message ->
                     val content = if (message.role == "user") {
                         removePersonalityOnlyParentheticalInstructions(message.text)
                     } else {
@@ -1293,6 +1303,7 @@ class MainActivity : FragmentActivity() {
                         .append("; total=")
                         .append(narratorPrompt.length)
                         .append(".\n")
+                    append("Privacidad del historial: mensajes privados de NPC excluidos de esta proyección=$removedPrivateHistoryMessages.\\n")
                     append("Consulta de recuperación: ${sceneLookupText.length} caracteres; acción de jugador usada=${sceneLookupAction.length}; diálogo NPC tipado del turno previo=${previousTurnNpcReplies.sumOf { it.second.length }} caracteres. Este antecedente solo se usa para resolver preguntas de seguimiento y no para seleccionar memoria.\n")
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, plainAnswer, 8)}; por fuente real=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre fuentes reales (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")

@@ -1,0 +1,97 @@
+package com.hybridai.storyengine
+
+import com.hybridai.storyengine.data.ChatMessage
+import com.hybridai.storyengine.data.ChatSegmentKind
+import com.hybridai.storyengine.data.Story
+import com.hybridai.storyengine.data.StoryCharacter
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class NarratorHistoryPrivacyFilterTest {
+    private val azazel = StoryCharacter(id = "azazel", name = "Azazel")
+    private val belfish = StoryCharacter(id = "belfish", name = "Belfish", aliases = listOf("Bel"))
+    private val story = Story(
+        title = "Test",
+        premise = "",
+        characterName = "Alexander",
+        characters = listOf(azazel, belfish)
+    )
+
+    private fun history(): List<ChatMessage> = listOf(
+        ChatMessage(role = "user", text = "Azazel y Belfish están presentes."),
+        ChatMessage(role = "user", text = "Azazel, dime un secreto al oído para que nadie más lo oiga."),
+        ChatMessage(
+            role = "assistant",
+            text = "La ruta del norte está comprometida.",
+            segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key,
+            speakerName = "Azazel",
+            speakerId = "azazel"
+        )
+    )
+
+    @Test
+    fun privateNpcReplyIsHiddenWhenAnotherNpcIsAddressed() {
+        val filtered = NarratorHistoryPrivacyFilter.filter(
+            messages = history(),
+            story = story,
+            currentDirectlyAddressedCharacterNames = listOf("Belfish")
+        )
+        assertEquals(2, filtered.size)
+        assertFalse(filtered.any { it.text.contains("ruta del norte") })
+    }
+
+    @Test
+    fun privateNpcReplyRemainsAvailableWhenOnlyItsRecipientIsAddressed() {
+        val filtered = NarratorHistoryPrivacyFilter.filter(
+            messages = history(),
+            story = story,
+            currentDirectlyAddressedCharacterNames = listOf("Azazel")
+        )
+        assertEquals(3, filtered.size)
+        assertTrue(filtered.last().text.contains("ruta del norte"))
+    }
+
+    @Test
+    fun privateNpcReplyIsHiddenWhenRecipientAndAnotherNpcAreAddressedTogether() {
+        val filtered = NarratorHistoryPrivacyFilter.filter(
+            messages = history(),
+            story = story,
+            currentDirectlyAddressedCharacterNames = listOf("Azazel", "Belfish")
+        )
+        assertEquals(2, filtered.size)
+        assertFalse(filtered.any { it.text.contains("ruta del norte") })
+    }
+
+    @Test
+    fun recognizesExplicitNoOneMustHearPhrasingWithoutAlOidoKeyword() {
+        assertTrue(
+            NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(
+                "Azazel, dime algo para que nadie más lo oiga."
+            )
+        )
+        assertTrue(
+            NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(
+                "Azazel, cuéntamelo sin que los demás lo escuchen."
+            )
+        )
+    }
+
+    @Test
+    fun doesNotHidePublicNpcDialogueFromTheSameTurn() {
+        val messages = history().dropLast(1) + ChatMessage(
+            role = "assistant",
+            text = "Belfish pide atacar de inmediato.",
+            segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key,
+            speakerName = "Belfish",
+            speakerId = "belfish"
+        )
+        val filtered = NarratorHistoryPrivacyFilter.filter(
+            messages = messages,
+            story = story,
+            currentDirectlyAddressedCharacterNames = listOf("Belfish")
+        )
+        assertTrue(filtered.any { it.text.contains("pide atacar") })
+    }
+}

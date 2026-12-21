@@ -94,7 +94,7 @@ internal object NarratorTurnControlContextBuilder {
     private val WHITESPACE_PATTERN = Regex("\\s+")
 
     private val PRIVATE_INTERACTION_PATTERN = Regex(
-        "\\b(?:al oido|en privado|en secreto|a solas|en voz baja|susurra|susurrando|confidencial|confidencialmente|que nadie mas escuche|que nadie oiga|que nadie escuche|sin que los demas escuchen|sin que nadie escuche|sin que nadie se entere|no quiero que los demas oigan)\\b"
+        "\\b(?:al oido|en privado|en secreto|a solas|en voz baja|susurra|susurrando|confidencial|confidencialmente|que nadie mas escuche|que nadie oiga|que nadie escuche|que nadie(?: mas)? lo (?:oiga|escuche)|para que nadie(?: mas)? lo (?:oiga|escuche)|sin que nadie(?: mas)? lo (?:oiga|escuche)|sin que los demas lo (?:oigan|escuchen)|que los demas no se enteren|para que los demas no se enteren|sin que los demas se enteren|sin que los demas escuchen|sin que nadie escuche|sin que nadie se entere|no quiero que los demas oigan)\\b"
     )
     private val PRIVATE_REFERENCE_PATTERN = Regex(
         "\\b(?:haz lo mism[ol]|hazlo igual|haz lo mismo que|lo mismo que antes|igual que antes|de la misma forma|del mismo modo|tambien tu|tu tambien|como antes|repitelo|repite lo mismo|haz lo que hizo)\\b"
@@ -153,7 +153,7 @@ internal object NarratorTurnControlContextBuilder {
         } ?: currentAction
         val addressed = directlyAddressedCharacters(addressingText, preparedCharacters, allNames)
             .filter { presence[it.character.id] != false }
-        val privateIntentInCurrentAction = PRIVATE_INTERACTION_PATTERN.containsMatchIn(normalize(addressingText))
+        val privateIntentInCurrentAction = hasExplicitPrivateIntent(addressingText)
         val privateRecipients = when {
             privateIntentInCurrentAction && addressed.isNotEmpty() -> addressed.map { it.character.name }
             privateInteractionRecipients.isNotEmpty() -> privateInteractionRecipients.distinct()
@@ -434,6 +434,37 @@ internal object NarratorTurnControlContextBuilder {
             .sortedBy(::firstMentionPosition)
     }
 
+
+    fun hasExplicitPrivateIntent(text: String): Boolean {
+        val addressingText = Regex("""\([^()]*\)""").replace(text, " ")
+            .replace(WHITESPACE_PATTERN, " ").trim()
+        return PRIVATE_INTERACTION_PATTERN.containsMatchIn(normalize(addressingText))
+    }
+
+    /**
+     * Resolves explicitly whispered-to characters without assuming that a name
+     * mentioned in the sentence is a recipient. Unlike the scene projection,
+     * this does not assert that the character is physically present.
+     */
+    fun explicitPrivateInteractionTargetNames(
+        characters: List<StoryCharacter>,
+        currentAction: String
+    ): List<String> {
+        val addressingText = Regex("""\([^()]*\)""").replace(currentAction, " ")
+            .replace(WHITESPACE_PATTERN, " ").trim()
+        if (!PRIVATE_INTERACTION_PATTERN.containsMatchIn(normalize(addressingText))) return emptyList()
+        val prepared = characters.map { character ->
+            PreparedCharacter(
+                character = character,
+                names = character.names().mapNotNull(::prepareName).distinctBy { it.normalized }
+            )
+        }
+        val allNames = prepared.flatMap { it.names }
+        return directlyAddressedCharacters(addressingText, prepared, allNames)
+            .map { it.character.name }
+            .distinct()
+    }
+
     fun privateInteractionTargetNames(
         characters: List<StoryCharacter>,
         history: List<ChatMessage>,
@@ -445,7 +476,7 @@ internal object NarratorTurnControlContextBuilder {
         val addressingText = Regex("""\([^()]*\)""").replace(text, " ")
             .replace(WHITESPACE_PATTERN, " ").trim()
         val normalizedCurrentText = normalize(addressingText)
-        val explicitPrivateIntent = PRIVATE_INTERACTION_PATTERN.containsMatchIn(normalizedCurrentText)
+        val explicitPrivateIntent = hasExplicitPrivateIntent(addressingText)
         val prepared = characters.map { character ->
             PreparedCharacter(
                 character = character,
