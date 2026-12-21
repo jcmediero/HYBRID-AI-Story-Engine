@@ -3,7 +3,7 @@ package com.hybridai.storyengine.data
 /** Compact incremental contract for the small on-device Orchestrator. */
 internal object OrchestratorPromptInstructions {
     fun toPromptText(): String =
-        "Continuidad, no escenas; pendientes, no rumores. NPC solo saben lo aprendido: known_by=testigos/receptores explícitos; presencia no prueba conocimiento; secretos no se comparten por proximidad. " +
+        "Continuidad, no escenas; pendientes, no rumores. NPC saben lo aprendido: known_by=testigos/receptores explícitos; presencia no prueba conocimiento; secretos no se comparten por proximidad. " +
         "character=ficha; world/event/chronology/location/plot/protagonist: known_by vacío=público; lista=lectores. relationship/secret/knowledge privados: owner=sujeto, known_by=lectores; vacío=nadie. " +
         "Susurro: owner=emisor; known_by=emisor+destinatario explícito; nunca presentes por proximidad. " +
         "Sin razonamiento ni explicación: solo JSON. " +
