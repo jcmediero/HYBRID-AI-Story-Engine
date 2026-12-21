@@ -183,6 +183,28 @@ class OrchestratorRecoveryPlannerTest {
     }
 
     @Test
+    fun privateRecipientScopeIsSerializedIntoEveryRecoveryTranscript() {
+        val privateMessage = RecoveryMessage(
+            sequence = 7L,
+            role = "assistant",
+            text = "El pacto sigue oculto.",
+            segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key,
+            speakerName = "Azazel",
+            privateReaders = listOf("Azazel")
+        )
+        val publicMessage = RecoveryMessage(8L, "user", "¿Qué hacemos ahora?")
+
+        assertEquals(
+            "[MENSAJE #7] [ALCANCE PRIVADO EXCLUSIVO PARA: Azazel] DIÁLOGO DE Azazel: El pacto sigue oculto.",
+            privateMessage.toOrchestratorTranscript()
+        )
+        assertEquals(
+            "[MENSAJE #8] JUGADOR: ¿Qué hacemos ahora?",
+            publicMessage.toOrchestratorTranscript()
+        )
+    }
+
+    @Test
     fun omittedMetaAsideDoesNotConsumeOrchestratorCharacterBudget() {
         val history = listOf(
             RecoveryMessage(
