@@ -45,14 +45,14 @@ class NarratorPromptBudgeterTest {
     }
 
     @Test
-    fun compactsCanonicalContinuityBeforeRemovingOlderDialogue() {
+    fun canonicalContinuityIsNeverCompactedWhenTheFourMessageFloorPreventsPruning() {
         val history = listOf(
-            "user" to "OLDER_PLAYER_TURN " + "u".repeat(80),
-            "assistant" to "OLDER_NPC_REPLY " + "r".repeat(80),
             "user" to "RECENT_PLAYER_TURN",
-            "assistant" to "RECENT_NPC_REPLY"
+            "assistant" to "RECENT_NPC_REPLY",
+            "user" to "LATEST_PLAYER_TURN",
+            "assistant" to "LATEST_NPC_REPLY"
         )
-        val continuity = "CANONICAL_LOCATION: throne room\nDescripción ampliada: " + "c".repeat(500)
+        val continuity = "RESUMEN: La ciudad está rodeada.\nLUGARES:\n- Fortaleza norte\nHECHOS CANÓNICOS:\n- Murray descubrió una emboscada."
         val parts = NarratorPromptParts(
             continuity = continuity,
             selectedMemoryBlocks = "",
@@ -65,15 +65,50 @@ class NarratorPromptBudgeterTest {
                 systemPrompt = "SYSTEM",
                 history = history,
                 parts = parts,
-                maxPromptTokens = 440
+                maxPromptTokens = 100
+            ) { system, messages -> system.length + messages.sumOf { it.second.length } }
+        }
+
+        assertFalse(result.fits)
+        assertEquals(continuity, result.parts.continuity)
+        assertEquals(history, result.history)
+        assertTrue(result.parts.continuity.contains("LUGARES:"))
+        assertTrue(result.parts.continuity.contains("HECHOS CANÓNICOS:"))
+    }
+
+    @Test
+    fun removesOldestHistoryBeforeTouchingCanonicalContinuity() {
+        val history = listOf(
+            "user" to "OLDER_PLAYER_TURN " + "u".repeat(80),
+            "assistant" to "OLDER_NPC_REPLY " + "r".repeat(80),
+            "user" to "MIDDLE_PLAYER_TURN",
+            "assistant" to "MIDDLE_NPC_REPLY",
+            "user" to "RECENT_PLAYER_TURN",
+            "assistant" to "RECENT_NPC_REPLY"
+        )
+        val continuity = "RESUMEN: La ciudad está rodeada.\nLUGARES:\n- Fortaleza norte\nHECHOS CANÓNICOS:\n- Murray descubrió una emboscada."
+        val parts = NarratorPromptParts(
+            continuity = continuity,
+            selectedMemoryBlocks = "",
+            identities = "",
+            turnDirective = "DIRECT SPEAKER: Murray",
+            playerAction = "Murray, responde."
+        )
+        val fullLength = "SYSTEM".length + history.sumOf { it.second.length } + parts.buildMessage().length
+        val oldestTurnLength = history.take(2).sumOf { it.second.length }
+        val result = kotlinx.coroutines.runBlocking {
+            NarratorPromptBudgeter.fit(
+                systemPrompt = "SYSTEM",
+                history = history,
+                parts = parts,
+                maxPromptTokens = fullLength - oldestTurnLength + 1
             ) { system, messages -> system.length + messages.sumOf { it.second.length } }
         }
 
         assertTrue(result.fits)
-        assertTrue(result.trimmedSections.contains("continuidad"))
-        assertTrue(result.parts.continuity.contains("CANONICAL_LOCATION"))
-        assertEquals(history, result.history)
-        assertEquals(0, result.removedHistoryMessages)
+        assertEquals(continuity, result.parts.continuity)
+        assertEquals(2, result.removedHistoryMessages)
+        assertEquals(history.drop(2), result.history)
     }
 
     @Test
