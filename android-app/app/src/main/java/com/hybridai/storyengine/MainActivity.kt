@@ -417,7 +417,11 @@ class MainActivity : FragmentActivity() {
                         ).filter { it.isNotBlank() }.distinct(),
                     maxChars = 500
                 )
-                val instructions = OrchestratorPromptInstructions.toPromptText()
+                val existingCharacterRoster = story.characters.joinToString("; ") { character ->
+                    character.name + if (character.aliases.isEmpty()) "" else " (${character.aliases.joinToString(", ")})"
+                }.take(360).ifBlank { "ninguno" }
+                val instructions = OrchestratorPromptInstructions.toPromptText() +
+                    "\nFICHAS EXISTENTES (no duplicar; los alias son la misma identidad): " + existingCharacterRoster
                 val orchestratorContextWindow = engine.contextWindow(EngineRole.ORCHESTRATOR)
                 val orchestratorOutputReserve = engine.maxGenerationTokens(EngineRole.ORCHESTRATOR)
                 val orchestratorPromptLimit = (
@@ -1502,7 +1506,11 @@ class MainActivity : FragmentActivity() {
                                 ).filter { it.isNotBlank() }.distinct(),
                             maxChars = 600
                         )
-                        val memoryInstructions = OrchestratorPromptInstructions.toPromptText()
+                        val existingCharacterRoster = story.characters.joinToString("; ") { character ->
+                            character.name + if (character.aliases.isEmpty()) "" else " (${character.aliases.joinToString(", ")})"
+                        }.take(360).ifBlank { "ninguno" }
+                        val memoryInstructions = OrchestratorPromptInstructions.toPromptText() +
+                            "\nFICHAS EXISTENTES (no duplicar; los alias son la misma identidad): " + existingCharacterRoster
                         val orchestratorContextWindow = engine.contextWindow(EngineRole.ORCHESTRATOR)
                         val orchestratorOutputReserve = engine.maxGenerationTokens(EngineRole.ORCHESTRATOR)
                         val orchestratorPromptLimit = (

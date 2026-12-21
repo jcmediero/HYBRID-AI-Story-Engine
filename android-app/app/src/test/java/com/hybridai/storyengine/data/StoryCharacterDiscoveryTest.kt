@@ -82,6 +82,24 @@ class StoryCharacterDiscoveryTest {
     }
 
     @Test
+    fun accentVariantsResolveToTheExistingCanonicalIdentity() {
+        val accented = Story(
+            title = "Test",
+            premise = "",
+            id = "story-1",
+            characterName = "Alexander",
+            characters = listOf(StoryCharacterCatalog.create("story-1", "Lía")!!)
+        )
+        val raw = candidate(name = "Lia").replace("Liana entra en la sala.", "Lia entra en la sala.")
+        val updated = StoryCharacterDiscovery.apply(accented, raw, listOf(
+            RecoveryMessage(2L, "assistant", "Lia entra en la sala.", segmentKind = ChatSegmentKind.NARRATION.key)
+        ))
+        assertEquals(1, updated.characters.size)
+        assertEquals("Lía", updated.characters.single().name)
+        assertTrue(updated.characters.single().aliases.contains("Lia"))
+    }
+
+    @Test
     fun rejectsEvidenceThatDoesNotOccurInTheReferencedSourceMessage() {
         val raw = candidate().replace("Liana entra en la sala.", "Liana es la reina.")
         val unchanged = StoryCharacterDiscovery.apply(story, raw, source)

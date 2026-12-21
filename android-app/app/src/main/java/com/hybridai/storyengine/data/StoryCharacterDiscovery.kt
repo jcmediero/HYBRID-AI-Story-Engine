@@ -2,6 +2,8 @@ package com.hybridai.storyengine.data
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.Normalizer
+import java.util.Locale
 
 /**
  * Converts evidence-backed Orchestrator discoveries into provisional canonical NPC records.
@@ -47,11 +49,8 @@ internal object StoryCharacterDiscovery {
             .distinctBy(StoryCharacterCatalog::normalizeName)
 
         val protagonistKeys = listOf(story.characterName, story.narratorCharacterName)
-            .map(StoryCharacterCatalog::normalizeName).filter { it.isNotBlank() }.toSet()
-        if (normalizedName in protagonistKeys || aliases.any {
-                StoryCharacterCatalog.normalizeName(it) in protagonistKeys
-            }
-        ) return story
+            .map(::identityKey).filter { it.isNotBlank() }.toSet()
+        if (identityKey(name) in protagonistKeys || aliases.any { identityKey(it) in protagonistKeys }) return story
         val explicitUserIntroduction = Regex(
             "\\b(presenta|introduce|crea|entra|se llama|su nombre es|aparece en escena|aparece ante)\\b",
             RegexOption.IGNORE_CASE
@@ -63,9 +62,10 @@ internal object StoryCharacterDiscovery {
         if (source.role == "user" && !explicitUserIntroduction) return story
         if (source.role == "assistant" && !speakerMatches && !narratedAction) return story
 
-        val matchingIds = (listOf(name) + aliases)
-            .mapNotNull { StoryCharacterCatalog.resolveId(story, it) }
-            .distinct()
+        val candidateIdentityKeys = (listOf(name) + aliases).map(::identityKey).filter { it.isNotBlank() }.toSet()
+        val matchingIds = story.characters.filter { character ->
+            (listOf(character.name) + character.aliases).any { identityKey(it) in candidateIdentityKeys }
+        }.map { it.id }.distinct()
         if (matchingIds.size > 1) return story
         val existingId = matchingIds.singleOrNull()
         if (existingId != null) {
@@ -103,4 +103,11 @@ internal object StoryCharacterDiscovery {
         ) ?: return story
         return StoryCharacterCatalog.upsert(story, created).story ?: story
     }
+
+    /** Accent-insensitive matching is safe for identity resolution; fuzzy spelling guesses are not. */
+    private fun identityKey(value: String): String =
+        Normalizer.normalize(value.trim(), Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+            .lowercase(Locale.ROOT)
+            .replace(Regex("\\s+"), " ")
 }
