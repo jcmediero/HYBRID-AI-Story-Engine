@@ -154,6 +154,37 @@ class NarratorHistoryPrivacyFilterTest {
     }
 
     @Test
+    fun inheritedPrivateFollowUpAndReplyAreHiddenFromOtherNpc() {
+        val messages = listOf(
+            ChatMessage(role = "user", text = "Azazel, dime algo al oído."),
+            ChatMessage(
+                role = "assistant", text = "La ruta norte está comprometida.",
+                segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key, speakerName = "Azazel", speakerId = "azazel"
+            ),
+            ChatMessage(role = "user", text = "Azazel, haz lo mismo que antes."),
+            ChatMessage(
+                role = "assistant", text = "El emisario trabaja para el enemigo.",
+                segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key, speakerName = "Azazel", speakerId = "azazel"
+            )
+        )
+
+        val unauthorized = NarratorHistoryPrivacyFilter.filter(
+            messages = messages,
+            story = story,
+            currentDirectlyAddressedCharacterNames = listOf("Belfish")
+        )
+        val authorized = NarratorHistoryPrivacyFilter.filter(
+            messages = messages,
+            story = story,
+            currentDirectlyAddressedCharacterNames = listOf("Azazel")
+        )
+
+        assertFalse(unauthorized.any { it.text.contains("ruta norte") || it.text.contains("emisario") })
+        assertEquals(4, authorized.size)
+        assertTrue(authorized.any { it.text.contains("emisario trabaja") })
+    }
+
+    @Test
     fun deletingPrivatePromptAlsoRemovesItsReplyButKeepsLaterPublicTurns() {
         val messages = history() + listOf(
             ChatMessage(role = "user", text = "Belfish, ¿qué opinas de la frontera?"),
