@@ -128,12 +128,12 @@ data class NarrativeMemory(
         // Accept only an explicit, compact correction that names both entities.
         // This records a distinction, never an alias or an automatic character merge.
         val distinctionPattern = Regex(
-            """(?iu)\\b([\\p{L}][\\p{L}'-]{1,30})\\s+es\\s+((?:el|la|un|una)\\s+[\\p{L}][\\p{L}' -]{1,35})\\s*,?\\s*(?:no\\s*es|noes|nones)\\s+([\\p{L}][\\p{L}'-]{1,30})\\b"""
+            """(?iu)\${token}([\${token}{L}][\${token}{L}'-]{1,30})\${token}+es\${token}+((?:el|la|un|una)\${token}+[\${token}{L}][\${token}{L}' -]{1,35})\${token}*,?\${token}*(?:no\${token}*es|noes|nones)\${token}+([\${token}{L}][\${token}{L}'-]{1,30})\${token}"""
         )
         val corrections = identityCorrections.toMutableList()
         distinctionPattern.findAll(text).forEach { match ->
             val subject = match.groupValues[1].trim()
-            val description = match.groupValues[2].trim().replace(Regex("""\\s+"""), " ")
+            val description = match.groupValues[2].trim().replace(Regex("""\${token}+"""), " ")
             val other = match.groupValues[3].trim()
             if (!subject.equals(other, ignoreCase = true)) {
                 val correction = "$subject es $description; no es $other."
