@@ -45,12 +45,45 @@ class NarratorPromptBudgeterTest {
     }
 
     @Test
+    fun compactsCanonicalContinuityBeforeRemovingOlderDialogue() {
+        val history = listOf(
+            "user" to "OLDER_PLAYER_TURN " + "u".repeat(80),
+            "assistant" to "OLDER_NPC_REPLY " + "r".repeat(80),
+            "user" to "RECENT_PLAYER_TURN",
+            "assistant" to "RECENT_NPC_REPLY"
+        )
+        val continuity = "CANONICAL_LOCATION: throne room " + "c".repeat(500)
+        val parts = NarratorPromptParts(
+            continuity = continuity,
+            selectedMemoryBlocks = "",
+            identities = "",
+            turnDirective = "DIRECT SPEAKER: Murray",
+            playerAction = "Murray, responde."
+        )
+        val result = kotlinx.coroutines.runBlocking {
+            NarratorPromptBudgeter.fit(
+                systemPrompt = "SYSTEM",
+                history = history,
+                parts = parts,
+                maxPromptTokens = 500
+            ) { system, messages -> system.length + messages.sumOf { it.second.length } }
+        }
+
+        assertTrue(result.fits)
+        assertTrue(result.trimmedSections.contains("continuidad"))
+        assertTrue(result.parts.continuity.contains("CANONICAL_LOCATION"))
+        assertEquals(history, result.history)
+        assertEquals(0, result.removedHistoryMessages)
+    }
+
+    @Test
     fun removesOldestHistoryBeforeTouchingRecentTurns() {
         val history = (1..6).map { index ->
             (if (index % 2 == 0) "assistant" else "user") to "HISTORY_$index " + "x".repeat(35)
         }
         val parts = NarratorPromptParts(
-            continuity = "C".repeat(260),
+            // No optional context remains to compact, so this exercises whole-turn pruning.
+            continuity = "",
             selectedMemoryBlocks = "",
             identities = "",
             turnDirective = "DIRECT SPEAKER: Murray",
