@@ -1162,6 +1162,15 @@ class MainActivity : FragmentActivity() {
                 // Keep it outside the stable system rules so the prompt budgeter can
                 // compact it before touching canonical continuity or recent dialogue.
                 val narratorStoryConfiguration = buildString {
+                    // Preserve the story's basic premise before stylistic preferences
+                    // when the budgeter has to shorten this secondary section.
+                    appendLine("REFERENCIA DE LA HISTORIA:")
+                    appendLine("TÍTULO: ${story.title.take(100)}")
+                    if (story.premise.isNotBlank()) appendLine("PREMISA: ${story.premise.take(450)}")
+                    if (story.characterName.isNotBlank()) appendLine("PROTAGONISTA: ${story.characterName}")
+                    if (story.characterDescription.isNotBlank()) appendLine("DESCRIPCIÓN: ${story.characterDescription.take(450)}")
+                    if (story.characterBackground.isNotBlank()) appendLine("TRASFONDO: ${story.characterBackground.take(500)}")
+                    append(StorylinePromptBuilder.toPromptText(story.storyline))
                     NarratorStyleProfile.promptFor(story.narratorStyleProfile).takeIf { it.isNotBlank() }?.let {
                         appendLine(it)
                     }
@@ -1172,13 +1181,6 @@ class MainActivity : FragmentActivity() {
                         story.narratorPresenceMode, story.narratorPresencePersona, story.narratorFourthWall,
                         story.narratorCharacterName, story.narratorCharacterDescription
                     ).takeIf { it.isNotBlank() }?.let { appendLine(it) }
-                    appendLine("REFERENCIA DE LA HISTORIA:")
-                    appendLine("TÍTULO: ${story.title.take(100)}")
-                    if (story.premise.isNotBlank()) appendLine("PREMISA: ${story.premise.take(450)}")
-                    if (story.characterName.isNotBlank()) appendLine("PROTAGONISTA: ${story.characterName}")
-                    if (story.characterDescription.isNotBlank()) appendLine("DESCRIPCIÓN: ${story.characterDescription.take(450)}")
-                    if (story.characterBackground.isNotBlank()) appendLine("TRASFONDO: ${story.characterBackground.take(500)}")
-                    append(StorylinePromptBuilder.toPromptText(story.storyline))
                 }.trim()
                 // Old Narrator turns may contain a repeated loop. Keep the newest occurrence
                 // of each assistant sentence so stale repetitions do not reinforce themselves.
