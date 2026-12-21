@@ -77,6 +77,11 @@ internal object OrchestratorRecoveryPlanner {
         var batchChars = 0
         for (message in pending) {
             if (batch.size >= maxBatchSize) break
+            // Never mix private and public turns in one model update. The first
+            // message fixes the batch's privacy scope; a scope change starts a new batch.
+            if (batch.isNotEmpty() && message.privateReaders.map { it.trim().lowercase() }.toSet() !=
+                batch.first().privateReaders.map { it.trim().lowercase() }.toSet()
+            ) break
             val messageChars = message.toOrchestratorTranscript().length
             // Never split or silently skip a message: an oversized first message is
             // retained intact so the caller can defer it rather than advance the cursor.
