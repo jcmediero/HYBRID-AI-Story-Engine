@@ -90,19 +90,23 @@ class NarratorHistoryPrivacyFilterTest {
     }
 
     @Test
-    fun doesNotHidePublicNpcDialogueFromTheSameTurn() {
-        val messages = history().dropLast(1) + ChatMessage(
-            role = "assistant",
-            text = "Belfish pide atacar de inmediato.",
-            segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key,
-            speakerName = "Belfish",
-            speakerId = "belfish"
+    fun hidesEveryAssistantSegmentFromPrivateTurnButPreservesLaterPublicDialogue() {
+        val messages = history() + listOf(
+            ChatMessage(role = "user", text = "Belfish, ¿qué opinas de la frontera?"),
+            ChatMessage(
+                role = "assistant",
+                text = "Propongo reforzar la muralla norte.",
+                segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key,
+                speakerName = "Belfish",
+                speakerId = "belfish"
+            )
         )
         val filtered = NarratorHistoryPrivacyFilter.filter(
             messages = messages,
             story = story,
             currentDirectlyAddressedCharacterNames = listOf("Belfish")
         )
-        assertTrue(filtered.any { it.text.contains("pide atacar") })
+        assertFalse(filtered.any { it.text.contains("ruta del norte") })
+        assertTrue(filtered.any { it.text.contains("reforzar la muralla") })
     }
 }
