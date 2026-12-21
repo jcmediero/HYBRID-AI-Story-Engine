@@ -12,13 +12,13 @@ internal object OrchestratorPromptInstructions {
         "Orden jugador=pendiente: ordered no mueve; travelling no llega; arrived solo implica escena si present. unknown no confirma presencia. " +
         "Narración confirma movimiento NPC fuera de escena; diálogo NPC sin corroborar=provisional. " +
         "Provisional: hypothesis/unknown; presence=unknown. event/chronology: confirmed/provisional/corrected/cancelled. " +
-        "Corrección: corrected debe incluir supersedes_source_sequence con la secuencia exacta del hecho anterior que rectifica; sin referencia exacta, no sustituye nada. No deduzcas identidad por owner+title. Cancelado sin origen no revela ubicación; No inventes ETA. " +
+        "Corrección: corrected debe incluir supersedes_source_sequence y supersedes_source_offset con la secuencia y posición exactas de la evidencia anterior que rectifica; sin ambas referencias exactas, no sustituye nada. No deduzcas identidad por owner+title. Cancelado sin origen no revela ubicación; No inventes ETA. " +
         "character_candidates: 0-1 NPC nuevo y nombrado, solo si aparece/actúa en el lote; nunca protagonista, grupos ni meras menciones. " +
         "No repitas fichas ni alias existentes. Evidencia literal obligatoria y source_sequence del mensaje exacto; sin evidencia pública, []. " +
         "Campos: name≤48, aliases≤3, description≤160, source_sequence, evidence≤120. No inventes trasfondo ni voz. " +
         "character_developments: solo cambios temporales; nunca rasgos permanentes ni protagonista. " +
         "JSON memory_blocks + character_developments + character_candidates; máximo 2 bloques/1 evolución/1 ficha; vacío si nada; ≤400 tokens. " +
         "Bloque: category,owner,title,content,confidence,importance,known_by,tags; owner/title/target≤48, content≤160, change/evidence≤120, tags≤4×24, known_by≤4×48. " +
-        "Campos temporales: source_sequence,event_state,origin,destination,story_time≤32,scene_presence,evidence; corrected añade supersedes_source_sequence (entero positivo menor que source_sequence). " +
+        "Campos temporales: source_sequence,event_state,origin,destination,story_time≤32,scene_presence,evidence; corrected añade supersedes_source_sequence y supersedes_source_offset; ambos identifican una evidencia anterior (secuencia menor, o misma secuencia con offset anterior). " +
         """{"memory_blocks":[],"character_developments":[],"character_candidates":[]}"""
 }
