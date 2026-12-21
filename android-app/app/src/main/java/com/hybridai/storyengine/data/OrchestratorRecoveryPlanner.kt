@@ -90,9 +90,22 @@ internal object OrchestratorRecoveryPlanner {
             batchChars += messageChars
             if (batchChars >= maxBatchChars) break
         }
+        val batchPrivacyScope = batch.firstOrNull()
+            ?.privateReaders
+            ?.map { it.trim().lowercase() }
+            ?.filter { it.isNotBlank() }
+            ?.toSet()
+            .orEmpty()
+        val safeRecentContext = complete.takeLast(recentContextSize).filter { message ->
+            val messageScope = message.privateReaders.map { it.trim().lowercase() }
+                .filter { it.isNotBlank() }.toSet()
+            // Public batches may see only public history. Private batches may see
+            // public history plus private history for the exact same reader set.
+            messageScope.isEmpty() || (batchPrivacyScope.isNotEmpty() && messageScope == batchPrivacyScope)
+        }
         return OrchestratorRecoveryBatch(
             pendingMessages = batch,
-            recentContext = complete.takeLast(recentContextSize),
+            recentContext = safeRecentContext,
             nextCursor = batch.lastOrNull()?.sequence ?: lastProcessedSequence,
             hasMorePending = pending.size > batch.size
         )
