@@ -85,9 +85,6 @@ internal object NarratorTurnControlContextBuilder {
     private val ORDER_CUE_PATTERN = Regex(
         "\\b(?:quiero que|necesito que|te ordeno que|os ordeno que|ordeno que|ordeno|ordenad|marchad|marchen|ven|venid|acude|acudid|entra|entrad|entren|llega|llegad|lleguen|pasa|pasad|pasen|presentate|presentaos|incorporate|incorporaos|vuelve|regresa|acercate|acercaos|unete|unios|destruye|destruid|destruyan|ataca|atacad|ataquen|defiende|defended|defiendan|vigila|vigilad|vigilen|guia|guiad|guiara|guiaras|ve a la|ve al|ve hacia|ve hasta|vete a|id a|trae|traed|traigan|lleva|llevad|retira|retirad|protege|proteged|refuerza|reforzad|investiga|investigad|comunica|comunicad|convoca|convocad|envia|enviad|asigna|asignad|acompaname|acompanadme|prepara|preparad|preparen|despliega|desplegad|desplieguen|construye|construid|construyan|recluta|reclutad|recluten|reune|reunid|reunan|negocia|negociad|negocien|escolta|escoltad|escolten|captura|capturad|capturen|abre|abrid|abran|cierra|cerrad|cierren|evacua|evacuad|evacuen|reparte|repartid|repartan|divide|dividid|dividan|reagrupa|reagrupad|reagrupen|espera|esperad|esperen|manten|mantened|mantengan|reten|retened|retengan|custodia|custodiad|custodien)\\b"
     )
-    private val MOVEMENT_ORDER_CUE_PATTERN = Regex(
-        """\b(?:vete(?:\s+a)?|id(?:\s+a)?|dirigete(?:\s+a)?|te\s+marches|te\s+retires|marchate|marchad|marchen|marchaos|retirate|retiren|retiraos|salid|partid|abandonad|evacuad|retirad|desplazate|desplazaos)\b"""
-    )
     private val COORDINATION_WORDS_PATTERN = Regex("\\b(?:y|e|a|al|oye|escucha|digo)\\b")
     private val COORDINATED_ADDRESS_CUE_PATTERN = Regex(
         "\\b(?:ahora\\s+(?:tu|vosotros|vosotras|ustedes)|informadme|informame|informenme|reportadme|reportame|habladme|hablame|decidme|contadme|responde|responded|respondan|dime|dame|ataca|atacad|destruye|destruid|destruyan|defiende|defended|defiendan|protege|proteged|refuerza|reforzad|investiga|investigad|comunica|comunicad|convoca|convocad|envia|enviad|asigna|asignad|marcha|marchad|marchen|retira|retirad|guia|guiad|vigila|vigilad|cuentame|explicame|contesta|contestad)\\b"
@@ -702,12 +699,8 @@ internal object NarratorTurnControlContextBuilder {
                         val reportedAction = MARKED_REPORT_PATTERN.containsMatchIn(between)
                         val directOrderPrefix = DIRECT_PRESENCE_ORDER_PATTERN.find(after)
                             ?: UNAMBIGUOUS_MOVEMENT_ORDER_PATTERN.find(after)
-                        val orderVerbAtPresenceMatch =
-                            MOVEMENT_ORDER_CUE_PATTERN.findAll(after)
-                                .any { it.range.first == afterMatch.range.first }
                         val directMovementOrder =
-                            (directOrderPrefix != null && afterMatch.range.first <= directOrderPrefix.range.last) ||
-                                orderVerbAtPresenceMatch
+                            directOrderPrefix != null && afterMatch.range.first <= directOrderPrefix.range.last
                         val precedingClause = before.substringAfterLast('.', before)
                             .substringAfterLast(';').substringAfterLast(':')
                         val reportedByAnother = allNames.any { other ->
