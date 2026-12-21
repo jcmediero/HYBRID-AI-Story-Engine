@@ -183,6 +183,42 @@ class OrchestratorRecoveryPlannerTest {
     }
 
     @Test
+    fun publicRecoveryContextNeverIncludesPrivateMessages() {
+        val history = listOf(
+            RecoveryMessage(1L, "user", "secreto Azazel", privateReaders = listOf("Alexander", "Azazel")),
+            RecoveryMessage(2L, "assistant", "pacto", privateReaders = listOf("Alexander", "Azazel")),
+            RecoveryMessage(3L, "user", "secreto Belfish", privateReaders = listOf("Alexander", "Belfish")),
+            RecoveryMessage(4L, "assistant", "traición", privateReaders = listOf("Alexander", "Belfish")),
+            RecoveryMessage(5L, "user", "pregunta pública"),
+            RecoveryMessage(6L, "assistant", "respuesta pública")
+        )
+
+        val batch = OrchestratorRecoveryPlanner.plan(
+            history, lastProcessedSequence = 4L, maxBatchSize = 2, recentContextSize = 6
+        )
+
+        assertEquals(listOf(5L, 6L), batch.recentContext.map { it.sequence })
+    }
+
+    @Test
+    fun privateRecoveryContextIncludesOnlyPublicAndSameReaderScope() {
+        val history = listOf(
+            RecoveryMessage(1L, "user", "secreto Azazel", privateReaders = listOf("Alexander", "Azazel")),
+            RecoveryMessage(2L, "assistant", "pacto", privateReaders = listOf("Alexander", "Azazel")),
+            RecoveryMessage(3L, "user", "secreto Belfish", privateReaders = listOf("Alexander", "Belfish")),
+            RecoveryMessage(4L, "assistant", "traición", privateReaders = listOf("Alexander", "Belfish")),
+            RecoveryMessage(5L, "user", "pregunta pública"),
+            RecoveryMessage(6L, "assistant", "respuesta pública")
+        )
+
+        val batch = OrchestratorRecoveryPlanner.plan(
+            history, lastProcessedSequence = 0L, maxBatchSize = 2, recentContextSize = 6
+        )
+
+        assertEquals(listOf(1L, 2L, 5L, 6L), batch.recentContext.map { it.sequence })
+    }
+
+    @Test
     fun recoveryBatchStopsAtPrivatePublicScopeBoundary() {
         val history = listOf(
             RecoveryMessage(1L, "user", "susurro", privateReaders = listOf("Alexander", "Azazel")),
