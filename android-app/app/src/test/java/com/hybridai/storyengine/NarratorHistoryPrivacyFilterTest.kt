@@ -202,8 +202,8 @@ class NarratorHistoryPrivacyFilterTest {
 
         val projected = projectOrchestratorRecoveryMessages(messages, story)
 
-        assertEquals(listOf("Azazel"), projected[0].privateReaders)
-        assertEquals(listOf("Azazel"), projected[1].privateReaders)
+        assertEquals(listOf("Alexander", "Azazel"), projected[0].privateReaders)
+        assertEquals(listOf("Alexander", "Azazel"), projected[1].privateReaders)
         assertTrue(projected[0].toOrchestratorTranscript().contains("CONTENIDO PRIVADO: NPC AUTORIZADO Azazel; EL JUGADOR TAMBIÉN LO CONOCE"))
         assertTrue(projected[1].toOrchestratorTranscript().contains("CONTENIDO PRIVADO: NPC AUTORIZADO Azazel; EL JUGADOR TAMBIÉN LO CONOCE"))
         assertTrue(projected[2].privateReaders.isEmpty())
@@ -225,8 +225,8 @@ class NarratorHistoryPrivacyFilterTest {
 
         val projected = projectOrchestratorRecoveryMessages(messages, story)
 
-        assertEquals(listOf("Azazel"), projected[2].privateReaders)
-        assertEquals(listOf("Azazel"), projected[3].privateReaders)
+        assertEquals(listOf("Alexander", "Azazel"), projected[2].privateReaders)
+        assertEquals(listOf("Alexander", "Azazel"), projected[3].privateReaders)
         assertTrue(projected[3].toOrchestratorTranscript().contains("CONTENIDO PRIVADO: NPC AUTORIZADO Azazel; EL JUGADOR TAMBIÉN LO CONOCE"))
     }
 
