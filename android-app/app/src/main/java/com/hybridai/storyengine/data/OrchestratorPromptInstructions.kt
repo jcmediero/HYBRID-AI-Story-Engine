@@ -6,8 +6,8 @@ internal object OrchestratorPromptInstructions {
         "Continuidad, no escenas. NPC solo saben lo aprendido; presencia no prueba conocimiento; secretos no se comparten por cercanía. " +
         "character=ficha; categorías públicas: known_by vacío=público; lista=lectores. relationship/secret/knowledge: owner=sujeto, known_by=lectores; vacío=nadie. " +
         "Privado: [LECTORES AUTORIZADOS PARA ESTE CONTENIDO PRIVADO] limita known_by exactamente; no mezcles alcances ni promociones a categorías públicas, resúmenes, listas o desarrollos. Sin destinatario, omite. Susurro: owner=emisor; known_by=jugador+NPC destinatario. " +
-        "Solo JSON; sin razonamiento. " +
-        "Temporal: source_sequence [MENSAJE #N] + evidence literal única (≤120) del lote; sin ella, omite. " +
+        "Solo JSON. " +
+        "Temporal: source_sequence [MENSAJE #N] + evidence literal (≤120) del lote; sin ella, omite. " +
         "location: event_state=ordered|travelling|arrived|cancelled|provisional; origin/destination≤48; scene_presence=present|absent|unknown. " +
         "Orden jugador=pendiente: ordered no mueve; travelling no llega; arrived solo implica escena si present. unknown no confirma presencia. " +
         "Narración confirma movimiento NPC fuera de escena; diálogo NPC sin corroborar=provisional. " +
