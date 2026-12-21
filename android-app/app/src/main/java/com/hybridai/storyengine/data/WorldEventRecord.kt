@@ -71,8 +71,7 @@ data class WorldEventRecord(
         if (supersedesSourceSequence != null && supersedesSourceOffset != null &&
             (category.trim().lowercase() !in setOf("event", "chronology") ||
                 state != "corrected" || supersedesSourceSequence <= 0L ||
-                supersedesSourceOffset < 0 || supersedesSourceSequence > sourceSequence ||
-                (supersedesSourceSequence == sourceSequence && supersedesSourceOffset >= sourceOffset))
+                supersedesSourceOffset < 0 || supersedesSourceSequence >= sourceSequence)
         ) return false
         if (state == "provisional" && confidence == "confirmed") return false
         if (state == "provisional" && scenePresence != "unknown") return false
