@@ -19,7 +19,9 @@ data class WorldEventRecord(
     val destination: String = "",
     val storyTime: String = "",
     val scenePresence: String = "unknown",
-    val evidence: String
+    val evidence: String,
+    /** Exact earlier event sequence this correction replaces; never infer from title alone. */
+    val supersedesSourceSequence: Long? = null
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("source_sequence", sourceSequence)
@@ -31,6 +33,7 @@ data class WorldEventRecord(
         .put("story_time", storyTime)
         .put("scene_presence", scenePresence)
         .put("evidence", evidence)
+        .apply { supersedesSourceSequence?.let { put("supersedes_source_sequence", it) } }
 
     /** Bind the model's cited event to the exact pending message that supports it. */
     internal fun bindTo(message: RecoveryMessage): WorldEventRecord? {
@@ -59,6 +62,11 @@ data class WorldEventRecord(
         if (storyTime.length > MAX_STORY_TIME_CHARS) return false
         if (scenePresence !in SCENE_PRESENCE_STATES) return false
         if (sourceRole.isNotBlank() && sourceRole !in SOURCE_ROLES) return false
+        if (supersedesSourceSequence != null &&
+            (category.trim().lowercase() !in setOf("event", "chronology") ||
+                state != "corrected" || supersedesSourceSequence <= 0L ||
+                supersedesSourceSequence >= sourceSequence)
+        ) return false
         if (state == "provisional" && confidence == "confirmed") return false
         if (state == "provisional" && scenePresence != "unknown") return false
         if (state != "provisional" && confidence in setOf("hypothesis", "unknown")) return false
@@ -126,6 +134,10 @@ data class WorldEventRecord(
             val destination = json.optString("destination").trim()
             val storyTime = json.optString("story_time").trim()
             val scenePresence = json.optString("scene_presence").trim().lowercase()
+            val supersedes = json.opt("supersedes_source_sequence") as? Number
+            val supersedesSourceSequence = supersedes?.toLong()?.also { value ->
+                require(supersedes.toDouble().isFinite() && supersedes.toDouble() == value.toDouble() && value > 0L)
+            }
             WorldEventRecord(
                 sourceSequence = sourceSequence,
                 sourceRole = "",
@@ -135,7 +147,8 @@ data class WorldEventRecord(
                 destination = destination,
                 storyTime = storyTime,
                 scenePresence = scenePresence,
-                evidence = evidence
+                evidence = evidence,
+                supersedesSourceSequence = supersedesSourceSequence
             )
         }.getOrNull()
 
@@ -153,6 +166,13 @@ data class WorldEventRecord(
             require(stringFields.all { json.opt(it) is String }) { "El evento persistido contiene campos de texto no válidos." }
             val sourceRole = json.optString("source_role").trim()
             require(sourceRole in SOURCE_ROLES) { "El evento persistido no tiene una fuente válida." }
+            val supersedes = json.opt("supersedes_source_sequence") as? Number
+            val supersedesSourceSequence = supersedes?.toLong()?.also { value ->
+                require(supersedes.toDouble().isFinite() && supersedes.toDouble() == value.toDouble() && value > 0L)
+            }
+            require(!json.has("supersedes_source_sequence") || supersedes != null) {
+                "La secuencia del acontecimiento sustituido no es válida."
+            }
             WorldEventRecord(
                 sourceSequence = sourceSequence,
                 sourceRole = sourceRole,
@@ -162,7 +182,8 @@ data class WorldEventRecord(
                 destination = json.optString("destination").trim(),
                 storyTime = json.optString("story_time").trim(),
                 scenePresence = json.optString("scene_presence").trim().lowercase(),
-                evidence = json.optString("evidence").trim()
+                evidence = json.optString("evidence").trim(),
+                supersedesSourceSequence = supersedesSourceSequence
             )
         }.getOrNull()
     }
