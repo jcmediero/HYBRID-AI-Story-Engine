@@ -145,11 +145,15 @@ class NativeLlamaEngine(
                 "No se encuentra el GGUF en la carpeta privada de modelos: ${file.name}"
             }
             val thermalStatus = currentThermalStatus()
-            if (role == EngineRole.ORCHESTRATOR && shouldDeferBackgroundWork(thermalStatus)) {
-                throw BackgroundWorkDeferredException()
-            }
             if (isCriticalThermalStatus(thermalStatus)) {
-                throw ThermalProtectionException()
+                throw ThermalProtectionException(
+                    diagnostics = preflightMetricsLabel(role.name, "carga bloqueada por temperatura crítica", thermalStatus)
+                )
+            }
+            if (role == EngineRole.ORCHESTRATOR && shouldDeferOrchestratorModelLoad(thermalStatus)) {
+                throw OrchestratorModelLoadDeferredException(
+                    preflightMetricsLabel(role.name, "carga manual aplazada por temperatura severa", thermalStatus)
+                )
             }
             val profile = resolveThermalThreadProfile(
                 thermalStatus,
