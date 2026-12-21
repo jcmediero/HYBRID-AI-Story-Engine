@@ -66,6 +66,16 @@ internal object NarratorPromptBudgeter {
         var promptTokens = count()
         val initialPromptTokens = promptTokens
 
+        // Story style, premise, biographies and plot outline are useful references,
+        // but lower priority than canonical continuity, privacy rules and current intent.
+        while (promptTokens > maxPromptTokens && compactParts.personality.isNotBlank()) {
+            val reduced = reducePrefix(compactParts.personality)
+            if (reduced == compactParts.personality) break
+            compactParts = compactParts.copy(personality = reduced)
+            trimmedSections.addIfAbsent("configuración narrativa")
+            promptTokens = count()
+        }
+
         // First discard only the oldest complete turns. The newest four messages
         // are a hard conversational floor: removing all recent dialogue caused the
         // Narrator to forget the last NPC reply and the player's immediate orders.
@@ -77,16 +87,6 @@ internal object NarratorPromptBudgeter {
             val removed = removeOldestHistoryUnit(compactHistory)
             if (removed.isEmpty()) break
             removed.forEach { removedHistoryCharacters += it.second.length }
-            promptTokens = count()
-        }
-
-        // Story style, premise, biographies and plot outline are useful references,
-        // but lower priority than canonical continuity, privacy rules and current intent.
-        while (promptTokens > maxPromptTokens && compactParts.personality.isNotBlank()) {
-            val reduced = reducePrefix(compactParts.personality)
-            if (reduced == compactParts.personality) break
-            compactParts = compactParts.copy(personality = reduced)
-            trimmedSections.addIfAbsent("configuración narrativa")
             promptTokens = count()
         }
 
