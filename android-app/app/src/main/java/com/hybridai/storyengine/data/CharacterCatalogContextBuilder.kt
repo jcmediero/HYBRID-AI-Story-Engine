@@ -89,7 +89,7 @@ internal object CharacterCatalogContextBuilder {
             character.names().any { normalizeForMatch(it) in priorityKeys }
         }
         val ordered = priority + relevant.filterNot { it in priority }
-        output.append("FICHAS INDIVIDUALES (cada identidad es exclusiva; no transfieras biografía, especie, género, rango, voz ni opiniones entre personajes. Si un rasgo no figura en su ficha o memoria, no lo inventes ni lo copies de otro NPC; evita lemas y biografías genéricas intercambiables):\n")
+        output.append("FICHAS INDIVIDUALES (cada identidad y voz son exclusivas; no transfieras biografía, especie, género, rango, voz ni opiniones entre personajes. Si un rasgo no figura en su ficha o memoria, no lo inventes ni lo copies de otro NPC; evita lemas y biografías genéricas intercambiables):\n")
         for (character in ordered) {
             val card = buildString {
                 append("- FICHA INDIVIDUAL · ").append(character.name)
@@ -99,6 +99,9 @@ internal object CharacterCatalogContextBuilder {
                 }
                 if (character.description.isNotBlank()) {
                     append(". Descripción: ").append(character.description)
+                }
+                if (character.voice.isNotBlank()) {
+                    append(". VOZ PROPIA: ").append(character.voice)
                 }
                 if (character.background.isNotBlank()) {
                     append(". Trasfondo: ").append(character.background)
