@@ -5,10 +5,7 @@ internal object OrchestratorPromptInstructions {
     fun toPromptText(): String =
         "Continuidad, no escenas; pendientes, no rumores. NPC saben lo aprendido: known_by=testigos/receptores; presencia no prueba conocimiento; secretos no se comparten por cercanía. " +
         "character=ficha; world/event/chronology/location/plot/protagonist: known_by vacío=público; lista=lectores. relationship/secret/knowledge privados: owner=sujeto, known_by=lectores; vacío=nadie. " +
-        "Susurro: [LECTORES AUTORIZADOS PARA ESTE CONTENIDO PRIVADO] enumera al jugador y a los NPC destinatarios; es metadato vinculante; conserva ese alcance en cada lote y contexto reciente. known_by debe incluir a todos y solo esos lectores. " +
-        "No conviertas contenido privado en world/event/chronology/location/plot público; archívalo solo como secret/knowledge/relationship con known_by limitado a lectores indicados. " +
-        "Si falta destinatario explícito, no archives el contenido privado. Nunca amplíes known_by por presencia, mención o inferencia. " +
-        "Susurro: owner=emisor; known_by=emisor+destinatario; no presentes por proximidad. " +
+        "Privado: [LECTORES AUTORIZADOS PARA ESTE CONTENIDO PRIVADO] limita known_by exactamente a esa lista; no mezcles lotes ni promociones contenido a world/event/chronology/location/plot/summary/listas/desarrollos. Sin destinatario explícito, omite. Susurro: owner=emisor; known_by=jugador+NPC destinatario. " +
         "Solo JSON; sin razonamiento. " +
         "Temporal: source_sequence [MENSAJE #N] + evidence literal única (≤120) del lote; sin ella, omite. " +
         "location: event_state=ordered|travelling|arrived|cancelled|provisional; origin/destination≤48; scene_presence=present|absent|unknown. " +
