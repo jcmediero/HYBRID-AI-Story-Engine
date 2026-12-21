@@ -133,7 +133,7 @@ data class NarrativeMemory(
         val corrections = identityCorrections.toMutableList()
         distinctionPattern.findAll(text).forEach { match ->
             val subject = match.groupValues[1].trim()
-            val description = match.groupValues[2].trim().replace(Regex("""\${token}+"""), " ")
+            val description = match.groupValues[2].trim().replace(Regex("""\s+"""), " ")
             val other = match.groupValues[3].trim()
             if (!subject.equals(other, ignoreCase = true)) {
                 val correction = "$subject es $description; no es $other."
