@@ -27,7 +27,7 @@ internal object NarratorPromptAudit {
         add("CONTINUIDAD", budget.parts.continuity)
         add("MEMORIA_SEGMENTADA", budget.parts.selectedMemoryBlocks)
         add("IDENTIDADES", budget.parts.identities)
-        add("PERSONALIDAD", budget.parts.personality)
+        add("CONFIGURACION_NARRATIVA", budget.parts.personality)
         add(
             "INSTRUCCIONES_META",
             budget.parts.playerInstructions.filter { it.isNotBlank() }.joinToString("\n")
