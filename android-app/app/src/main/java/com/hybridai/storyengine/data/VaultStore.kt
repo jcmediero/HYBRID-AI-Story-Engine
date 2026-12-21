@@ -59,7 +59,9 @@ data class StoryCharacter(
     val aliases: List<String> = emptyList(),
     val description: String = "",
     val background: String = "",
-    val portraitRef: String = ""
+    val portraitRef: String = "",
+    /** Explicit dialogue voice profile; empty keeps legacy behavior. */
+    val voice: String = ""
 )
 
 data class ChatMessage(
