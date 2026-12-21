@@ -1308,7 +1308,22 @@ class SegmentedStoryMemoryTest {
         val merged = SegmentedStoryMemory.mergeOrchestratorJson(correctionJson, old, listOf(correctionSource))
 
         assertTrue(merged.blocks.any { it.worldEvent?.sourceSequence == 4L })
-        assertTrue(merged.blocks.any { it.worldEvent?.sourceSequence == 9L })
+        assertFalse(merged.blocks.any { it.worldEvent?.sourceSequence == 9L })
+    }
+
+    @Test
+    fun correctionWithWrongEvidenceOffsetCannotDeleteEarlierEvent() {
+        val oldEvidence = "Murray se reunió con el espía en la sala norte."
+        val correctionEvidence = "Murray rectifica la ubicación de esa reunión."
+        val oldSource = RecoveryMessage(14L, "assistant", oldEvidence, segmentKind = ChatSegmentKind.NARRATION.key)
+        val correctionSource = RecoveryMessage(19L, "assistant", correctionEvidence, segmentKind = ChatSegmentKind.NARRATION.key)
+        val oldJson = """{"memory_blocks":[{"category":"event","owner":"Murray","title":"Reunión","content":"$oldEvidence","confidence":"confirmed","importance":3,"known_by":[],"tags":[],"source_sequence":14,"event_state":"confirmed","scene_presence":"unknown","evidence":"$oldEvidence"}]}"""
+        val correctionJson = """{"memory_blocks":[{"category":"event","owner":"Murray","title":"Corrección","content":"$correctionEvidence","confidence":"confirmed","importance":3,"known_by":[],"tags":[],"source_sequence":19,"event_state":"corrected","scene_presence":"unknown","supersedes_source_sequence":14,"supersedes_source_offset":1,"evidence":"$correctionEvidence"}]}"""
+        val old = SegmentedStoryMemory.mergeOrchestratorJson(oldJson, SegmentedStoryMemory(), listOf(oldSource))
+        val merged = SegmentedStoryMemory.mergeOrchestratorJson(correctionJson, old, listOf(correctionSource))
+
+        assertTrue(merged.blocks.any { it.worldEvent?.sourceSequence == 14L })
+        assertFalse(merged.blocks.any { it.worldEvent?.sourceSequence == 19L })
     }
 
     @Test
