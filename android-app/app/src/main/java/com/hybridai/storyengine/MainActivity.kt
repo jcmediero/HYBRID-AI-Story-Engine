@@ -77,7 +77,7 @@ import com.hybridai.storyengine.engine.shouldResumeDeferredBackgroundWork
  * The Orchestrator receives private turns only as explicitly scoped evidence, even
  * when the original player prompt has fallen outside the recent-context window.
  */
-private fun projectOrchestratorRecoveryMessages(
+internal fun projectOrchestratorRecoveryMessages(
     messages: List<ChatMessage>,
     story: Story
 ): List<RecoveryMessage> {
