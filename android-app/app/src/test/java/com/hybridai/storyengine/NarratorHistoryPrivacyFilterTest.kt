@@ -140,7 +140,7 @@ class NarratorHistoryPrivacyFilterTest {
             )
         )
         val updated = NarratorHistoryPrivacyFilter.removeRepliesForDeletedUserMessage(
-            messages = messages, deletedMessageIndex = 1, story = story
+            messages = messages, deletedMessageIndex = 1
         )
         assertFalse(updated.any { it.text.contains("ruta del norte") })
         assertTrue(updated.any { it.text.contains("Belfish, ¿qué opinas") })
@@ -155,7 +155,7 @@ class NarratorHistoryPrivacyFilterTest {
             ChatMessage(role = "user", text = "Belfish, ¿qué opinas?")
         )
         val updated = NarratorHistoryPrivacyFilter.removeRepliesForDeletedUserMessage(
-            messages = messages, deletedMessageIndex = 0, story = story
+            messages = messages, deletedMessageIndex = 0
         )
         assertTrue(updated.any { it.text.contains("La frontera está tranquila") })
         assertEquals(2, updated.size)
