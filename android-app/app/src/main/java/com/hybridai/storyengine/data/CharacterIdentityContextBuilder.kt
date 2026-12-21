@@ -63,7 +63,7 @@ internal object CharacterIdentityContextBuilder {
         val header = buildString {
             append("REPARTO REGISTRADO: ${roster.take(360)}\n")
             append("IDENTIDADES INDIVIDUALES ACTIVAS (cada bloque pertenece exclusivamente a su personaje; nunca transfieras rasgos, recuerdos, voz, conocimientos ni opiniones entre NPC):\n")
-            append("SEPARACIÓN DE VOCES: cada NPC responde desde su personalidad, experiencias, objetivos y conocimientos propios. No reutilices la misma conclusión, argumento, metáfora ni frase entre NPC; busca perspectivas genuinamente distintas. Si no hay un estilo de habla establecido, no inventes rasgos canónicos: mantén una voz natural coherente con su ficha.\n")
+            append("SEPARACIÓN DE VOCES Y REGISTRO ORAL: cada NPC responde desde su personalidad, experiencias, objetivos y conocimientos propios. No reutilices la misma conclusión, argumento, metáfora, ritmo ni frase entre NPC. Haz reconocible quién habla por su grado de franqueza, cortesía, vocabulario, longitud de frase, humor y forma de reaccionar, siempre que la ficha lo respalde. El diálogo debe sonar hablado y espontáneo, no como una declaración solemne. No inventes acentos, muletillas ni rasgos canónicos sin base; si faltan datos, usa conversación sencilla y natural.\\n")
         }
         val output = StringBuilder(truncateAtLineBoundary(header, maxChars))
         for (character in active) {
