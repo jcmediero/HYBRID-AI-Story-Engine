@@ -55,8 +55,7 @@ internal object NarratorHistoryPrivacyFilter {
      */
     fun removeRepliesForDeletedUserMessage(
         messages: List<ChatMessage>,
-        deletedMessageIndex: Int,
-        story: Story
+        deletedMessageIndex: Int
     ): List<ChatMessage> {
         val deleted = messages.getOrNull(deletedMessageIndex) ?: return messages
         if (deleted.role != "user" ||
