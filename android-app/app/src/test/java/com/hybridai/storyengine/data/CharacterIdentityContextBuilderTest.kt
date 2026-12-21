@@ -56,7 +56,7 @@ class CharacterIdentityContextBuilderTest {
         )
 
         assertTrue(context.contains("VOCES: cada NPC debe sonar reconocible"))
-        assertTrue(context.contains("No repitas argumentos ni metáforas entre NPC"))
+        assertTrue(context.contains("no copies giros de otros"))
         assertTrue(context.contains("no inventes acentos ni muletillas"))
         assertTrue(context.contains("Habla con frases secas."))
         assertTrue(context.contains("Relación confirmada con el protagonista: amigo"))
