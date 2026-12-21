@@ -80,7 +80,7 @@ internal object NarratorPromptBudgeter {
         // before removing older dialogue. Current action, turn controls, privacy
         // boundaries and explicit player instructions remain immutable.
         while (promptTokens > maxPromptTokens && compactParts.continuity.isNotBlank()) {
-            val reduced = reducePrefix(compactParts.continuity)
+            val reduced = reduceContinuitySection(compactParts.continuity)
             if (reduced == compactParts.continuity) break
             compactParts = compactParts.copy(continuity = reduced)
             trimmedSections.addIfAbsent("continuidad")
@@ -221,6 +221,23 @@ internal object NarratorPromptBudgeter {
         return listOf(header, lines.joinToString("\n"))
             .filter { it.isNotBlank() }
             .joinToString("\n\n")
+    }
+
+    /**
+     * Canonical continuity is structured as facts/labels followed by descriptive
+     * material. Keep the first non-empty line intact (it carries the canonical
+     * key/value anchor) and compact only the descriptive tail. If there is no
+     * separate tail, fail closed instead of deleting the canonical fact.
+     */
+    private fun reduceContinuitySection(value: String): String {
+        val firstLineEnd = value.indexOf('\n')
+        if (firstLineEnd < 0) return value
+        val canonicalAnchor = value.substring(0, firstLineEnd)
+        val descriptiveTail = value.substring(firstLineEnd + 1).trim()
+        if (descriptiveTail.isBlank()) return value
+        val reducedTail = reducePrefix(descriptiveTail)
+        if (reducedTail == descriptiveTail) return value
+        return if (reducedTail.isBlank()) canonicalAnchor else "$canonicalAnchor\n$reducedTail"
     }
 
     private fun reduceMemorySection(value: String): String {
