@@ -248,12 +248,31 @@ internal object NarratorPromptBudgeter {
         }
         optionalContent.append(memoryContent.substring(cursor))
 
-        val reducedOptionalContent = reducePrefix(optionalContent.toString().trim())
+        val reducedOptionalContent = reduceMemoryPrefix(optionalContent.toString().trim())
         return listOf(
             reducedOptionalContent,
             protectedBlocks.joinToString("\n\n"),
             knowledgeRules
         ).filter { it.isNotBlank() }.joinToString("\n\n")
+    }
+
+    /**
+     * Memory projections are ordered by relevance. Keep the leading record
+     * label/fact as an anchor while reducing its descriptive tail; otherwise
+     * repeated compaction can erase the identity of the highest-priority block.
+     */
+    private fun reduceMemoryPrefix(value: String): String {
+        if (value.isBlank()) return ""
+        val lines = value.lines()
+        val firstContentLine = lines.indexOfFirst { it.isNotBlank() }
+        if (firstContentLine < 0) return ""
+        val anchor = lines.take(firstContentLine + 1).joinToString("\n").trimEnd()
+        val remainder = lines.drop(firstContentLine + 1).joinToString("\n").trim()
+        if (remainder.isBlank()) return anchor
+        val reducedRemainder = reducePrefix(remainder)
+        return listOf(anchor, reducedRemainder)
+            .filter { it.isNotBlank() }
+            .joinToString("\n")
     }
 
     private fun reducePrefix(value: String): String {
