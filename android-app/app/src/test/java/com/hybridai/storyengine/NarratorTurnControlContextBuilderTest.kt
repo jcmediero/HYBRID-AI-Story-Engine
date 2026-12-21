@@ -126,14 +126,22 @@ class NarratorTurnControlContextBuilderTest {
             history = history,
             currentAction = "Liana, responde"
         )
-        val explicitReturn = NarratorTurnControlContextBuilder.sceneCharacterNames(
-            characters = characters,
-            history = history,
-            currentAction = "Liana, ven conmigo"
+        val summonCommands = listOf(
+            "Liana, ven conmigo",
+            "Liana, acompáñame",
+            "Liana, únete a nosotros",
+            "Liana, acércate"
         )
+        summonCommands.forEach { command ->
+            val names = NarratorTurnControlContextBuilder.sceneCharacterNames(
+                characters = characters,
+                history = history,
+                currentAction = command
+            )
+            assertFalse("$command no debe confirmar una llegada", names.contains("Liana"))
+        }
 
         assertFalse(absentCall.contains("Liana"))
-        assertFalse(explicitReturn.contains("Liana"))
 
         val absentDialogueContext = NarratorTurnControlContextBuilder.build(
             characters = characters,
