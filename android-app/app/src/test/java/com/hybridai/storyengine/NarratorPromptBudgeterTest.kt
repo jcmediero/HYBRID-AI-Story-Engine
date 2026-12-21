@@ -52,7 +52,7 @@ class NarratorPromptBudgeterTest {
             "user" to "RECENT_PLAYER_TURN",
             "assistant" to "RECENT_NPC_REPLY"
         )
-        val continuity = "CANONICAL_LOCATION: throne room\\nDescripción ampliada: " + "c".repeat(500)
+        val continuity = "CANONICAL_LOCATION: throne room\nDescripción ampliada: " + "c".repeat(500)
         val parts = NarratorPromptParts(
             continuity = continuity,
             selectedMemoryBlocks = "",
