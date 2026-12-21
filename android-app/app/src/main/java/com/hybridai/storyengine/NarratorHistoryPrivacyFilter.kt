@@ -49,6 +49,30 @@ internal object NarratorHistoryPrivacyFilter {
         }
     }
 
+    /**
+     * When a private prompt is deleted on its own, its assistant reply must not
+     * become an apparently public orphan in the remaining history.
+     */
+    fun removeRepliesForDeletedUserMessage(
+        messages: List<ChatMessage>,
+        deletedMessageIndex: Int,
+        story: Story
+    ): List<ChatMessage> {
+        val deleted = messages.getOrNull(deletedMessageIndex) ?: return messages
+        if (deleted.role != "user" ||
+            !NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(deleted.text)
+        ) {
+            return messages.filterIndexed { index, _ -> index != deletedMessageIndex }
+        }
+        var endOfTurn = deletedMessageIndex + 1
+        while (endOfTurn < messages.size && messages[endOfTurn].role != "user") {
+            endOfTurn++
+        }
+        return messages.filterIndexed { index, _ ->
+            index != deletedMessageIndex && (index <= deletedMessageIndex || index >= endOfTurn)
+        }
+    }
+
     private fun canonicalKey(name: String): String =
         StoryCharacterCatalog.normalizeName(name)
 }
