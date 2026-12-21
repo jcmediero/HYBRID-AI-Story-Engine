@@ -132,7 +132,7 @@ data class WorldEventRecord(
         )
 
         private val NEGATED_MOVEMENT_STATE_PATTERN = Regex(
-            """\b(?:no|aún no|aun no|todavía no|todavia no)\\s+(?:se dirige|se encamina|va hacia|marcha hacia|camina hacia|viaja hacia|parte hacia|se desplaza hacia|está en camino|va camino de|ha llegado|llegó|llega|alcanzó|ha alcanzado|entró|ha entrado|ya está en|se encuentra en|se cancela|cancelan|canceló|cancelado|cancelada|anula|anuló|suspendió|suspendido|desiste|desistió|no irá|no va a ir|no viajará)\b""",
+            """\b(?:no|aún no|aun no|todavía no|todavia no)\s+(?:se dirige|se encamina|va hacia|marcha hacia|camina hacia|viaja hacia|parte hacia|se desplaza hacia|está en camino|va camino de|ha llegado|llegó|llega|alcanzó|ha alcanzado|entró|ha entrado|ya está en|se encuentra en|se cancela|cancelan|canceló|cancelado|cancelada|anula|anuló|suspendió|suspendido|desiste|desistió|no irá|no va a ir|no viajará)\b""",
             RegexOption.IGNORE_CASE
         )
         private val ONGOING_MOVEMENT_PATTERN = Regex(
