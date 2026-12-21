@@ -140,7 +140,7 @@ class NarratorHistoryPrivacyFilterTest {
             )
         )
         val updated = NarratorHistoryPrivacyFilter.removeRepliesForDeletedUserMessage(
-            messages = messages, deletedMessageIndex = 1
+            messages = messages, deletedMessageIndex = 1, story = story
         )
         assertFalse(updated.any { it.text.contains("ruta del norte") })
         assertTrue(updated.any { it.text.contains("Belfish, ¿qué opinas") })
@@ -155,10 +155,27 @@ class NarratorHistoryPrivacyFilterTest {
             ChatMessage(role = "user", text = "Belfish, ¿qué opinas?")
         )
         val updated = NarratorHistoryPrivacyFilter.removeRepliesForDeletedUserMessage(
-            messages = messages, deletedMessageIndex = 0
+            messages = messages, deletedMessageIndex = 0, story = story
         )
         assertTrue(updated.any { it.text.contains("La frontera está tranquila") })
         assertEquals(2, updated.size)
+    }
+
+    @Test
+    fun deletingInheritedPrivatePromptAlsoRemovesItsReply() {
+        val messages = listOf(
+            ChatMessage(role = "user", text = "Azazel, dime algo al oído."),
+            ChatMessage(role = "assistant", text = "La ruta norte está comprometida."),
+            ChatMessage(role = "user", text = "Azazel, haz lo mismo que antes."),
+            ChatMessage(role = "assistant", text = "El emisario trabaja para el enemigo."),
+            ChatMessage(role = "user", text = "Belfish, ¿qué opinas?")
+        )
+        val updated = NarratorHistoryPrivacyFilter.removeRepliesForDeletedUserMessage(
+            messages = messages, deletedMessageIndex = 2, story = story
+        )
+        assertFalse(updated.any { it.text.contains("emisario trabaja") })
+        assertTrue(updated.any { it.text.contains("La ruta norte") })
+        assertTrue(updated.any { it.text.contains("Belfish, ¿qué opinas") })
     }
 
 }
