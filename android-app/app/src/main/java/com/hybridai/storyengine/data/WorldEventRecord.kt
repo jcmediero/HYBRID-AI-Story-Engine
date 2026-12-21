@@ -87,6 +87,16 @@ data class WorldEventRecord(
             state in setOf("travelling", "arrived") &&
             EXPLICIT_PLAYER_MOVEMENT_ORDER_PATTERN.containsMatchIn(evidence)
         ) return false
+        if (category.trim().equals("location", ignoreCase = true)) {
+            val claimsOngoingMovement = ONGOING_MOVEMENT_PATTERN.containsMatchIn(evidence)
+            val explicitlyConfirmsArrival = COMPLETED_ARRIVAL_PATTERN.containsMatchIn(evidence)
+            if (state == "arrived" && claimsOngoingMovement && !explicitlyConfirmsArrival) return false
+            if (state == "travelling" && explicitlyConfirmsArrival) return false
+            if (state == "ordered" &&
+                (sourceRole != "player" || !EXPLICIT_PLAYER_MOVEMENT_ORDER_PATTERN.containsMatchIn(evidence))
+            ) return false
+            if (state == "cancelled" && !CANCELLED_MOVEMENT_PATTERN.containsMatchIn(evidence)) return false
+        }
         return when (category.trim().lowercase()) {
             "location" -> state in LOCATION_STATES &&
                 !(state == "provisional" && scenePresence != "unknown")
@@ -113,6 +123,19 @@ data class WorldEventRecord(
 
         private val EXPLICIT_PLAYER_MOVEMENT_ORDER_PATTERN = Regex(
             """\b[\p{L}][\p{L}'-]{1,30}\s*[,!:]\s*(?:ve|vete|marcha|márchate|marchate|dirígete|dirigete|acude|ven|venid|lleva|trae|regresa|vuelve|retírate|retirate|sal|entra|acércate|acercate|guía|guia|conduce|acompaña|escolta|convoca|reúne|reune|muévete|muevete|desplázate|desplazate|go|come|leave|move|bring|take|return|head|escort)\b""",
+            RegexOption.IGNORE_CASE
+        )
+
+        private val ONGOING_MOVEMENT_PATTERN = Regex(
+            """\\b(?:se dirige|se encamin[ao]|va hacia|marcha hacia|camina hacia|viaja hacia|parte hacia|se desplaza hacia|está en camino|va camino de|rumbo a)\\b""",
+            RegexOption.IGNORE_CASE
+        )
+        private val COMPLETED_ARRIVAL_PATTERN = Regex(
+            """\\b(?:ha llegado|llegó|llega|alcanzó|ha alcanzado|entró|ha entrado|ya está en|se encuentra en)\\b""",
+            RegexOption.IGNORE_CASE
+        )
+        private val CANCELLED_MOVEMENT_PATTERN = Regex(
+            """\\b(?:se cancela|cancelan|canceló|cancelado|anula|anuló|suspendió|suspendido|desiste|desistió|no irá|no va a ir|no viajará)\\b""",
             RegexOption.IGNORE_CASE
         )
 
