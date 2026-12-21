@@ -92,14 +92,15 @@ data class WorldEventRecord(
             EXPLICIT_PLAYER_MOVEMENT_ORDER_PATTERN.containsMatchIn(evidence)
         ) return false
         if (category.trim().equals("location", ignoreCase = true)) {
-            val claimsOngoingMovement = ONGOING_MOVEMENT_PATTERN.containsMatchIn(evidence)
-            val explicitlyConfirmsArrival = COMPLETED_ARRIVAL_PATTERN.containsMatchIn(evidence)
+            val affirmativeEvidence = evidence.replace(NEGATED_MOVEMENT_STATE_PATTERN, " ")
+            val claimsOngoingMovement = ONGOING_MOVEMENT_PATTERN.containsMatchIn(affirmativeEvidence)
+            val explicitlyConfirmsArrival = COMPLETED_ARRIVAL_PATTERN.containsMatchIn(affirmativeEvidence)
             if (state == "arrived" && claimsOngoingMovement && !explicitlyConfirmsArrival) return false
             if (state == "travelling" && explicitlyConfirmsArrival) return false
             if (state == "ordered" &&
                 (sourceRole != "player" || !EXPLICIT_PLAYER_MOVEMENT_ORDER_PATTERN.containsMatchIn(evidence))
             ) return false
-            if (state == "cancelled" && !CANCELLED_MOVEMENT_PATTERN.containsMatchIn(evidence)) return false
+            if (state == "cancelled" && !CANCELLED_MOVEMENT_PATTERN.containsMatchIn(affirmativeEvidence)) return false
         }
         return when (category.trim().lowercase()) {
             "location" -> state in LOCATION_STATES &&
@@ -130,16 +131,20 @@ data class WorldEventRecord(
             RegexOption.IGNORE_CASE
         )
 
+        private val NEGATED_MOVEMENT_STATE_PATTERN = Regex(
+            """\\b(?:no|aún no|aun no|todavía no|todavia no)\\s+(?:se dirige|se encamina|va hacia|marcha hacia|camina hacia|viaja hacia|parte hacia|se desplaza hacia|está en camino|va camino de|ha llegado|llegó|llega|alcanzó|ha alcanzado|entró|ha entrado|ya está en|se encuentra en|se cancela|cancelan|canceló|cancelado|cancelada|anula|anuló|suspendió|suspendido|desiste|desistió|no irá|no va a ir|no viajará)\\b""",
+            RegexOption.IGNORE_CASE
+        )
         private val ONGOING_MOVEMENT_PATTERN = Regex(
             """\\b(?:se dirige|se encamin[ao]|va hacia|marcha hacia|camina hacia|viaja hacia|parte hacia|se desplaza hacia|está en camino|va camino de|rumbo a)\\b""",
             RegexOption.IGNORE_CASE
         )
         private val COMPLETED_ARRIVAL_PATTERN = Regex(
-            """\\b(?:ha llegado|llegó|llega|alcanzó|ha alcanzado|entró|ha entrado|ya está en|se encuentra en)\\b""",
+            """\\b(?:ha llegado|llegó|llega|alcanzó|ha alcanzado|entró|entra en|ha entrado|está en|ya está en|se encuentra en)\\b""",
             RegexOption.IGNORE_CASE
         )
         private val CANCELLED_MOVEMENT_PATTERN = Regex(
-            """\\b(?:se cancela|cancelan|canceló|cancelado|anula|anuló|suspendió|suspendido|desiste|desistió|no irá|no va a ir|no viajará)\\b""",
+            """\\b(?:se cancela|cancelan|cancel[óo]|cancelad[oa]s?|anula|anul[óo]|anulad[oa]s?|suspend[ióo]|suspendid[oa]s?|desiste|desisti[óo])\\b""",
             RegexOption.IGNORE_CASE
         )
 
