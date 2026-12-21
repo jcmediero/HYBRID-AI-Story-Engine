@@ -70,6 +70,7 @@ import com.hybridai.storyengine.engine.BackgroundWorkDeferredException
 import com.hybridai.storyengine.engine.GenerationCancelledException
 import com.hybridai.storyengine.engine.GenerationLimitException
 import com.hybridai.storyengine.engine.PromptBudgetExceededException
+import com.hybridai.storyengine.engine.shouldResumeDeferredBackgroundWork
 
 private val activityPersistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -255,32 +256,6 @@ class MainActivity : FragmentActivity() {
         orchestratorLoaded = engine.isModelLoaded(EngineRole.ORCHESTRATOR)
         notice = if (models.isEmpty()) "Aún no hay modelos instalados. Descarga el Narrador para empezar."
             else "Modelos detectados en el almacenamiento privado de la aplicación."
-    }
-
-    DisposableEffect(context, activeStory?.id, orchestratorLoaded) {
-        val storyAtRegistration = activeStory
-        val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-            powerManager != null &&
-            storyAtRegistration != null &&
-            orchestratorLoaded
-        ) {
-            var previousThermalStatus = runCatching { powerManager.currentThermalStatus }.getOrDefault(-1)
-            val listener = PowerManager.OnThermalStatusChangedListener { status ->
-                val shouldResume = shouldResumeDeferredBackgroundWork(previousThermalStatus, status)
-                previousThermalStatus = status
-                if (shouldResume) {
-                    activeStory?.takeIf { it.id == storyAtRegistration.id }?.let { story ->
-                        if (orchestratorLoaded) resumePendingMemoryRecovery(story)
-                    }
-                }
-            }
-            powerManager.addThermalStatusListener(context.mainExecutor, listener)
-            onDispose { powerManager.removeThermalStatusListener(listener) }
-        } else {
-            onDispose { }
-        }
     }
 
     fun downloadModel(fileName: String, url: String) {
@@ -625,6 +600,32 @@ class MainActivity : FragmentActivity() {
             if (role == EngineRole.ORCHESTRATOR && loadedSuccessfully) {
                 activeStory?.let { resumePendingMemoryRecovery(it) }
             }
+        }
+    }
+
+    DisposableEffect(context, activeStory?.id, orchestratorLoaded) {
+        val storyAtRegistration = activeStory
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            powerManager != null &&
+            storyAtRegistration != null &&
+            orchestratorLoaded
+        ) {
+            var previousThermalStatus = runCatching { powerManager.currentThermalStatus }.getOrDefault(-1)
+            val listener = PowerManager.OnThermalStatusChangedListener { status ->
+                val shouldResume = shouldResumeDeferredBackgroundWork(previousThermalStatus, status)
+                previousThermalStatus = status
+                if (shouldResume) {
+                    activeStory?.takeIf { it.id == storyAtRegistration.id }?.let { story ->
+                        if (orchestratorLoaded) resumePendingMemoryRecovery(story)
+                    }
+                }
+            }
+            powerManager.addThermalStatusListener(context.mainExecutor, listener)
+            onDispose { powerManager.removeThermalStatusListener(listener) }
+        } else {
+            onDispose { }
         }
     }
 
