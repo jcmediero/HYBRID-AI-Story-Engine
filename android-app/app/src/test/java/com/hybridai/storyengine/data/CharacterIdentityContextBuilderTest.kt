@@ -321,4 +321,24 @@ class CharacterIdentityContextBuilderTest {
         assertTrue(context.substring(lianaStart).contains("BIOGRAFIA_PRIVADA_LIANA"))
     }
 
+    @Test
+    fun explicitPlayerCorrectionKeepsTwoCharactersDistinctAcrossPersistenceAndPrompting() {
+        val learned = NarrativeMemory().learnFromPlayerText("(Durry es el goblin, nones Murray)")
+
+        assertTrue(learned.identityCorrections.contains("Durry es el goblin; no es Murray."))
+        val restored = NarrativeMemory.fromJson(learned.toJson())!!
+        assertTrue(restored.identityCorrections.contains("Durry es el goblin; no es Murray."))
+
+        val murray = StoryCharacterCatalog.create("story-1", "Murray", "General", "Veterano.")!!
+        val context = CharacterIdentityContextBuilder.build(
+            characters = listOf(murray),
+            archive = SegmentedStoryMemory(),
+            personality = CharacterPersonalityMemory(),
+            identities = restored,
+            activeCharacterNames = listOf("Murray")
+        )
+
+        assertTrue(context.contains("Durry es el goblin; no es Murray."))
+        assertTrue(context.contains("No fusiones ni intercambies estas identidades."))
+    }
 }
