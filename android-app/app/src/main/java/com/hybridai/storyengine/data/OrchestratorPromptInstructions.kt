@@ -10,8 +10,8 @@ internal object OrchestratorPromptInstructions {
         "location: ordered solo orden explícita jugador; travelling solo si empezó y aún no llegó; arrived solo con llegada explícita completada, nunca por 'se dirige/va hacia'; cancelled solo con cancelación explícita; provisional si no corroborado. " +
         "Orden jugador=pendiente: ordered no mueve; travelling no llega; arrived solo implica escena si present; unknown no confirma presencia. " +
         "Narración confirma movimiento NPC fuera de escena; diálogo NPC sin corroborar=provisional. Provisional: hypothesis/unknown; presence=unknown. event/chronology: confirmed/provisional/corrected/cancelled. " +
-        "Corrección: corrected requiere supersedes_source_sequence+supersedes_source_offset exactos de evidencia previa; sin ambas referencias exactas, no sustituye nada. No deduzcas identidad por owner+title. Cancelado sin origen no revela ubicación; No inventes ETA. " +
-        "character_candidates: 0-1 NPC nuevo nombrado que aparece/actúa en lote; nunca protagonista, grupos ni menciones. No repitas fichas/alias. Evidencia literal y source_sequence; sin evidencia pública, []. " +
+        "Corrección: corrected requiere supersedes_source_sequence+supersedes_source_offset exactos; sin ambas referencias exactas, no sustituye nada. No deduzcas identidad por owner+title. Cancelado sin origen no revela ubicación; No inventes ETA. " +
+        "character_candidates: 0-1 NPC nombrado que aparece/actúa; nunca protagonista, grupos ni menciones. No repitas fichas/alias. Evidencia literal y source_sequence; sin evidencia pública, []. " +
         "Campos name≤48, aliases≤3, description≤160, source_sequence, evidence≤120. No inventes trasfondo ni voz. character_developments: solo cambios temporales, no rasgos permanentes ni protagonista. " +
         "JSON memory_blocks + character_developments + character_candidates; máximo 2 bloques/1 evolución/1 ficha; vacío si nada; ≤400 tokens. " +
         "Bloque: category,owner,title,content,confidence,importance,known_by,tags; content≤160, known_by≤4×48."
