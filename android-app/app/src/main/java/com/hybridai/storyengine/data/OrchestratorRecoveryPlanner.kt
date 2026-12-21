@@ -10,7 +10,9 @@ internal data class RecoveryMessage(
     val text: String,
     val isIncomplete: Boolean = false,
     val segmentKind: String = if (role == "user") ChatSegmentKind.PLAYER.key else ChatSegmentKind.NARRATION.key,
-    val speakerName: String = ""
+    val speakerName: String = "",
+    /** Canonical characters allowed to know this private turn; empty means public. */
+    val privateReaders: List<String> = emptyList()
 )
 
 internal fun RecoveryMessage.toOrchestratorTranscript(textOverride: String = text): String {
@@ -21,7 +23,12 @@ internal fun RecoveryMessage.toOrchestratorTranscript(textOverride: String = tex
         ChatSegmentKind.NARRATOR_CHARACTER -> "NARRADOR-PERSONAJE ${speakerName.ifBlank { "Narrador" }}: $textOverride"
         ChatSegmentKind.NARRATION -> "NARRADOR: $textOverride"
     }
-    return "[MENSAJE #$sequence] $attributed"
+    val privacyScope = privateReaders.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        .takeIf { it.isNotEmpty() }
+        ?.joinToString(", ")
+        ?.let { "[ALCANCE PRIVADO EXCLUSIVO PARA: $it] " }
+        .orEmpty()
+    return "[MENSAJE #$sequence] $privacyScope$attributed"
 }
 
 internal data class OrchestratorRecoveryBatch(
