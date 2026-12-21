@@ -1382,4 +1382,27 @@ class SegmentedStoryMemoryTest {
         assertTrue(merged.blocks.isEmpty())
     }
 
+
+    @Test
+    fun negatedArrivalDoesNotInvalidateAnOngoingJourney() {
+        val evidence = "Murray todavía no ha llegado a la sala oeste."
+        val raw = """{"memory_blocks":[{"category":"location","owner":"Murray","title":"Viaje","content":"Murray sigue en camino a la sala oeste.","confidence":"confirmed","importance":4,"known_by":[],"tags":[],"source_sequence":34,"event_state":"travelling","destination":"sala oeste","scene_presence":"absent","evidence":"$evidence"}]}"""
+        val source = RecoveryMessage(34L, "assistant", evidence, segmentKind = ChatSegmentKind.NARRATION.key)
+
+        val merged = SegmentedStoryMemory.mergeOrchestratorJson(raw, SegmentedStoryMemory(), listOf(source))
+
+        assertEquals("travelling", merged.blocks.singleOrNull()?.worldEvent?.state)
+    }
+
+    @Test
+    fun negatedCancellationDoesNotCreateCancelledMovementState() {
+        val evidence = "El viaje de Murray no se cancela."
+        val raw = """{"memory_blocks":[{"category":"location","owner":"Murray","title":"Cancelación","content":"El viaje de Murray se cancela.","confidence":"confirmed","importance":4,"known_by":[],"tags":[],"source_sequence":35,"event_state":"cancelled","destination":"sala oeste","scene_presence":"unknown","evidence":"$evidence"}]}"""
+        val source = RecoveryMessage(35L, "assistant", evidence, segmentKind = ChatSegmentKind.NARRATION.key)
+
+        val merged = SegmentedStoryMemory.mergeOrchestratorJson(raw, SegmentedStoryMemory(), listOf(source))
+
+        assertTrue(merged.blocks.isEmpty())
+    }
+
 }
