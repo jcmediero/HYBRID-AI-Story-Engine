@@ -60,7 +60,7 @@ class CharacterIdentityContextBuilderTest {
         assertTrue(context.contains("REGISTRO ORAL"))
         assertTrue(context.contains("El diálogo debe sonar hablado y espontáneo"))
         assertTrue(context.contains("longitud de frase"))
-        assertTrue(context.contains("no inventes rasgos canónicos"))
+        assertTrue(context.contains("no inventes acentos ni muletillas"))
         assertTrue(context.contains("Habla con frases secas."))
         assertTrue(context.contains("Relación confirmada con el protagonista: amigo"))
         assertTrue(context.contains("Conoce las rutas de la frontera."))
@@ -186,7 +186,7 @@ class CharacterIdentityContextBuilderTest {
         val descriptionLine = context.lines().firstOrNull { it.startsWith("Identidad estable:") }
         val biographyLine = context.lines().firstOrNull { it.startsWith("Biografía privada confirmada de este interlocutor:") }
         assertTrue(descriptionLine == "Identidad estable: $description")
-        assertTrue(biographyLine == null || biographyLine == "Biografía confirmada: $biography")
+        assertTrue(biographyLine == null || biographyLine == "Biografía privada confirmada de este interlocutor: $biography")
     }
 
 
