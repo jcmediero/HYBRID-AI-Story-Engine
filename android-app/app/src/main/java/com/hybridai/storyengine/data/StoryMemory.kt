@@ -104,7 +104,31 @@ data class StoryMemory(
                 }
             }
 
+            val privateSourceScopes = sourceMessages.map { message ->
+                message.privateReaders.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
+            }
+            val isPrivateBatch = privateSourceScopes.any { it.isNotEmpty() }
+            val authorizedPrivateReaders = privateSourceScopes.firstOrNull { it.isNotEmpty() }.orEmpty()
+            if (isPrivateBatch) {
+                require(privateSourceScopes.all { it == authorizedPrivateReaders && it.isNotEmpty() }) {
+                    "Un lote privado no puede mezclar lectores ni mensajes públicos."
+                }
+                require(listOf("summary", "protagonist_background").all { json.optString(it).isBlank() }) {
+                    "Un lote privado no puede actualizar resúmenes compartidos."
+                }
+                require(simpleStringArrays.all { key ->
+                    (json.optJSONArray(key)?.length() ?: 0) == 0
+                }) {
+                    "Un lote privado no puede actualizar listas de continuidad compartidas."
+                }
+            }
+
             val developments = json.optJSONArray("character_developments") ?: JSONArray()
+            if (isPrivateBatch) {
+                require(developments.length() == 0) {
+                    "Un lote privado no puede modificar evoluciones de personajes compartidas."
+                }
+            }
             require(developments.length() <= 1) {
                 "El Orquestador no puede introducir más de una evolución por lote."
             }
@@ -178,6 +202,18 @@ data class StoryMemory(
                     importance.toDouble() % 1.0 == 0.0 &&
                     importance.toInt() in 1..5 &&
                     temporalRecordValid &&
+                    (!isPrivateBatch || (
+                        category in setOf("relationship", "secret", "knowledge") &&
+                            knownBy != null &&
+                            (0 until knownBy.length()).all {
+                                knownBy.optString(it).trim().lowercase() in authorizedPrivateReaders
+                            } &&
+                            authorizedPrivateReaders.all { reader ->
+                                (0 until knownBy.length()).any {
+                                    knownBy.optString(it).trim().equals(reader, ignoreCase = true)
+                                }
+                            }
+                    )) &&
                     (0 until tags.length()).all {
                         tags.opt(it) is String && (tags.optString(it).length <= 24)
                     } &&
