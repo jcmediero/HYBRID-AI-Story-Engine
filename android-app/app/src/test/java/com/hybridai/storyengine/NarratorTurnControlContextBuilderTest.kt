@@ -151,6 +151,26 @@ class NarratorTurnControlContextBuilderTest {
     }
 
     @Test
+    fun groupDebateSelectsLimitedPresentVoicesAndRequiresResponsiveConcreteTurns() {
+        val history = listOf(
+            ChatMessage(role = "user", text = "Murray, Belfish y Liana están presentes.")
+        )
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = history,
+            currentAction = "Necesito que debatamos entre todos cuál será el siguiente paso en esta guerra."
+        )
+
+        assertTrue(context.contains("DEBATE GRUPAL SOLICITADO"))
+        assertTrue(context.contains("Voces disponibles y presentes: Murray, Belfish, Liana"))
+        assertTrue(context.contains("Elige solo 2 o 3 personajes"))
+        assertTrue(context.contains("[[D:Nombre]]"))
+        assertTrue(context.contains("reaccionar a un argumento anterior"))
+        assertTrue(context.contains("coste o riesgo"))
+        assertFalse(context.contains("INTERLOCUTORES DIRECTOS"))
+    }
+
+    @Test
     fun directAddressPrioritizesTheNamedNpcResponse() {
         val context = NarratorTurnControlContextBuilder.build(
             characters = characters,
