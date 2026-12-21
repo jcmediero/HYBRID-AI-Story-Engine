@@ -32,6 +32,15 @@ class NarratorCoreRulesTest {
     }
 
     @Test
+    fun groupDebatesMustBeInteractiveAndActionableRatherThanParallelMonologues() {
+        val prompt = NarratorCoreRules.toPromptText()
+        assertTrue(prompt.contains("debate grupal"))
+        assertTrue(prompt.contains("reaccionen a argumentos previos"))
+        assertTrue(prompt.contains("propongan medidas concretas con razones, costes o riesgos"))
+        assertTrue(prompt.contains("no encadenes monólogos independientes"))
+    }
+
+    @Test
     fun narratorDialogueShouldBeNaturalAndAvoidDefaultPhilosophicalMonologues() {
         val prompt = NarratorCoreRules.toPromptText()
         assertTrue(prompt.contains("NATURALIDAD Y VOZ PROPIA"))
