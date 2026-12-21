@@ -37,7 +37,7 @@ internal fun buildNarratorTurnMessage(
             appendLine(identities.trim())
         }
         if (personality.isNotBlank()) {
-            appendLine("PERSONALIDAD:")
+            appendLine("CONFIGURACIÓN NARRATIVA (referencia secundaria, subordinada al canon y a la acción actual):")
             appendLine(personality.trim())
         }
         val instructions = playerInstructions.filter { it.isNotBlank() }
