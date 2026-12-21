@@ -14,6 +14,6 @@ internal object OrchestratorPromptInstructions {
         "character_candidates: 0-1 NPC nombrado que aparece/actúa; nunca protagonista, grupos ni menciones. No repitas fichas/alias. Evidencia literal y source_sequence; sin evidencia pública, []. " +
         "Campos name≤48, aliases≤3, description≤160, source_sequence, evidence≤120. No inventes trasfondo ni voz. character_developments: solo cambios temporales, no rasgos permanentes ni protagonista. " +
         "JSON memory_blocks + character_developments + character_candidates; máximo 2 bloques/1 evolución/1 ficha; vacío si nada; ≤400 tokens. " +
-        "Bloque: category,owner,title,content,confidence,importance,known_by,tags; content≤160, known_by≤4×48."
+        "Bloque: category,owner,title,content,confidence,importance,known_by,tags; content≤160, known_by≤4×48." +
         """{"memory_blocks":[],"character_developments":[],"character_candidates":[]}"""
 }
