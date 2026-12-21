@@ -26,8 +26,8 @@ internal object NarratorHistoryPrivacyFilter {
             .toSet()
 
         var precedingUserIndex = -1
-        return messages.mapNotNull { message ->
-            if (message.role == "user") precedingUserIndex = messages.indexOf(message)
+        return messages.mapIndexedNotNull { index, message ->
+            if (message.role == "user") precedingUserIndex = index
             if (message.role != "assistant") return@mapNotNull message
             if (precedingUserIndex < 0) return@mapNotNull message
 
