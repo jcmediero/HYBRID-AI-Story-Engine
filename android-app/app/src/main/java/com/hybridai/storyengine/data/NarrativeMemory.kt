@@ -16,10 +16,13 @@ data class CharacterIdentity(
 )
 
 data class NarrativeMemory(
-    val characters: List<CharacterIdentity> = emptyList()
+    val characters: List<CharacterIdentity> = emptyList(),
+    /** Explicit player corrections that two named entities are not the same person. */
+    val identityCorrections: List<String> = emptyList()
 ) {
     fun toJson(): String = JSONObject()
-        .put("version", 1)
+        .put("version", 2)
+        .put("identityCorrections", JSONArray(identityCorrections.takeLast(12)))
         .put("characters", JSONArray().apply {
             characters.forEach { character ->
                 put(JSONObject()
@@ -32,7 +35,7 @@ data class NarrativeMemory(
         }).toString()
 
     fun toPromptText(): String {
-        if (characters.isEmpty()) return "No hay identidades secundarias confirmadas todavía."
+        if (characters.isEmpty() && identityCorrections.isEmpty()) return "No hay identidades secundarias confirmadas todavía."
         val confirmed = characters.filter { it.confidence.equals("confirmed", ignoreCase = true) }
         val uncertain = characters.filterNot { it.confidence.equals("confirmed", ignoreCase = true) }
         return buildString {
@@ -51,6 +54,12 @@ data class NarrativeMemory(
                     appendLine("- Posible identidad: ${character.name}; relación propuesta: ${character.relationshipToProtagonist.ifBlank { "desconocida" }}; certeza: ${character.confidence}.")
                 }
                 append("No uses estos nombres como alias, parentescos ni identidades establecidos. No los presentes como hechos ni permitas que una sospecha resuelva una pregunta pendiente. ")
+            }
+            if (identityCorrections.isNotEmpty()) {
+                appendLine()
+                appendLine("DISTINCIONES DE IDENTIDAD CONFIRMADAS POR EL JUGADOR:")
+                identityCorrections.takeLast(12).forEach { appendLine("- $it") }
+                append("Estas distinciones son obligatorias: no fusiones, intercambies ni atribuyas acciones, diálogos o recuerdos de una persona a la otra.")
             }
             append("Solo las identidades de la sección confirmada pueden utilizarse como equivalencias. No confundas secundarios con el protagonista y no resuelvas pronombres o descripciones ambiguas sin pruebas.")
         }.take(1200)
@@ -116,7 +125,27 @@ data class NarrativeMemory(
             )
             if (existingIndex >= 0) updated[existingIndex] = identity else updated.add(identity)
         }
-        return copy(characters = updated.takeLast(24))
+        // Accept only an explicit, compact correction that names both entities.
+        // This records a distinction, never an alias or an automatic character merge.
+        val distinctionPattern = Regex(
+            """(?iu)\\b([\\p{L}][\\p{L}'-]{1,30})\\s+es\\s+((?:el|la|un|una)\\s+[\\p{L}][\\p{L}' -]{1,35})\\s*,?\\s*(?:no\\s*es|noes|nones)\\s+([\\p{L}][\\p{L}'-]{1,30})\\b"""
+        )
+        val corrections = identityCorrections.toMutableList()
+        distinctionPattern.findAll(text).forEach { match ->
+            val subject = match.groupValues[1].trim()
+            val description = match.groupValues[2].trim().replace(Regex("""\\s+"""), " ")
+            val other = match.groupValues[3].trim()
+            if (!subject.equals(other, ignoreCase = true)) {
+                val correction = "$subject es $description; no es $other."
+                if (corrections.none { it.equals(correction, ignoreCase = true) }) {
+                    corrections += correction
+                }
+            }
+        }
+        return copy(
+            characters = updated.takeLast(24),
+            identityCorrections = corrections.takeLast(12)
+        )
     }
 
     companion object {
@@ -139,7 +168,13 @@ data class NarrativeMemory(
                     evidence = item.optString("evidence").take(160)
                 )
             }.take(24)
-            NarrativeMemory(characters)
+            val correctionsArray = json.optJSONArray("identityCorrections") ?: JSONArray()
+            val corrections = (0 until correctionsArray.length())
+                .map { correctionsArray.optString(it).trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .takeLast(12)
+            NarrativeMemory(characters, corrections)
         }.getOrNull()
     }
 }
