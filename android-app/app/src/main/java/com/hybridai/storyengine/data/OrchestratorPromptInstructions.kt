@@ -8,7 +8,7 @@ internal object OrchestratorPromptInstructions {
         "Privado: [LECTORES AUTORIZADOS PARA ESTE CONTENIDO PRIVADO] fija known_by; no mezcles alcances ni promociones a memoria pública. Sin destinatario, omite. Susurro: owner=emisor; known_by=jugador+NPC destinatario. " +
         "Solo JSON. " +
         "Temporal: source_sequence [MENSAJE #N] + evidence literal (≤120) del lote; sin ella, omite. " +
-        "location: event_state=ordered|travelling|arrived|cancelled|provisional; origin/destination≤48; scene_presence=present|absent|unknown. " +
+        "location: ordered solo para orden explícita del jugador; travelling solo si el desplazamiento ha comenzado y aún no llegó; arrived solo con llegada explícita completada, nunca por 'se dirige/va hacia'; cancelled solo con cancelación explícita; provisional para afirmaciones no corroboradas. origin/destination≤48; scene_presence=present|absent|unknown. " +
         "Orden jugador=pendiente: ordered no mueve; travelling no llega; arrived solo implica escena si present. unknown no confirma presencia. " +
         "Narración confirma movimiento NPC fuera de escena; diálogo NPC sin corroborar=provisional. " +
         "Provisional: hypothesis/unknown; presence=unknown. event/chronology: confirmed/provisional/corrected/cancelled. " +
