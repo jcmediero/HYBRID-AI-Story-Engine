@@ -42,6 +42,7 @@ class StoryCharacterDiscoveryTest {
     @Test
     fun resolvesAnExistingAliasWithoutCreatingAnotherCharacter() {
         val raw = candidate(name = "Az", aliases = listOf("Azazel"))
+            .replace("Liana entra en la sala.", "Az entra en la sala.")
         val updated = StoryCharacterDiscovery.apply(story, raw, listOf(
             RecoveryMessage(2L, "assistant", "Az entra en la sala.", segmentKind = ChatSegmentKind.NARRATION.key)
         ))

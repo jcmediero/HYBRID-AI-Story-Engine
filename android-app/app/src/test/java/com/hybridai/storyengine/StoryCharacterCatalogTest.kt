@@ -130,6 +130,24 @@ class StoryCharacterCatalogTest {
     }
 
     @Test
+    fun provisionalDiscoveryMetadataSurvivesJsonRoundTripAndLegacyDefaultsStayConfirmed() {
+        val discovered = StoryCharacterCatalog.create("story-1", "Liana")!!.copy(
+            isProvisional = true,
+            discoveryEvidence = "Liana entra en la sala.",
+            discoverySequence = 42L
+        )
+        val decoded = StoryCharacterJson.decode(StoryCharacterJson.encode(listOf(discovered))).single()
+        assertEquals(discovered, decoded)
+
+        val legacy = StoryCharacterJson.decode(
+            JSONArray().put(org.json.JSONObject().put("id", "old").put("name", "Old NPC"))
+        ).single()
+        assertFalse(legacy.isProvisional)
+        assertEquals("", legacy.discoveryEvidence)
+        assertEquals(0L, legacy.discoverySequence)
+    }
+
+    @Test
     fun malformedCharacterEntriesAreSkippedWithoutDroppingValidRecords() {
         val array = JSONArray()
             .put(org.json.JSONObject().put("id", "").put("name", "Sin ID"))

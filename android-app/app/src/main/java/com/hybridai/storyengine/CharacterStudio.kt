@@ -81,6 +81,20 @@ internal fun CharacterStudioDialog(
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text(character.name, style = MaterialTheme.typography.titleMedium)
+                                if (character.isProvisional) {
+                                    Text(
+                                        "Ficha provisional · revisa y guarda para confirmarla",
+                                        color = MaterialTheme.colorScheme.tertiary,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                    if (character.discoveryEvidence.isNotBlank()) {
+                                        Text(
+                                            "Detectado en la historia: «${character.discoveryEvidence}»",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 2
+                                        )
+                                    }
+                                }
                                 if (character.aliases.isNotEmpty()) {
                                     Text("Alias: ${character.aliases.joinToString(", ")}", style = MaterialTheme.typography.bodySmall)
                                 }
