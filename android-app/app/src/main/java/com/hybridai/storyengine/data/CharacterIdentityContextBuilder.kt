@@ -25,7 +25,7 @@ internal object CharacterIdentityContextBuilder {
         identities: NarrativeMemory = NarrativeMemory(),
         activeCharacterNames: List<String>,
         maxChars: Int = DEFAULT_MAX_CHARS,
-        privateIdentityReaderNames: List<String> = activeCharacterNames
+        privateIdentityReaderNames: List<String> = activeCharacterNames.takeIf { it.size == 1 } ?: emptyList()
     ): String {
         require(maxChars > 0) { "maxChars must be positive" }
         if (characters.isEmpty() || activeCharacterNames.isEmpty()) return ""
