@@ -233,6 +233,25 @@ class CharacterIdentityContextBuilderTest {
     }
 
     @Test
+    fun multiplePresentCharactersDoNotAutomaticallyReceiveEachOthersPrivateBiographies() {
+        val murray = StoryCharacterCatalog.create(
+            "story-1", "Murray", "General lagarto", "BIOGRAFIA_PRIVADA_MURRAY"
+        )!!
+        val liana = StoryCharacterCatalog.create(
+            "story-1", "Liana", "Consejera elfa", "BIOGRAFIA_PRIVADA_LIANA"
+        )!!
+        val context = CharacterIdentityContextBuilder.build(
+            characters = listOf(murray, liana),
+            archive = SegmentedStoryMemory(),
+            personality = CharacterPersonalityMemory(),
+            activeCharacterNames = listOf("Murray", "Liana")
+        )
+
+        assertFalse(context.contains("BIOGRAFIA_PRIVADA_MURRAY"))
+        assertFalse(context.contains("BIOGRAFIA_PRIVADA_LIANA"))
+    }
+
+    @Test
     fun multipleDirectNpcReadersReceiveOnlySharedRestrictedIdentityFacts() {
         val murray = StoryCharacterCatalog.create(
             "story-1", "Murray", "General lagarto", "BIOGRAFIA_PRIVADA_MURRAY"
