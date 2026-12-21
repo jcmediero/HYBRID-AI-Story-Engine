@@ -107,6 +107,77 @@ class StoryMemoryValidationTest {
     }
 
     @Test
+    fun privateBatchAcceptsOnlyPrivateBlockVisibleToPlayerAndRecipient() {
+        val raw = completeEmptyResponse.replace(
+            "\"memory_blocks\": []",
+            "\"memory_blocks\": [{\"category\":\"secret\",\"owner\":\"Azazel\",\"title\":\"El pacto\",\"content\":\"El pacto sigue oculto\",\"confidence\":\"confirmed\",\"importance\":4,\"known_by\":[\"Alexander\",\"Azazel\"],\"tags\":[\"pacto\"]}]"
+        )
+        val source = RecoveryMessage(
+            sequence = 1L,
+            role = "assistant",
+            text = "El pacto sigue oculto.",
+            segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key,
+            speakerName = "Azazel",
+            privateReaders = listOf("Alexander", "Azazel")
+        )
+
+        assertNotNull(StoryMemory.fromOrchestratorJson(raw, listOf(source)))
+    }
+
+    @Test
+    fun privateBatchRejectsPublicWorldFactEvenWhenModelMarksItPublic() {
+        val raw = completeEmptyResponse.replace(
+            "\"memory_blocks\": []",
+            "\"memory_blocks\": [{\"category\":\"world\",\"owner\":\"\",\"title\":\"El pacto\",\"content\":\"El pacto sigue oculto\",\"confidence\":\"confirmed\",\"importance\":4,\"known_by\":[],\"tags\":[\"pacto\"]}]"
+        )
+        val source = RecoveryMessage(
+            sequence = 1L,
+            role = "assistant",
+            text = "El pacto sigue oculto.",
+            segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key,
+            speakerName = "Azazel",
+            privateReaders = listOf("Alexander", "Azazel")
+        )
+
+        assertNull(StoryMemory.fromOrchestratorJson(raw, listOf(source)))
+    }
+
+    @Test
+    fun privateBatchRejectsMemoryThatOmitsAnAuthorizedReader() {
+        val raw = completeEmptyResponse.replace(
+            "\"memory_blocks\": []",
+            "\"memory_blocks\": [{\"category\":\"secret\",\"owner\":\"Azazel\",\"title\":\"El pacto\",\"content\":\"El pacto sigue oculto\",\"confidence\":\"confirmed\",\"importance\":4,\"known_by\":[\"Azazel\"],\"tags\":[\"pacto\"]}]"
+        )
+        val source = RecoveryMessage(
+            sequence = 1L,
+            role = "assistant",
+            text = "El pacto sigue oculto.",
+            segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key,
+            speakerName = "Azazel",
+            privateReaders = listOf("Alexander", "Azazel")
+        )
+
+        assertNull(StoryMemory.fromOrchestratorJson(raw, listOf(source)))
+    }
+
+    @Test
+    fun privateBatchRejectsSharedSummaryAndLegacyFacts() {
+        val raw = completeEmptyResponse
+            .replace("\"summary\": \"\"", "\"summary\": \"El pacto está roto\"\"")
+            .replace("\"memory_blocks\": []", "\"memory_blocks\": []")
+        val source = RecoveryMessage(
+            sequence = 1L,
+            role = "assistant",
+            text = "El pacto sigue oculto.",
+            segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key,
+            speakerName = "Azazel",
+            privateReaders = listOf("Alexander", "Azazel")
+        )
+
+        assertNull(StoryMemory.fromOrchestratorJson(raw, listOf(source)))
+    }
+
+    @Test
     fun legacyPersistedMemoryParserRemainsBackwardCompatible() {
         assertNotNull(StoryMemory.fromJson("""{"summary":"Recuerdo antiguo","facts":["dato"]}"""))
     }
