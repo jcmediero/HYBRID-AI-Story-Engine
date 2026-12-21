@@ -55,9 +55,9 @@ class CharacterIdentityContextBuilderTest {
             privateIdentityReaderNames = listOf("Murray")
         )
 
-        assertTrue(context.contains("SEPARACIÓN DE VOCES"))
-        assertTrue(context.contains("No reutilices la misma conclusión"))
-        assertTrue(context.contains("no inventes rasgos canónicos"))
+        assertTrue(context.contains("VOCES: diálogo oral y espontáneo"))
+        assertTrue(context.contains("No repitas argumentos ni metáforas entre NPC"))
+        assertTrue(context.contains("no inventes acentos ni muletillas"))
         assertTrue(context.contains("Habla con frases secas."))
         assertTrue(context.contains("Relación confirmada con el protagonista: amigo"))
         assertTrue(context.contains("Conoce las rutas de la frontera."))
@@ -131,6 +131,32 @@ class CharacterIdentityContextBuilderTest {
     }
 
     @Test
+    fun directSpeakerKeepsCompleteIdentityBeforeCrowdedSceneProfilesUseTheBudget() {
+        val description = "IDENTIDAD_COMPLETA_MURRAY_" + "D".repeat(300)
+        val biography = "BIOGRAFIA_PRIVADA_COMPLETA_MURRAY_" + "B".repeat(300)
+        val murray = StoryCharacterCatalog.create(
+            "story-1", "Murray", description, biography
+        )!!
+        val otherCharacters = (1..5).map { index ->
+            StoryCharacterCatalog.create(
+                "story-1", "NPC $index", "Descripción breve $index", "Trasfondo breve $index"
+            )!!
+        }
+        val context = CharacterIdentityContextBuilder.build(
+            characters = listOf(murray) + otherCharacters,
+            archive = SegmentedStoryMemory(),
+            personality = CharacterPersonalityMemory(),
+            activeCharacterNames = listOf("Murray") + otherCharacters.map { it.name },
+            maxChars = 1800,
+            privateIdentityReaderNames = listOf("Murray")
+        )
+
+        assertTrue(context.contains("Identidad estable: $description"))
+        assertTrue(context.contains("Biografía privada confirmada de este interlocutor: $biography"))
+        assertTrue(context.length <= 1800)
+    }
+
+    @Test
     fun directInterlocutorsArePrioritizedAheadOfOtherPresentCharacters() {
         val ordered = CharacterIdentityContextBuilder.prioritizeDirectRecipients(
             sceneCharacterNames = listOf("Azazel", "Gudran", "Murray", "Belfish", "Liana"),
@@ -155,9 +181,9 @@ class CharacterIdentityContextBuilderTest {
             maxChars = 1000
         )
         val descriptionLine = context.lines().firstOrNull { it.startsWith("Identidad estable:") }
-        val biographyLine = context.lines().firstOrNull { it.startsWith("Biografía confirmada:") }
+        val biographyLine = context.lines().firstOrNull { it.startsWith("Biografía privada confirmada de este interlocutor:") }
         assertTrue(descriptionLine == "Identidad estable: $description")
-        assertTrue(biographyLine == null || biographyLine == "Biografía confirmada: $biography")
+        assertTrue(biographyLine == null || biographyLine == "Biografía privada confirmada de este interlocutor: $biography")
     }
 
 
@@ -204,6 +230,25 @@ class CharacterIdentityContextBuilderTest {
     }
 
     @Test
+    fun multiplePresentCharactersDoNotAutomaticallyReceiveEachOthersPrivateBiographies() {
+        val murray = StoryCharacterCatalog.create(
+            "story-1", "Murray", "General lagarto", "BIOGRAFIA_PRIVADA_MURRAY"
+        )!!
+        val liana = StoryCharacterCatalog.create(
+            "story-1", "Liana", "Consejera elfa", "BIOGRAFIA_PRIVADA_LIANA"
+        )!!
+        val context = CharacterIdentityContextBuilder.build(
+            characters = listOf(murray, liana),
+            archive = SegmentedStoryMemory(),
+            personality = CharacterPersonalityMemory(),
+            activeCharacterNames = listOf("Murray", "Liana")
+        )
+
+        assertFalse(context.contains("BIOGRAFIA_PRIVADA_MURRAY"))
+        assertFalse(context.contains("BIOGRAFIA_PRIVADA_LIANA"))
+    }
+
+    @Test
     fun multipleDirectNpcReadersReceiveOnlySharedRestrictedIdentityFacts() {
         val murray = StoryCharacterCatalog.create(
             "story-1", "Murray", "General lagarto", "BIOGRAFIA_PRIVADA_MURRAY"
@@ -237,11 +282,18 @@ class CharacterIdentityContextBuilderTest {
             privateIdentityReaderNames = listOf("Murray", "Liana")
         )
 
-        assertFalse(context.contains("BIOGRAFIA_PRIVADA_MURRAY"))
-        assertFalse(context.contains("BIOGRAFIA_PRIVADA_LIANA"))
-        assertFalse(context.contains("DATO_PRIVADO_MURRAY"))
-        assertFalse(context.contains("DATO_PRIVADO_LIANA"))
+        // Both direct interlocutors receive their own biography and private file,
+        // without the old all-readers-must-match rule suppressing both.
+        assertTrue(context.contains("BIOGRAFIA_PRIVADA_MURRAY"))
+        assertTrue(context.contains("BIOGRAFIA_PRIVADA_LIANA"))
+        assertTrue(context.contains("DATO_PRIVADO_MURRAY"))
+        assertTrue(context.contains("DATO_PRIVADO_LIANA"))
         assertTrue(context.contains("DATO_COMPARTIDO"))
+        val murrayStart = context.indexOf("PERSONAJE · Murray")
+        val lianaStart = context.indexOf("PERSONAJE · Liana")
+        assertTrue(murrayStart >= 0 && lianaStart > murrayStart)
+        assertTrue(context.substring(murrayStart, lianaStart).contains("BIOGRAFIA_PRIVADA_MURRAY"))
+        assertTrue(context.substring(lianaStart).contains("BIOGRAFIA_PRIVADA_LIANA"))
     }
 
 }

@@ -16,7 +16,7 @@ internal enum class NarratorStyleProfile(
     ),
     EPIC_FANTASY(
         "epic_fantasy", "Fantasía épica", "Aventura, grandeza y sentido de maravilla.",
-        "VOZ: fantasía épica; transmite grandeza, maravilla y aventura con imágenes evocadoras, sin grandilocuencia constante."
+        "VOZ NARRATIVA: fantasía épica en atmósfera, acontecimientos e imágenes. Esta elección afecta a la narración, no al habla de los NPC: dialogan de forma natural y acorde con su personalidad y situación."
     ),
     DARK_FANTASY(
         "dark_fantasy", "Fantasía oscura", "Mundo áspero, belleza inquietante y consecuencias.",

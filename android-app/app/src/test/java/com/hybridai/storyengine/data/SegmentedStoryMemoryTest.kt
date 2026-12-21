@@ -190,7 +190,10 @@ class SegmentedStoryMemoryTest {
             )
         assertTrue(both.contains("Ficha de Leila"))
         assertTrue(both.contains("Ficha de Ana"))
-        assertTrue(!both.contains("Secreto de Ana"))
+        // Ana's private fact is available to Ana even while Leila is also addressed,
+        // but the prompt explicitly labels the exclusive knowledge boundary.
+        assertTrue(both.contains("Secreto de Ana"))
+        assertTrue(both.contains("CONOCIMIENTO PRIVADO EXCLUSIVO DE: Ana"))
 
         val anaDirect = SegmentedStoryMemory(listOf(ana, relationship, leila))
             .selectForScene(
@@ -607,7 +610,7 @@ class SegmentedStoryMemoryTest {
             privateKnowledgeReaderNames = listOf("Ana")
         )
         assertTrue(anaScene.contains("Relación 1"))
-        assertTrue(anaScene.contains("participantes nombrados explícitamente en esta relación heredada"))
+        assertTrue(anaScene.contains("CONOCIMIENTO PRIVADO EXCLUSIVO DE: Ana."))
         val unrelatedScene = restored.selectForScene("Mara entra en la sala.", knownCharacterNames = listOf("Ana", "Leila"), priorityCharacterNames = listOf("Mara"))
         assertTrue(!unrelatedScene.contains("Relación 1"))
     }
@@ -792,7 +795,7 @@ class SegmentedStoryMemoryTest {
 
 
     @Test
-    fun latestLocationIsPrioritizedAndUnmentionedHistoricalLocationsAreNotInjected() {
+    fun legacyLocationBlocksAreNotTreatedAsCurrentNpcPositionsWithoutTemporalEvidence() {
         val oldLocation = StoryMemoryBlock(
             id = "old-location", category = "location", title = "Aldea vieja",
             content = "El grupo estuvo anteriormente en la aldea vieja.", importance = 5,
@@ -818,10 +821,9 @@ class SegmentedStoryMemoryTest {
                 maxChars = 1000
             )
 
-        assertTrue(result.contains("Fortaleza actual"))
+        assertTrue(result.contains("Escudo de plata"))
+        assertTrue(!result.contains("Fortaleza actual"))
         assertTrue(!result.contains("Aldea vieja"))
-        assertTrue(result.indexOf("Fortaleza actual") < result.indexOf("Escudo de plata"))
-        assertTrue(result.contains("último dato de ubicación registrado"))
     }
 
     @Test
@@ -852,7 +854,7 @@ class SegmentedStoryMemoryTest {
     }
 
     @Test
-    fun multiNpcPrivateContextContainsOnlyFactsKnownByEveryAddressedNpc() {
+    fun multiNpcPrivateContextSeparatesEachNpcPrivateKnowledge() {
         val shared = StoryMemoryBlock(
             id = "shared-secret", category = "secret", owner = "Murray",
             title = "Secreto compartido", content = "Murray y Liana conocen el pacto del puerto.",
@@ -879,8 +881,10 @@ class SegmentedStoryMemoryTest {
         )
 
         assertTrue(result.contains("Secreto compartido"))
-        assertTrue(!result.contains("Secreto exclusivo de Murray"))
-        assertTrue(!result.contains("Secreto exclusivo de Liana"))
+        assertTrue(result.contains("Secreto exclusivo de Murray"))
+        assertTrue(result.contains("Secreto exclusivo de Liana"))
+        assertTrue(result.contains("CONOCIMIENTO PRIVADO EXCLUSIVO DE: Murray."))
+        assertTrue(result.contains("CONOCIMIENTO PRIVADO EXCLUSIVO DE: Liana."))
     }
 
     @Test
@@ -938,7 +942,322 @@ class SegmentedStoryMemoryTest {
             maxChars = 4000
         )
         assertTrue(both.contains("Ruta compartida"))
-        assertTrue(!both.contains("Ruta reservada"))
+        assertTrue(both.contains("Ruta reservada"))
+        assertTrue(both.contains("CONOCIMIENTO PRIVADO EXCLUSIVO DE: Liana."))
+    }
+
+
+    @Test
+    fun structuredLocationUsesStorySequenceInsteadOfWallClockUpdateTime() {
+        val older = StoryMemoryBlock(
+            id = "murray-old", category = "location", owner = "Murray",
+            title = "Ubicación anterior", content = "Murray estaba en la sala norte.",
+            importance = 4, updatedAt = 900L,
+            worldEvent = WorldEventRecord(
+                sourceSequence = 8L, sourceRole = "narrator", state = "arrived",
+                destination = "sala norte", scenePresence = "unknown",
+                evidence = "Murray llegó a la sala norte."
+            )
+        )
+        val newer = StoryMemoryBlock(
+            id = "murray-new", category = "location", owner = "Murray",
+            title = "Ubicación actual", content = "Murray viaja hacia la sala oeste.",
+            importance = 3, updatedAt = 100L,
+            worldEvent = WorldEventRecord(
+                sourceSequence = 12L, sourceRole = "narrator", state = "travelling",
+                origin = "sala norte", destination = "sala oeste", scenePresence = "absent",
+                evidence = "Murray salió de la sala norte y se dirigió a la sala oeste."
+            )
+        )
+
+        val result = SegmentedStoryMemory(listOf(older, newer)).selectForScene(
+            sceneText = "Murray, informa.",
+            knownCharacterNames = listOf("Murray"),
+            priorityCharacterNames = listOf("Murray"),
+            maxChars = 1200
+        )
+
+        assertTrue(result.contains("Ubicación actual"))
+        assertTrue(result.contains("EN TRÁNSITO"))
+        assertTrue(result.contains("secuencia 12"))
+        assertTrue(!result.contains("Ubicación anterior"))
+    }
+
+    @Test
+    fun latestLocationIsTrackedIndependentlyForEachCharacter() {
+        val murray = StoryMemoryBlock(
+            id = "murray-location", category = "location", owner = "Murray",
+            title = "Murray en tránsito", content = "Murray viaja a la sala oeste.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 10L, sourceRole = "narrator", state = "travelling",
+                origin = "sala del trono", destination = "sala oeste", scenePresence = "absent",
+                evidence = "Murray parte hacia la sala oeste."
+            )
+        )
+        val belfish = StoryMemoryBlock(
+            id = "belfish-location", category = "location", owner = "Belfish",
+            title = "Belfish en la armería", content = "Belfish ha llegado a la armería.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 12L, sourceRole = "narrator", state = "arrived",
+                destination = "armería", scenePresence = "unknown",
+                evidence = "Belfish llegó a la armería."
+            )
+        )
+
+        val result = SegmentedStoryMemory(listOf(murray, belfish)).selectForScene(
+            sceneText = "Murray y Belfish, informadme.",
+            knownCharacterNames = listOf("Murray", "Belfish"),
+            priorityCharacterNames = listOf("Murray", "Belfish"),
+            maxChars = 1600
+        )
+
+        assertTrue(result.contains("Murray en tránsito"))
+        assertTrue(result.contains("Belfish en la armería"))
+        assertTrue(result.contains("Destino: sala oeste"))
+        assertTrue(result.contains("Destino: armería"))
+    }
+
+    @Test
+    fun orchestratorWorldEventMustCiteExactEvidenceFromThePendingSequence() {
+        val evidence = "Murray sale de la sala del trono y se dirige a la sala oeste."
+        val raw = """{"memory_blocks":[{"category":"location","owner":"Murray","title":"Viaje de Murray","content":"Murray viaja hacia la sala oeste.","confidence":"confirmed","importance":4,"known_by":[],"tags":[],"source_sequence":5,"event_state":"travelling","origin":"sala del trono","destination":"sala oeste","story_time":"","scene_presence":"absent","evidence":"$evidence"}]}"""
+        val sourceText = "Al abrirse la puerta, $evidence"
+        val source = RecoveryMessage(
+            sequence = 5L, role = "assistant", text = sourceText,
+            segmentKind = ChatSegmentKind.NARRATION.key
+        )
+
+        val merged = SegmentedStoryMemory.mergeOrchestratorJson(raw, SegmentedStoryMemory(), listOf(source))
+        val event = merged.blocks.singleOrNull()?.worldEvent
+
+        assertTrue(event != null)
+        assertEquals(5L, event?.sourceSequence)
+        assertEquals(sourceText.indexOf(evidence), event?.sourceOffset)
+        assertEquals("narrator", event?.sourceRole)
+        assertEquals("travelling", event?.state)
+    }
+
+    @Test
+    fun orchestratorWorldEventRejectsFabricatedEvidenceAndOutOfBatchSequence() {
+        val evidence = "Murray sale de la sala del trono y se dirige a la sala oeste."
+        val source = RecoveryMessage(
+            sequence = 5L, role = "assistant", text = evidence,
+            segmentKind = ChatSegmentKind.NARRATION.key
+        )
+        val fabricated = """{"memory_blocks":[{"category":"location","owner":"Murray","title":"Viaje","content":"Murray llega a la sala oeste.","confidence":"confirmed","importance":3,"known_by":[],"tags":[],"source_sequence":5,"event_state":"arrived","destination":"sala oeste","scene_presence":"unknown","evidence":"Murray llega a la sala oeste."}]}"""
+        val wrongSequence = fabricated
+            .replace("\"source_sequence\":5", "\"source_sequence\":6")
+            .replace("Murray llega a la sala oeste.", evidence)
+
+        val rejectedEvidence = SegmentedStoryMemory.mergeOrchestratorJson(
+            fabricated, SegmentedStoryMemory(), listOf(source)
+        )
+        val rejectedSequence = SegmentedStoryMemory.mergeOrchestratorJson(
+            wrongSequence, SegmentedStoryMemory(), listOf(source)
+        )
+
+        assertTrue(rejectedEvidence.blocks.isEmpty())
+        assertTrue(rejectedSequence.blocks.isEmpty())
+    }
+
+    @Test
+    fun replayingTheSameWorldEventIsIdempotentAndSurvivesJsonRoundTrip() {
+        val evidence = "Murray llegó a la sala oeste."
+        val raw = """{"memory_blocks":[{"category":"location","owner":"Murray","title":"Llegada","content":"Murray ha llegado a la sala oeste.","confidence":"confirmed","importance":4,"known_by":[],"tags":[],"source_sequence":9,"event_state":"arrived","destination":"sala oeste","scene_presence":"unknown","evidence":"$evidence"}]}"""
+        val source = RecoveryMessage(
+            sequence = 9L, role = "assistant", text = evidence,
+            segmentKind = ChatSegmentKind.NARRATION.key
+        )
+        val first = SegmentedStoryMemory.mergeOrchestratorJson(raw, SegmentedStoryMemory(), listOf(source))
+        val replay = SegmentedStoryMemory.mergeOrchestratorJson(raw, first, listOf(source))
+        val reloaded = SegmentedStoryMemory.fromJson(replay.toJson())
+
+        assertEquals(1, replay.blocks.size)
+        assertEquals(first.blocks, replay.blocks)
+        assertEquals("arrived", reloaded?.blocks?.single()?.worldEvent?.state)
+        assertEquals(9L, reloaded?.blocks?.single()?.worldEvent?.sourceSequence)
+        assertEquals(0, reloaded?.blocks?.single()?.worldEvent?.sourceOffset)
+    }
+
+    @Test
+    fun historyMutationDropsWorldEventsWhenSourceEvidenceWasEditedOrDeleted() {
+        val evidence = "Murray se marcha hacia la sala oeste."
+        val block = StoryMemoryBlock(
+            id = "murray-departure", category = "location", owner = "Murray",
+            title = "Salida de Murray", content = "Murray viaja hacia la sala oeste.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 5L, sourceRole = "narrator", state = "travelling",
+                destination = "sala oeste", scenePresence = "absent", evidence = evidence
+            )
+        )
+        val archive = SegmentedStoryMemory(listOf(block))
+        val edited = archive.retainWorldEventsBackedBy(
+            listOf(ChatMessage(sequence = 5L, role = "assistant", text = "Murray permanece en la sala."))
+        )
+        val deleted = archive.retainWorldEventsBackedBy(emptyList())
+
+        assertTrue(edited.blocks.isEmpty())
+        assertTrue(deleted.blocks.isEmpty())
+    }
+
+    @Test
+    fun historyMutationKeepsAndRebindsEventsWhenExactSourceEvidenceSurvives() {
+        val evidence = "Murray se marcha hacia la sala oeste."
+        val block = StoryMemoryBlock(
+            id = "murray-departure", category = "location", owner = "Murray",
+            title = "Salida de Murray", content = "Murray viaja hacia la sala oeste.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 5L, sourceRole = "unknown", state = "travelling",
+                destination = "sala oeste", scenePresence = "absent", evidence = evidence
+            )
+        )
+        val sourceText = "La puerta se abre. $evidence"
+        val reconciled = SegmentedStoryMemory(listOf(block)).retainWorldEventsBackedBy(
+            listOf(
+                ChatMessage(
+                    sequence = 5L, role = "assistant", text = sourceText,
+                    segmentKind = ChatSegmentKind.NARRATION.key
+                )
+            )
+        )
+        val event = reconciled.blocks.single().worldEvent
+
+        assertEquals(sourceText.indexOf(evidence), event?.sourceOffset)
+        assertEquals("narrator", event?.sourceRole)
+    }
+
+
+    @Test
+    fun latestMovementOrderRemainsPendingUntilASeparateExecutionEvent() {
+        val previousArrival = StoryMemoryBlock(
+            id = "murray-arrived", category = "location", owner = "Murray",
+            title = "Llegada anterior", content = "Murray estaba en la sala norte.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 10L, sourceRole = "narrator", state = "arrived",
+                destination = "sala norte", scenePresence = "present",
+                evidence = "Murray llega a la sala norte."
+            )
+        )
+        val pendingOrder = StoryMemoryBlock(
+            id = "murray-order", category = "location", owner = "Murray",
+            title = "Orden pendiente de Murray", content = "Murray recibe la orden de ir a la sala oeste.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 12L, sourceRole = "player", state = "ordered",
+                origin = "sala norte", destination = "sala oeste", scenePresence = "present",
+                evidence = "Murray, ve a la sala oeste."
+            )
+        )
+
+        val result = SegmentedStoryMemory(listOf(previousArrival, pendingOrder)).selectForScene(
+            sceneText = "Murray, ¿qué opinas?",
+            knownCharacterNames = listOf("Murray"),
+            priorityCharacterNames = listOf("Murray"),
+            maxChars = 1200
+        )
+
+        assertTrue(result.contains("Orden pendiente de Murray"))
+        assertTrue(result.contains("ORDENADO"))
+        assertFalse(result.contains("Llegada anterior"))
+    }
+
+
+    @Test
+    fun recentConfirmedEventForActiveNpcIsIncludedWithoutKeywordOverlap() {
+        val recent = StoryMemoryBlock(
+            id = "murray-ambush", category = "event", owner = "Murray",
+            title = "Emboscada en el paso", content = "Murray descubre una emboscada preparada por exploradores humanos.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 20L, sourceRole = "narrator", state = "confirmed",
+                storyTime = "esa mañana", scenePresence = "unknown",
+                evidence = "Murray descubre una emboscada en el paso norte."
+            )
+        )
+        val unrelated = StoryMemoryBlock(
+            id = "agnar-feast", category = "event", owner = "Agnar",
+            title = "Banquete de Agnar", content = "Los nobles celebran un banquete.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 21L, sourceRole = "narrator", state = "confirmed",
+                scenePresence = "unknown", evidence = "Los nobles de Agnar celebran un banquete."
+            )
+        )
+
+        val result = SegmentedStoryMemory(listOf(recent, unrelated)).selectForScene(
+            sceneText = "Murray, informa.",
+            knownCharacterNames = listOf("Murray", "Agnar"),
+            priorityCharacterNames = listOf("Murray"),
+            maxChars = 1200
+        )
+
+        assertTrue(result.contains("Emboscada en el paso"))
+        assertTrue(result.contains("secuencia 20"))
+        assertFalse(result.contains("Banquete de Agnar"))
+    }
+
+    @Test
+    fun privateRecentEventIsNotPrioritizedForUnauthorizedReaders() {
+        val privateEvent = StoryMemoryBlock(
+            id = "murray-secret-event", category = "event", owner = "Murray",
+            title = "Reunión secreta", content = "Murray se reunió en secreto con un emisario.",
+            knownBy = listOf("Liana"),
+            worldEvent = WorldEventRecord(
+                sourceSequence = 22L, sourceRole = "narrator", state = "confirmed",
+                scenePresence = "unknown", evidence = "Murray se reunió en secreto con un emisario."
+            )
+        )
+
+        val result = SegmentedStoryMemory(listOf(privateEvent)).selectForScene(
+            sceneText = "Murray, informa.",
+            knownCharacterNames = listOf("Murray"),
+            priorityCharacterNames = listOf("Murray"),
+            privateKnowledgeReaderNames = emptyList(),
+            maxChars = 1200
+        )
+
+        assertFalse(result.contains("Reunión secreta"))
+        assertFalse(result.contains("emisario"))
+    }
+
+    @Test
+    fun provisionalRecentEventIsNotInjectedAsCanonicalBackgroundWithoutQueryMatch() {
+        val provisional = StoryMemoryBlock(
+            id = "murray-rumour", category = "event", owner = "Murray",
+            title = "Rumor de traición", content = "Quizá Murray haya recibido una oferta.",
+            confidence = "hypothesis",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 23L, sourceRole = "narrator", state = "provisional",
+                scenePresence = "unknown", evidence = "Quizá Murray haya recibido una oferta."
+            )
+        )
+
+        val result = SegmentedStoryMemory(listOf(provisional)).selectForScene(
+            sceneText = "Murray, informa.",
+            knownCharacterNames = listOf("Murray"),
+            priorityCharacterNames = listOf("Murray"),
+            maxChars = 1200
+        )
+
+        assertFalse(result.contains("Rumor de traición"))
+        assertFalse(result.contains("oferta"))
+    }
+
+
+    @Test
+    fun persistedWorldEventsRejectCoercedSequenceAndMalformedEvidenceTypes() {
+        val stringSequence = """{"version":3,"blocks":[{"id":"bad-sequence","category":"location","owner":"Murray","title":"Llegada","content":"Murray llega.","confidence":"confirmed","importance":3,"known_by":[],"tags":[],"world_event":{"source_sequence":"7","source_role":"narrator","source_offset":0,"event_state":"arrived","origin":"","destination":"sala oeste","story_time":"","scene_presence":"unknown","evidence":"Murray llega a la sala oeste."}}]}"""
+        val nonStringEvidence = """{"version":3,"blocks":[{"id":"bad-evidence","category":"location","owner":"Murray","title":"Llegada","content":"Murray llega.","confidence":"confirmed","importance":3,"known_by":[],"tags":[],"world_event":{"source_sequence":7,"source_role":"narrator","source_offset":0,"event_state":"arrived","origin":"","destination":"sala oeste","story_time":"","scene_presence":"unknown","evidence":42}}]}"""
+
+        assertTrue(SegmentedStoryMemory.fromJson(stringSequence)?.blocks?.isEmpty() == true)
+        assertTrue(SegmentedStoryMemory.fromJson(nonStringEvidence)?.blocks?.isEmpty() == true)
+    }
+
+
+    @Test
+    fun orchestratorWorldEventsRejectCoercedEvidenceAndMissingPresenceField() {
+        val malformedEvidence = """{"memory_blocks":[{"category":"location","owner":"Murray","title":"Llegada","content":"Murray llega.","confidence":"confirmed","importance":3,"known_by":[],"tags":[],"source_sequence":7,"event_state":"arrived","scene_presence":"unknown","evidence":42}]}"""
+        val missingPresence = """{"memory_blocks":[{"category":"location","owner":"Murray","title":"Llegada","content":"Murray llega.","confidence":"confirmed","importance":3,"known_by":[],"tags":[],"source_sequence":7,"event_state":"arrived","evidence":"Murray llega a la sala oeste."}]}"""
+
+        assertTrue(SegmentedStoryMemory.mergeOrchestratorJson(malformedEvidence, SegmentedStoryMemory()).blocks.isEmpty())
+        assertTrue(SegmentedStoryMemory.mergeOrchestratorJson(missingPresence, SegmentedStoryMemory()).blocks.isEmpty())
     }
 
 }

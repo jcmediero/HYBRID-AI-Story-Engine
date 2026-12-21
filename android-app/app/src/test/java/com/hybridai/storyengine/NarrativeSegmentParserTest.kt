@@ -2,6 +2,7 @@ package com.hybridai.storyengine
 
 import com.hybridai.storyengine.data.ChatSegmentKind
 import com.hybridai.storyengine.data.Story
+import com.hybridai.storyengine.data.StoryCharacter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -326,4 +327,25 @@ class NarrativeSegmentParserTest {
         assertEquals("Belfish dijo: esa frase no es suya.", parts[0].text)
         assertEquals("El flanco está cubierto.", parts[1].text)
     }
+
+    @Test
+    fun explicitDialogueAliasesAreCanonicalizedBeforeTheyBecomeChatBubbles() {
+        val story = Story(
+            title = "Alias test",
+            premise = "",
+            characters = listOf(
+                StoryCharacter(id = "az-id", name = "Azazel", aliases = listOf("az")),
+                StoryCharacter(id = "bel-id", name = "Belfish", aliases = listOf("Bel"))
+            )
+        )
+
+        val parts = splitNarrativeSegments(
+            "[[D:az]]No retrocederé.[[/D]] [[D:Bel]]¡Que empiece la batalla![[/D]]",
+            story
+        )
+
+        assertEquals(listOf("Azazel", "Belfish"), parts.map { it.speakerName })
+        assertEquals(listOf("az-id", "bel-id"), parts.map { it.speakerId })
+    }
+
 }

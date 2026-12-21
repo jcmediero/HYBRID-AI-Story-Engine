@@ -217,27 +217,38 @@ internal object NarratorPromptBudgeter {
         val rulesIndex = value.indexOf(rulesMarker)
         val memoryContent = if (rulesIndex >= 0) value.substring(0, rulesIndex).trimEnd() else value
         val knowledgeRules = if (rulesIndex >= 0) value.substring(rulesIndex).trim() else ""
-        val locationMarker = "Estado temporal: último dato de ubicación registrado."
-        val locationMarkerIndex = memoryContent.indexOf(locationMarker)
-        if (locationMarkerIndex >= 0) {
-            val locationStart = memoryContent.lastIndexOf("[LOCATION ·", locationMarkerIndex)
-            if (locationStart >= 0) {
-                val nextBlockStart = memoryContent.indexOf("\n[", locationMarkerIndex)
-                val locationEnd = if (nextBlockStart >= 0) nextBlockStart else memoryContent.length
-                val prefix = memoryContent.substring(0, locationStart).trimEnd()
-                val latestLocationBlock = memoryContent.substring(locationStart, locationEnd).trim()
-                val trailingContent = memoryContent.substring(locationEnd).trim()
-                val reducedPrefix = reducePrefix(prefix)
-                val reducedTrailingContent = reducePrefix(trailingContent)
-                return listOf(reducedPrefix, latestLocationBlock, reducedTrailingContent, knowledgeRules)
-                    .filter { it.isNotBlank() }
-                    .joinToString("\n\n")
+
+        // Structured world-state records are the canonical continuity layer.
+        // Keep their complete evidence/state envelope intact while reducing lower-
+        // priority descriptive memory around them.
+        val headers = Regex("""(?m)^\[([A-Z_]+) · """).findAll(memoryContent).toList()
+        val protectedBlocks = mutableListOf<String>()
+        val optionalContent = StringBuilder()
+        var cursor = 0
+        headers.forEachIndexed { index, header ->
+            val end = headers.getOrNull(index + 1)?.range?.first ?: memoryContent.length
+            val block = memoryContent.substring(header.range.first, end).trim()
+            val category = header.groupValues[1]
+            val protected = when (category) {
+                "LOCATION" -> block.contains("Estado del desplazamiento:") ||
+                    block.contains("Estado temporal:")
+                "EVENT", "CHRONOLOGY" -> block.contains("Orden temporal:")
+                else -> false
+            }
+            if (protected) {
+                optionalContent.append(memoryContent.substring(cursor, header.range.first))
+                protectedBlocks += block
+                cursor = end
             }
         }
-        val reducedContent = reducePrefix(memoryContent)
-        return listOf(reducedContent, knowledgeRules)
-            .filter { it.isNotBlank() }
-            .joinToString("\n\n")
+        optionalContent.append(memoryContent.substring(cursor))
+
+        val reducedOptionalContent = reducePrefix(optionalContent.toString().trim())
+        return listOf(
+            reducedOptionalContent,
+            protectedBlocks.joinToString("\n\n"),
+            knowledgeRules
+        ).filter { it.isNotBlank() }.joinToString("\n\n")
     }
 
     private fun reducePrefix(value: String): String {

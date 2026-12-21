@@ -103,4 +103,50 @@ class ThermalProtectionTest {
         assertEquals(snapshot, error.diagnostics)
         assertEquals("fallo nativo", error.message)
     }
+
+    @Test
+    fun manualOrchestratorLoadIsAllowedAtModerateThermalPressure() {
+        assertFalse(shouldDeferOrchestratorModelLoad(0))
+        assertFalse(shouldDeferOrchestratorModelLoad(1))
+        assertFalse(shouldDeferOrchestratorModelLoad(2))
+    }
+
+    @Test
+    fun manualOrchestratorLoadIsDeferredAtSevereOrHigherThermalPressure() {
+        assertTrue(shouldDeferOrchestratorModelLoad(3))
+        assertTrue(shouldDeferOrchestratorModelLoad(4))
+        assertTrue(shouldDeferOrchestratorModelLoad(5))
+        assertTrue(shouldDeferOrchestratorModelLoad(6))
+    }
+
+    @Test
+    fun unknownThermalStatusDoesNotPreventManualOrchestratorLoad() {
+        assertFalse(shouldDeferOrchestratorModelLoad(-1))
+    }
+
+    @Test
+    fun severeLoadDeferralHasAnExplicitUserFacingReason() {
+        val error = OrchestratorModelLoadDeferredException(
+            "ORCHESTRATOR · carga manual aplazada por temperatura severa · térmica=severo"
+        )
+        assertTrue(error.message.orEmpty().contains("temperatura del dispositivo es severa"))
+        assertTrue(error.diagnostics.contains("térmica=severo"))
+    }
+
+
+    @Test
+    fun deferredBackgroundWorkResumesWhenThermalPressureFallsBelowModerate() {
+        assertTrue(shouldResumeDeferredBackgroundWork(2, 1))
+        assertTrue(shouldResumeDeferredBackgroundWork(3, 0))
+        assertFalse(shouldResumeDeferredBackgroundWork(2, 2))
+        assertFalse(shouldResumeDeferredBackgroundWork(2, 3))
+    }
+
+    @Test
+    fun noResumeSignalIsCreatedWhenPreviousThermalStateWasNotDeferred() {
+        assertFalse(shouldResumeDeferredBackgroundWork(0, 1))
+        assertFalse(shouldResumeDeferredBackgroundWork(1, 0))
+        assertFalse(shouldResumeDeferredBackgroundWork(-1, 0))
+    }
+
 }

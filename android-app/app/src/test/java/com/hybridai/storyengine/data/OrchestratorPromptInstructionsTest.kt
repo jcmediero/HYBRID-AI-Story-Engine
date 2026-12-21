@@ -5,25 +5,37 @@ import org.junit.Test
 
 class OrchestratorPromptInstructionsTest {
     @Test
-    fun promptDefinesTheCompactIncrementalMemoryContract() {
+    fun promptDefinesTheCompactEvidenceBoundWorldMemoryContract() {
         val prompt = OrchestratorPromptInstructions.toPromptText()
         listOf(
-            "\"character_developments\"",
-            "\"memory_blocks\"",
+            "character=ficha",
+            "character=ficha; world/event/chronology/location/plot/protagonist: known_by vacío=público; lista=lectores.",
+            "relationship/secret/knowledge privados",
+            "known_by=testigos/receptores",
+            "presencia no prueba conocimiento",
+            "secretos no se comparten por cercanía",
+            "Susurro: owner=emisor",
+            "known_by=emisor+destinatario",
+            "Solo JSON; sin razonamiento",
             "known_by",
-            "importance",
-            "owner es el sujeto",
-            "Meta del jugador",
-            "location",
-            "character es solo ficha propia",
-            "known_by vacío significa público",
-            "importance 1-5",
-            "máximo 2 bloques y 1 evolución",
-            "límite de 320 tokens",
-            "content hasta 160",
-            "change y evidence hasta 120",
-            "tags hasta 4 de 24 caracteres",
-            "known_by hasta 4 nombres de 48 caracteres"
+            "source_sequence",
+            "evidence literal única",
+            "event_state=ordered|travelling|arrived|cancelled|provisional",
+            "scene_presence=present|absent|unknown",
+            "Orden jugador=pendiente:",
+            "ordered no mueve",
+            "arrived solo implica escena si present",
+            "diálogo NPC sin corroborar=provisional",
+            "event/chronology",
+            "corrected sustituye anterior",
+            "No inventes ETA",
+            "character_developments",
+            "memory_blocks",
+            "máximo 2 bloques/1 evolución",
+            "320 tokens",
+            "content≤160",
+            "known_by≤4×48"
         ).forEach { assertTrue("Missing contract term: $it", prompt.contains(it)) }
+        assertTrue(prompt.length < 1700)
     }
 }

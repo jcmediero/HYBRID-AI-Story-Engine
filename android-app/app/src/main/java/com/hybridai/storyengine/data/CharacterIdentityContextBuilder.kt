@@ -25,7 +25,7 @@ internal object CharacterIdentityContextBuilder {
         identities: NarrativeMemory = NarrativeMemory(),
         activeCharacterNames: List<String>,
         maxChars: Int = DEFAULT_MAX_CHARS,
-        privateIdentityReaderNames: List<String> = activeCharacterNames
+        privateIdentityReaderNames: List<String> = activeCharacterNames.takeIf { it.size == 1 } ?: emptyList()
     ): String {
         require(maxChars > 0) { "maxChars must be positive" }
         if (characters.isEmpty() || activeCharacterNames.isEmpty()) return ""
@@ -57,24 +57,26 @@ internal object CharacterIdentityContextBuilder {
                 }
             }?.name ?: requestedName
         }.map(StoryCharacterCatalog::normalizeName).filter { it.isNotBlank() }.toSet()
-        val singlePrivateIdentityKey = privateIdentityKeys.singleOrNull()
-
         val roster = characters.joinToString(", ") { character ->
             character.name + if (character.aliases.isEmpty()) "" else " (${character.aliases.joinToString(", ")})"
         }
+        // Keep global guidance compact: identity records must retain most of the
+        // budget, especially when a scene contains several NPCs.
         val header = buildString {
-            append("REPARTO REGISTRADO: ${roster.take(360)}\n")
-            append("IDENTIDADES INDIVIDUALES ACTIVAS (cada bloque pertenece exclusivamente a su personaje; nunca transfieras rasgos, recuerdos, voz, conocimientos ni opiniones entre NPC):\n")
-            append("SEPARACIÓN DE VOCES: cada NPC responde desde su personalidad, experiencias, objetivos y conocimientos propios. No reutilices la misma conclusión, argumento, metáfora ni frase entre NPC; busca perspectivas genuinamente distintas. Si no hay un estilo de habla establecido, no inventes rasgos canónicos: mantén una voz natural coherente con su ficha.\n")
+            append("REPARTO: ${roster.take(220)}\n")
+            append("FICHAS INDIVIDUALES: cada dato pertenece a su personaje; no transfieras recuerdos, conocimientos ni rasgos.\n")
+            append("VOCES: diálogo oral y espontáneo, distinto por personalidad y situación. No repitas argumentos ni metáforas entre NPC; no inventes acentos ni muletillas.\n")
         }
         val output = StringBuilder(truncateAtLineBoundary(header, maxChars))
-        for (character in active) {
+        for ((characterIndex, character) in active.withIndex()) {
             val section = buildString {
                 appendLine("PERSONAJE · ${character.name} · ID ${character.id}")
                 if (character.aliases.isNotEmpty()) appendLine("Alias canónicos: ${character.aliases.joinToString(", ")}")
                 if (character.description.isNotBlank()) appendLine("Identidad estable: ${character.description}")
                 val characterKey = StoryCharacterCatalog.normalizeName(character.name)
-                val hasPrivateIdentityAccess = singlePrivateIdentityKey == characterKey
+                // Each directly addressed NPC receives only their own private biography.
+                // Multiple direct interlocutors no longer suppress one another's identity.
+                val hasPrivateIdentityAccess = characterKey in privateIdentityKeys
                 if (hasPrivateIdentityAccess && character.background.isNotBlank()) {
                     appendLine("Biografía privada confirmada de este interlocutor: ${character.background}")
                 }
@@ -114,9 +116,8 @@ internal object CharacterIdentityContextBuilder {
                         val readers = block.knownBy.map(StoryCharacterCatalog::normalizeName)
                             .filter { it.isNotBlank() }.toSet()
                         val publicProfile = readers.isEmpty()
-                        val restrictedProfileAuthorized = privateIdentityKeys.isNotEmpty() &&
-                            characterKey in privateIdentityKeys &&
-                            privateIdentityKeys.all { it in readers }
+                        val restrictedProfileAuthorized =
+                            characterKey in privateIdentityKeys && characterKey in readers
                         belongsToCharacter && (publicProfile || restrictedProfileAuthorized)
                     }
                     .sortedWith(compareByDescending<StoryMemoryBlock> { it.importance }.thenByDescending { it.updatedAt })
@@ -131,23 +132,38 @@ internal object CharacterIdentityContextBuilder {
                             "unknown", "unknown_fact", "incognito" -> "desconocido"
                             else -> block.confidence
                         }
+                        val authorizedReaders = block.knownBy
+                            .filter { StoryCharacterCatalog.normalizeName(it) in privateIdentityKeys }
+                        if (authorizedReaders.isNotEmpty()) {
+                            appendLine("Acceso a esta ficha: ${authorizedReaders.joinToString(", ")}.")
+                        }
                         appendLine("- [${certainty}] ${block.title}: ${block.content.take(MAX_BLOCK_CONTENT_CHARS)}")
                     }
                 }
             }.trim()
-            val remaining = maxChars - output.length
-            if (remaining <= 0) break
-            // Share the remaining identity budget across all active NPCs instead
-            // of allowing the first catalog entry to consume every character.
-            // Because active is priority-ordered, directly addressed speakers keep
-            // the first and largest slices when the cast is larger than the budget.
-            val remainingProfiles = active.size - active.indexOf(character)
-            val sectionBudget = if (remainingProfiles <= 1) remaining
-                else (remaining / remainingProfiles).coerceAtLeast(MIN_SECTION_CHARS)
             val separator = if (output.isEmpty()) "" else "\n\n"
             val availableForSection = (maxChars - output.length - separator.length).coerceAtLeast(0)
-            val sectionText = truncateAtLineBoundary(section, minOf(availableForSection, sectionBudget))
-            if (sectionText.isNotBlank()) output.append(separator).append(sectionText)
+            if (availableForSection <= 0) break
+
+            // Reserve enough room for a minimal record for every later NPC. A long
+            // biography or memory line is optional and must not starve other speakers.
+            val laterCharacters = active.size - characterIndex - 1
+            val reserveForLater = laterCharacters * MIN_CHARS_PER_CHARACTER
+            val sectionBudget = (availableForSection - reserveForLater)
+                .coerceAtLeast(if (laterCharacters == 0) availableForSection else MIN_CHARS_PER_CHARACTER)
+                .coerceAtMost(availableForSection)
+            val selectedLines = StringBuilder()
+            for (line in section.lineSequence()) {
+                if (line.isBlank()) continue
+                val extra = line.length + if (selectedLines.isEmpty()) 0 else 1
+                if (selectedLines.length + extra <= sectionBudget) {
+                    if (selectedLines.isNotEmpty()) selectedLines.append('\n')
+                    selectedLines.append(line)
+                }
+                // Oversized optional fields are skipped, not used as a reason to
+                // discard this NPC or all subsequent NPCs.
+            }
+            if (selectedLines.isNotEmpty()) output.append(separator).append(selectedLines)
         }
         return output.toString().trim()
     }
@@ -167,9 +183,9 @@ internal object CharacterIdentityContextBuilder {
     }
 
     private const val DEFAULT_MAX_CHARS = 1800
+    private const val MIN_CHARS_PER_CHARACTER = 90
     private const val MAX_DIRECTIVES_PER_CHARACTER = 4
     private const val MAX_EVOLUTION_PER_CHARACTER = 3
     private const val MAX_MEMORY_BLOCKS_PER_CHARACTER = 3
     private const val MAX_BLOCK_CONTENT_CHARS = 420
-    private const val MIN_SECTION_CHARS = 120
 }

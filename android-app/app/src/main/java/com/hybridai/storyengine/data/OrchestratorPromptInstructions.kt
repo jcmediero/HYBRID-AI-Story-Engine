@@ -1,23 +1,21 @@
 package com.hybridai.storyengine.data
 
-/**
- * Compact incremental contract for the small on-device Orchestrator.
- *
- * The Narrator runs first. This worker archives only durable changes from the
- * pending batch; the recovery cursor is advanced only after strict JSON
- * validation and a durable commit.
- */
+/** Compact incremental contract for the small on-device Orchestrator. */
 internal object OrchestratorPromptInstructions {
     fun toPromptText(): String =
-        "Gestiona continuidad; no escribas escenas, procesa solo EVENTOS PENDIENTES. " +
-        "No conviertas rumores, planes o hipótesis en hechos. " +
-        "Personajes solo saben lo presenciado o aprendido. Categorías permitidas: world, event, chronology, location, plot, protagonist, character, relationship, secret, knowledge. " +
-        "character es solo ficha propia; relationship/secret/knowledge son privados: owner es el sujeto y known_by enumera lectores con evidencia (vacío si nadie). " +
-        "En world/event/chronology/location/plot/protagonist, known_by vacío significa público; rellénalo si el dato es restringido. " +
-        "Meta del jugador no son sucesos ni órdenes de memoria. " +
-        "character_developments: solo cambios temporales observables con evidencia; nunca rasgos permanentes ni protagonista. " +
-        "Devuelve solo JSON con memory_blocks y character_developments; no repitas memoria previa; máximo 2 bloques y 1 evolución por lote. Sin novedades, listas vacías. " +
-        "Salida compacta para el límite de 320 tokens: owner y target hasta 48 caracteres, title hasta 48, content hasta 160, change y evidence hasta 120; tags hasta 4 de 24 caracteres y known_by hasta 4 nombres de 48 caracteres. " +
-        "Cada bloque requiere category, owner, title, content, confidence (confirmed|hypothesis|unknown), importance 1-5, known_by y tags. " +
+        "Continuidad, no escenas; pendientes, no rumores. NPC saben lo aprendido: known_by=testigos/receptores; presencia no prueba conocimiento; secretos no se comparten por cercanía. " +
+        "character=ficha; world/event/chronology/location/plot/protagonist: known_by vacío=público; lista=lectores. relationship/secret/knowledge privados: owner=sujeto, known_by=lectores; vacío=nadie. " +
+        "Susurro: owner=emisor; known_by=emisor+destinatario; no presentes por proximidad. " +
+        "Solo JSON; sin razonamiento. " +
+        "Temporal: source_sequence [MENSAJE #N] + evidence literal única (≤120) del lote; sin ella, omite. " +
+        "location: event_state=ordered|travelling|arrived|cancelled|provisional; origin/destination≤48; scene_presence=present|absent|unknown. " +
+        "Orden jugador=pendiente: ordered no mueve; travelling no llega; arrived solo implica escena si present. unknown no confirma presencia. " +
+        "Narración confirma movimiento NPC fuera de escena; diálogo NPC sin corroborar=provisional. " +
+        "Provisional=confidence hypothesis|unknown, scene_presence unknown. event/chronology: confirmed|provisional|corrected|cancelled. " +
+        "Corrección por owner+title y secuencia; corrected sustituye anterior. Cancelado sin origin no revela ubicación. No inventes ETA. " +
+        "character_developments: solo cambios temporales; nunca rasgos permanentes ni protagonista. " +
+        "JSON memory_blocks + character_developments; máximo 2 bloques/1 evolución; vacío si nada; ≤320 tokens. " +
+        "Bloque: category,owner,title,content,confidence,importance,known_by,tags; owner/title/target≤48, content≤160, change/evidence≤120, tags≤4×24, known_by≤4×48. " +
+        "Campos temporales: source_sequence,event_state,origin,destination,story_time≤32,scene_presence,evidence. " +
         """{"memory_blocks":[],"character_developments":[]}"""
 }

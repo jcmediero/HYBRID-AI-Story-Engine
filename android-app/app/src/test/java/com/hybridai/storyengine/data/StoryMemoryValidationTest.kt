@@ -130,4 +130,108 @@ class StoryMemoryValidationTest {
         )
         assertNull(StoryMemory.fromOrchestratorJson(oversized))
     }
+
+    @Test
+    fun acceptsLocationEventWithMessageSequenceAndExactEvidenceFields() {
+        val evidence = "Murray sale de la sala del trono y se dirige a la sala oeste."
+        val raw = completeEmptyResponse.replace(
+            "\"memory_blocks\": []",
+            "\"memory_blocks\": [{\"category\":\"location\",\"owner\":\"Murray\",\"title\":\"Viaje de Murray\",\"content\":\"Murray viaja hacia la sala oeste.\",\"confidence\":\"confirmed\",\"importance\":4,\"known_by\":[],\"tags\":[],\"source_sequence\":7,\"event_state\":\"travelling\",\"origin\":\"sala del trono\",\"destination\":\"sala oeste\",\"story_time\":\"\",\"scene_presence\":\"absent\",\"evidence\":\"$evidence\"}]"
+        )
+        val source = RecoveryMessage(
+            sequence = 7L,
+            role = "assistant",
+            text = evidence,
+            segmentKind = ChatSegmentKind.NARRATION.key
+        )
+        assertNotNull(StoryMemory.fromOrchestratorJson(raw, listOf(source)))
+    }
+
+    @Test
+    fun rejectsTemporalEventWhenEvidenceDoesNotMatchTheReferencedMessage() {
+        val raw = completeEmptyResponse.replace(
+            "\"memory_blocks\": []",
+            "\"memory_blocks\": [{\"category\":\"location\",\"owner\":\"Murray\",\"title\":\"Viaje\",\"content\":\"Murray viaja.\",\"confidence\":\"confirmed\",\"importance\":3,\"known_by\":[],\"tags\":[],\"source_sequence\":7,\"event_state\":\"travelling\",\"scene_presence\":\"absent\",\"evidence\":\"Murray llega a la sala oeste.\"}]"
+        )
+        val source = RecoveryMessage(
+            sequence = 7L,
+            role = "assistant",
+            text = "Murray sale de la sala del trono.",
+            segmentKind = ChatSegmentKind.NARRATION.key
+        )
+        assertNull(StoryMemory.fromOrchestratorJson(raw, listOf(source)))
+    }
+
+    @Test
+    fun rejectsRepeatedEvidenceAndOutOfBatchSequence() {
+        val evidence = "Murray llega a la sala oeste."
+        val repeatedSource = RecoveryMessage(
+            sequence = 7L,
+            role = "assistant",
+            text = "$evidence Después, $evidence",
+            segmentKind = ChatSegmentKind.NARRATION.key
+        )
+        val repeatedRaw = completeEmptyResponse.replace(
+            "\"memory_blocks\": []",
+            "\"memory_blocks\": [{\"category\":\"location\",\"owner\":\"Murray\",\"title\":\"Llegada\",\"content\":\"Murray llega.\",\"confidence\":\"confirmed\",\"importance\":3,\"known_by\":[],\"tags\":[],\"source_sequence\":7,\"event_state\":\"arrived\",\"scene_presence\":\"unknown\",\"destination\":\"sala oeste\",\"evidence\":\"$evidence\"}]"
+        )
+        assertNull(StoryMemory.fromOrchestratorJson(repeatedRaw, listOf(repeatedSource)))
+
+        val outOfBatch = repeatedSource.copy(sequence = 8L, text = evidence)
+        assertNull(StoryMemory.fromOrchestratorJson(repeatedRaw, listOf(outOfBatch)))
+    }
+
+    @Test
+    fun rejectsTemporalLocationWithoutSequenceOrWithUnknownState() {
+        val missingSequence = completeEmptyResponse.replace(
+            "\"memory_blocks\": []",
+            "\"memory_blocks\": [{\"category\":\"location\",\"owner\":\"Murray\",\"title\":\"Viaje\",\"content\":\"Murray viaja.\",\"confidence\":\"confirmed\",\"importance\":3,\"known_by\":[],\"tags\":[],\"event_state\":\"travelling\",\"scene_presence\":\"absent\",\"evidence\":\"Murray viaja.\"}]"
+        )
+        val unknownState = completeEmptyResponse.replace(
+            "\"memory_blocks\": []",
+            "\"memory_blocks\": [{\"category\":\"location\",\"owner\":\"Murray\",\"title\":\"Viaje\",\"content\":\"Murray viaja.\",\"confidence\":\"confirmed\",\"importance\":3,\"known_by\":[],\"tags\":[],\"source_sequence\":7,\"event_state\":\"teleported\",\"scene_presence\":\"absent\",\"evidence\":\"Murray viaja.\"}]"
+        )
+        val source = RecoveryMessage(
+            sequence = 7L, role = "assistant", text = "Murray viaja.",
+            segmentKind = ChatSegmentKind.NARRATION.key
+        )
+        assertNull(StoryMemory.fromOrchestratorJson(missingSequence))
+        assertNull(StoryMemory.fromOrchestratorJson(unknownState, listOf(source)))
+    }
+
+    @Test
+    fun npcLocationClaimMustRemainProvisionalWithoutIndependentCorroboration() {
+        val evidence = "Murray afirma que está en la sala oeste."
+        val raw = completeEmptyResponse.replace(
+            "\"memory_blocks\": []",
+            "\"memory_blocks\": [{\"category\":\"location\",\"owner\":\"Murray\",\"title\":\"Ubicación declarada\",\"content\":\"Murray afirma estar en la sala oeste.\",\"confidence\":\"hypothesis\",\"importance\":3,\"known_by\":[],\"tags\":[],\"source_sequence\":7,\"event_state\":\"provisional\",\"scene_presence\":\"unknown\",\"destination\":\"sala oeste\",\"evidence\":\"$evidence\"}]"
+        )
+        val source = RecoveryMessage(
+            sequence = 7L,
+            role = "assistant",
+            text = evidence,
+            segmentKind = ChatSegmentKind.NARRATION.key
+        )
+        assertNotNull(StoryMemory.fromOrchestratorJson(raw, listOf(source)))
+    }
+
+
+    @Test
+    fun playerMovementOrderCannotBeRecordedAsCompletedTravel() {
+        val evidence = "Murray, ve a la sala oeste."
+        val source = RecoveryMessage(
+            sequence = 11L, role = "user", text = evidence,
+            segmentKind = ChatSegmentKind.PLAYER.key
+        )
+        val travelling = completeEmptyResponse.replace(
+            "\"memory_blocks\": []",
+            "\"memory_blocks\": [{\"category\":\"location\",\"owner\":\"Murray\",\"title\":\"Orden\",\"content\":\"Murray va a la sala oeste.\",\"confidence\":\"confirmed\",\"importance\":3,\"known_by\":[],\"tags\":[],\"source_sequence\":11,\"event_state\":\"travelling\",\"destination\":\"sala oeste\",\"scene_presence\":\"absent\",\"evidence\":\"$evidence\"}]"
+        )
+        val ordered = travelling.replace("\"event_state\":\"travelling\"", "\"event_state\":\"ordered\"")
+            .replace("\"scene_presence\":\"absent\"", "\"scene_presence\":\"present\"")
+
+        assertNull(StoryMemory.fromOrchestratorJson(travelling, listOf(source)))
+        assertNotNull(StoryMemory.fromOrchestratorJson(ordered, listOf(source)))
+    }
+
 }

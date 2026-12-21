@@ -1,6 +1,8 @@
 package com.hybridai.storyengine
 
 import android.os.Bundle
+import android.os.Build
+import android.os.PowerManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -68,6 +70,7 @@ import com.hybridai.storyengine.engine.BackgroundWorkDeferredException
 import com.hybridai.storyengine.engine.GenerationCancelledException
 import com.hybridai.storyengine.engine.GenerationLimitException
 import com.hybridai.storyengine.engine.PromptBudgetExceededException
+import com.hybridai.storyengine.engine.shouldResumeDeferredBackgroundWork
 
 private val activityPersistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -440,7 +443,7 @@ class MainActivity : FragmentActivity() {
                 }
                 if (!turnGate.isCurrent(recoveryTurnId)) return@launch
 
-                val updatedMemory = StoryMemory.fromOrchestratorJson(result.text)
+                val updatedMemory = StoryMemory.fromOrchestratorJson(result.text, plan.pendingMessages)
                 if (updatedMemory == null) {
                     recordActivity(story.id, "Recuperación pendiente", "La respuesta del Orquestador no superó la validación JSON; el cursor no avanzó.")
                     if (activeStory?.id == story.id) {
@@ -450,7 +453,7 @@ class MainActivity : FragmentActivity() {
                 }
 
                 val mergedMemory = OrchestratorMemoryMerger.merge(previousMemory, updatedMemory)
-                val mergedArchive = SegmentedStoryMemory.mergeOrchestratorJson(result.text, previousArchive)
+                val mergedArchive = SegmentedStoryMemory.mergeOrchestratorJson(result.text, previousArchive, plan.pendingMessages)
                     .mergeLegacy(mergedMemory, story)
                 val mergedPersonality = previousPersonality.mergeProposalsFromOrchestrator(
                     result.text, previousNarrative
@@ -600,6 +603,32 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    DisposableEffect(context, activeStory?.id, orchestratorLoaded) {
+        val storyAtRegistration = activeStory
+        val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            powerManager != null &&
+            storyAtRegistration != null &&
+            orchestratorLoaded
+        ) {
+            var previousThermalStatus = runCatching { powerManager.currentThermalStatus }.getOrDefault(-1)
+            val listener = PowerManager.OnThermalStatusChangedListener { status ->
+                val shouldResume = shouldResumeDeferredBackgroundWork(previousThermalStatus, status)
+                previousThermalStatus = status
+                if (shouldResume) {
+                    activeStory?.takeIf { it.id == storyAtRegistration.id }?.let { story ->
+                        if (orchestratorLoaded) resumePendingMemoryRecovery(story)
+                    }
+                }
+            }
+            powerManager.addThermalStatusListener(context.mainExecutor, listener)
+            onDispose { powerManager.removeThermalStatusListener(listener) }
+        } else {
+            onDispose { }
+        }
+    }
+
     suspend fun persist(
         updated: List<ChatMessage>,
         story: Story? = activeStory,
@@ -669,8 +698,17 @@ class MainActivity : FragmentActivity() {
                 }
                 val (updated, rebuilt) = withContext(Dispatchers.Default) {
                     // Keep list filtering and all memory reconstruction off the UI thread.
-                    val updated = if (includeFollowing) previousMessages.take(index)
-                        else previousMessages.filterIndexed { messageIndex, _ -> messageIndex != index }
+                    val updated = when {
+                        includeFollowing -> previousMessages.take(index)
+                        previousMessages[index].role == "user" &&
+                            NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(previousMessages[index].text) ->
+                            NarratorHistoryPrivacyFilter.removeRepliesForDeletedUserMessage(
+                                messages = previousMessages,
+                                deletedMessageIndex = index,
+                                story = story
+                            )
+                        else -> previousMessages.filterIndexed { messageIndex, _ -> messageIndex != index }
+                    }
                     val resetStory = StoryMemory(protagonistBackground = story.characterBackground.take(1200))
                     val resetSegmented = SegmentedStoryMemory().mergeLegacy(resetStory, story)
                     var resetNarrative = NarrativeMemory()
@@ -701,9 +739,10 @@ class MainActivity : FragmentActivity() {
                     result to vault.readLatestMessagePage(story.id)
                 }
                 val saved = mutation.messages
+                val savedSegmentedMemory = rebuilt.segmented.retainWorldEventsBackedBy(saved)
                 suppressAutoOpening = true
                 storyMemory = rebuilt.story
-                segmentedMemory = rebuilt.segmented
+                segmentedMemory = savedSegmentedMemory
                 narrativeMemory = rebuilt.narrative
                 personalityMemory = rebuilt.personality
                 messages = latestPage.messages
@@ -758,8 +797,9 @@ class MainActivity : FragmentActivity() {
                     result to vault.readLatestMessagePage(story.id)
                 }
                 val saved = mutation.messages
+                val restoredSegmentedMemory = restored.segmented.retainWorldEventsBackedBy(saved)
                 storyMemory = restored.story
-                segmentedMemory = restored.segmented
+                segmentedMemory = restoredSegmentedMemory
                 narrativeMemory = restored.narrative
                 personalityMemory = restored.personality
                 messages = latestPage.messages
@@ -902,17 +942,22 @@ class MainActivity : FragmentActivity() {
                     isContinuation = isContinuation,
                     promptText = promptText
                 )
-                val promptHistoryMessages = (if ((addUserMessage || replayExistingUserTurn) && updated.isNotEmpty()) {
+                val historyBeforeCurrentTurn = if ((addUserMessage || replayExistingUserTurn) && updated.isNotEmpty()) {
                     updated.dropLast(1)
                 } else {
                     updated
-                }).takeLast(NarratorHistoryContextBuilder.DEFAULT_MAX_MESSAGES)
+                }
                 val latestPlayerAction = if (addUserMessage || replayExistingUserTurn) {
                     Regex("""\([^()]*\)""").replace(promptText, " ")
                         .replace(Regex("""\s+"""), " ").trim().let { excerptPlayerActionForPrompt(it) }
                 } else {
                     ""
                 }
+                val rawCurrentTurnInput = if (addUserMessage || replayExistingUserTurn) promptText else ""
+                val directlyAddressedNpcNames = NarratorTurnControlContextBuilder.directlyAddressedCharacterNames(
+                    characters = story.characters,
+                    currentAction = rawCurrentTurnInput.ifBlank { latestPlayerAction }
+                )
                 // Preserve user-supplied protagonist background as confirmed canon even when the Orchestrator is not loaded.
                 if (story.characterBackground.isNotBlank() && storyMemory.protagonistBackground.isBlank()) {
                     storyMemory = storyMemory.copy(protagonistBackground = story.characterBackground.take(1200))
@@ -926,13 +971,37 @@ class MainActivity : FragmentActivity() {
                         vault.writeSegmentedStoryMemory(story.id, memoryArchiveForTurn)
                     }
                 }
-                val previousAssistantMessages = updated
-                    .dropLast(if (addUserMessage || replayExistingUserTurn) 1 else 0)
-                // Follow-up references are selected from the immediately preceding
-                // Narrator response group, never from older turns or unlabelled prose.
+                val sceneControlInput = rawCurrentTurnInput.ifBlank {
+                    if (isContinuation) updated.lastOrNull { it.role == "user" }?.text.orEmpty() else ""
+                }
+                // A manual Continue on a private scene remains inside that same recipient
+                // scope, but only if the recipient is still present in the canonical scene.
+                val historyReaderNames = if (isContinuation) {
+                    NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+                        characters = story.characters,
+                        history = updated,
+                        currentAction = latestPlayerAction,
+                        rawCurrentInput = sceneControlInput,
+                        worldEventBlocks = memoryArchiveForTurn.blocks
+                    ).ifEmpty { directlyAddressedNpcNames }
+                } else {
+                    directlyAddressedNpcNames
+                }
+                // Filter private dialogue once, before both history injection and follow-up
+                // anchoring. This prevents a second context path from bypassing the filter.
+                val privacyFilteredHistory = if (isOpening) emptyList() else NarratorHistoryPrivacyFilter.filter(
+                    messages = historyBeforeCurrentTurn,
+                    story = story,
+                    currentDirectlyAddressedCharacterNames = historyReaderNames
+                )
+                val removedPrivateHistoryMessages = historyBeforeCurrentTurn.size - privacyFilteredHistory.size
+                val promptHistoryMessages = privacyFilteredHistory.takeLast(NarratorHistoryContextBuilder.DEFAULT_MAX_MESSAGES)
+
+                // Follow-up references use the same privacy-filtered projection as the
+                // ordinary history. Never let a quoted antecedent bypass access control.
                 val previousTurnNpcReplies =
                     NarratorFollowUpContextBuilder.previousTurnNpcReplies(
-                        messages = previousAssistantMessages,
+                        messages = privacyFilteredHistory,
                         currentPlayerAction = latestPlayerAction,
                         story = story
                     )
@@ -944,25 +1013,18 @@ class MainActivity : FragmentActivity() {
                     story,
                     if (addUserMessage || replayExistingUserTurn) promptText else latestPlayerAction
                 )
-                val rawCurrentTurnInput = if (addUserMessage || replayExistingUserTurn) promptText else ""
-                val directlyAddressedNpcNames = NarratorTurnControlContextBuilder.directlyAddressedCharacterNames(
-                    characters = story.characters,
-                    currentAction = rawCurrentTurnInput.ifBlank { latestPlayerAction }
-                )
-                val sceneControlInput = rawCurrentTurnInput.ifBlank {
-                    if (isContinuation) updated.lastOrNull { it.role == "user" }?.text.orEmpty() else ""
-                }
                 val sceneCharacterNames = NarratorTurnControlContextBuilder.sceneCharacterNames(
                     characters = story.characters,
                     history = updated,
                     currentAction = latestPlayerAction,
-                    rawCurrentInput = sceneControlInput
+                    rawCurrentInput = sceneControlInput,
                 )
                 val privateInteractionTargets = NarratorTurnControlContextBuilder.privateInteractionTargetNames(
                     characters = story.characters,
                     history = updated,
                     currentAction = latestPlayerAction,
-                    rawCurrentInput = sceneControlInput
+                    rawCurrentInput = sceneControlInput,
+                    worldEventBlocks = memoryArchiveForTurn.blocks
                 )
                 // A whisper gets only the recipient's private knowledge and identity.
                 // Other scene participants remain present but are not given access to
@@ -1116,7 +1178,8 @@ class MainActivity : FragmentActivity() {
                     currentAction = latestPlayerAction,
                     rawCurrentInput = rawCurrentTurnInput,
                     isContinuation = isContinuation,
-                    privateInteractionRecipients = privateInteractionTargets
+                    privateInteractionRecipients = privateInteractionTargets,
+                    worldEventBlocks = memoryArchiveForTurn.blocks
                 )
                 val followUpContext = NarratorFollowUpContextBuilder.build(
                     currentPlayerAction = latestPlayerAction,
@@ -1288,6 +1351,7 @@ class MainActivity : FragmentActivity() {
                         .append("; total=")
                         .append(narratorPrompt.length)
                         .append(".\n")
+                    append("Privacidad del historial: mensajes privados de NPC excluidos de esta proyección=$removedPrivateHistoryMessages.\n")
                     append("Consulta de recuperación: ${sceneLookupText.length} caracteres; acción de jugador usada=${sceneLookupAction.length}; diálogo NPC tipado del turno previo=${previousTurnNpcReplies.sumOf { it.second.length }} caracteres. Este antecedente solo se usa para resolver preguntas de seguimiento y no para seleccionar memoria.\n")
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, plainAnswer, 8)}; por fuente real=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre fuentes reales (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
@@ -1466,7 +1530,7 @@ class MainActivity : FragmentActivity() {
                         val orchestratorModelInfo = engine.modelInfo(EngineRole.ORCHESTRATOR)
                         orchestratorDiagnostics = " · Orquestador COMPLETADO [$orchestratorModelInfo] · $orchestratorMetrics"
                         recordActivity(story.id, "Orquestador completado", orchestratorMetrics)
-                        val updatedMemory = StoryMemory.fromOrchestratorJson(rawMemory)
+                        val updatedMemory = StoryMemory.fromOrchestratorJson(rawMemory, recoveryPlan.pendingMessages)
                         // Never persist partial personality proposals from malformed or truncated output.
                         // Canonical continuity and personality evolution must share one accepted response.
                         val personalityWithProposals = if (updatedMemory != null) {
@@ -1476,7 +1540,7 @@ class MainActivity : FragmentActivity() {
                         }
                         if (updatedMemory != null) {
                             val savedMemory = OrchestratorMemoryMerger.merge(memoryBeforeTurn, updatedMemory)
-                            val updatedSegmentedMemory = SegmentedStoryMemory.mergeOrchestratorJson(rawMemory, memoryArchiveForTurn)
+                            val updatedSegmentedMemory = SegmentedStoryMemory.mergeOrchestratorJson(rawMemory, memoryArchiveForTurn, recoveryPlan.pendingMessages)
                                 .mergeLegacy(savedMemory, story)
                             val committed = withContext(Dispatchers.IO) {
                                 vault.commitMemoryUpdate(

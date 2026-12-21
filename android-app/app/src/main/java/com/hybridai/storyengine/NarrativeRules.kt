@@ -346,8 +346,14 @@ internal fun splitNarrativeSegments(text: String, story: Story): List<NarrativeS
         allowReaderAside = presenceEnabled && wall in setOf(NarratorFourthWall.READER, NarratorFourthWall.BOTH),
         allowNarratorCharacter = NarratorPresenceMode.fromKey(story.narratorPresenceMode) == NarratorPresenceMode.CHARACTER
     ).map { segment ->
+        val canonicalSpeakerName = if (segment.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key) {
+            StoryCharacterCatalog.resolveCanonicalName(story, segment.speakerName) ?: segment.speakerName
+        } else {
+            segment.speakerName
+        }
         segment.copy(
-            speakerId = NarrativeSpeakerIdentity.stableId(story, segment.kind, segment.speakerName)
+            speakerName = canonicalSpeakerName,
+            speakerId = NarrativeSpeakerIdentity.stableId(story, segment.kind, canonicalSpeakerName)
         )
     }
 }

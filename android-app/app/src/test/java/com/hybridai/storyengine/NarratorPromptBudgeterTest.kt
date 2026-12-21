@@ -291,4 +291,49 @@ class NarratorPromptBudgeterTest {
         assertFalse(result.parts.identities.contains("Liana es una consejera sabia"))
     }
 
+
+    @Test
+    fun memoryCompactionPreservesCanonicalLocationEventsAndKnowledgeRules() {
+        val memory = """
+            [CHARACTER · Murray · HECHO CONFIRMADO]
+            Descripción estable: general lagarto, profesional y perfeccionista.
+
+            [LOCATION · Murray · HECHO CONFIRMADO]
+            Estado del desplazamiento: EN TRÁNSITO.
+            Origen: sala del trono
+            Destino: sala oeste
+            Orden temporal: secuencia 18; fuente narrator.
+            Evidencia literal: «Murray sale de la sala del trono y se dirige a la sala oeste.»
+
+            [EVENT · Murray · HECHO CONFIRMADO]
+            Estado del acontecimiento: CONFIRMADO.
+            Orden temporal: secuencia 20; fuente narrator.
+            Evidencia literal: «Murray descubre una emboscada en el paso norte.»
+
+            REGLAS DE CERTEZA Y CONOCIMIENTO: los rumores no son hechos.
+        """.trimIndent()
+        val parts = NarratorPromptParts(
+            continuity = "CONTINUIDAD " + "x".repeat(300),
+            selectedMemoryBlocks = memory,
+            identities = "",
+            turnDirective = "DIRECTIVA OBLIGATORIA",
+            playerAction = "ACCIÓN ACTUAL"
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            NarratorPromptBudgeter.fit(
+                systemPrompt = "SYSTEM",
+                history = emptyList(),
+                parts = parts,
+                maxPromptTokens = 240
+            ) { system, messages -> system.length + messages.sumOf { it.second.length } }
+        }
+
+        assertTrue(result.trimmedSections.contains("memoria segmentada"))
+        assertTrue(result.parts.selectedMemoryBlocks.contains("Estado del desplazamiento: EN TRÁNSITO."))
+        assertTrue(result.parts.selectedMemoryBlocks.contains("Estado del acontecimiento: CONFIRMADO."))
+        assertTrue(result.parts.selectedMemoryBlocks.contains("REGLAS DE CERTEZA Y CONOCIMIENTO:"))
+        assertFalse(result.parts.selectedMemoryBlocks.contains("\\n\\n"))
+    }
+
 }
