@@ -55,11 +55,8 @@ class CharacterIdentityContextBuilderTest {
             privateIdentityReaderNames = listOf("Murray")
         )
 
-        assertTrue(context.contains("SEPARACIÓN DE VOCES"))
-        assertTrue(context.contains("No reutilices la misma conclusión"))
-        assertTrue(context.contains("REGISTRO ORAL"))
-        assertTrue(context.contains("El diálogo debe sonar hablado y espontáneo"))
-        assertTrue(context.contains("longitud de frase"))
+        assertTrue(context.contains("VOCES: diálogo oral y espontáneo"))
+        assertTrue(context.contains("No repitas argumentos ni metáforas entre NPC"))
         assertTrue(context.contains("no inventes acentos ni muletillas"))
         assertTrue(context.contains("Habla con frases secas."))
         assertTrue(context.contains("Relación confirmada con el protagonista: amigo"))
