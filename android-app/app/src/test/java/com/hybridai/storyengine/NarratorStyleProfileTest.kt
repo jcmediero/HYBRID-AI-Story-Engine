@@ -29,5 +29,9 @@ class NarratorStyleProfileTest {
         assertTrue(horror.contains("suspense"))
         assertTrue(darkFantasy.contains("consecuencias"))
         assertTrue(horror != darkFantasy)
+        val epicFantasy = NarratorStyleProfile.promptFor("epic_fantasy")
+        assertTrue(epicFantasy.contains("VOZ NARRATIVA"))
+        assertTrue(epicFantasy.contains("no convierte el diálogo de los NPC en lenguaje épico"))
+        assertTrue(epicFantasy.contains("hablan de forma natural"))
     }
 }
