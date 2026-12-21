@@ -355,6 +355,16 @@ internal fun splitNarrativeSegments(text: String, story: Story): List<NarrativeS
             speakerName = canonicalSpeakerName,
             speakerId = NarrativeSpeakerIdentity.stableId(story, segment.kind, canonicalSpeakerName)
         )
+    }.fold(mutableListOf<NarrativeSegment>()) { normalized, segment ->
+        val previous = normalized.lastOrNull()
+        val repeatedNpcBubble = segment.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key &&
+            segment.text.trim().length >= 32 &&
+            previous?.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key &&
+            previous.speakerId == segment.speakerId &&
+            previous.text.trim().replace(Regex("\\s+"), " ")
+                .equals(segment.text.trim().replace(Regex("\\s+"), " "), ignoreCase = true)
+        if (!repeatedNpcBubble) normalized += segment
+        normalized
     }
 }
 
