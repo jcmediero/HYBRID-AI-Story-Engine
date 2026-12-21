@@ -286,6 +286,39 @@ internal fun splitNarrativeSegments(
 }
 
 /**
+ * Validates model-attributed NPC dialogue against deterministic turn routing.
+ * A null allow-list means this turn has no explicit routing restriction;
+ * an empty list means no NPC is authorized to speak for this turn.
+ * Invalid dialogue is discarded, never reassigned to another character.
+ */
+internal data class DialogueSpeakerValidation(
+    val segments: List<NarrativeSegment>,
+    val rejectedSpeakerNames: List<String>
+)
+
+internal fun validateDialogueSpeakerAttribution(
+    segments: List<NarrativeSegment>,
+    allowedSpeakerNames: List<String>?
+): DialogueSpeakerValidation {
+    if (allowedSpeakerNames == null) return DialogueSpeakerValidation(segments, emptyList())
+    fun key(value: String): String = Normalizer.normalize(value.trim(), Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "")
+        .lowercase(Locale.ROOT)
+        .replace(Regex("\\s+"), " ")
+    val allowed = allowedSpeakerNames.map(::key).filter { it.isNotBlank() }.toSet()
+    val rejected = linkedSetOf<String>()
+    val accepted = segments.filter { segment ->
+        if (segment.kind != ChatSegmentKind.CHARACTER_DIALOGUE.key) return@filter true
+        val speaker = key(segment.speakerName)
+        if (speaker in allowed) true else {
+            rejected += segment.speakerName.ifBlank { "(sin atribución)" }
+            false
+        }
+    }
+    return DialogueSpeakerValidation(accepted, rejected.toList())
+}
+
+/**
  * Repairs an explicitly attributed legacy dialogue prefix only when the story
  * has a matching canonical character. Unrecognized names remain ordinary prose.
  * Existing protocol-marked dialogue is protected: only prefixes outside an
