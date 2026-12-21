@@ -66,6 +66,11 @@ internal object CharacterIdentityContextBuilder {
             append("REPARTO: ${roster.take(220)}\n")
             append("FICHAS INDIVIDUALES: cada dato pertenece a su personaje; no transfieras recuerdos, conocimientos ni rasgos.\n")
             append("VOCES: cada NPC debe sonar reconocible por su propio ritmo, vocabulario, franqueza, humor y forma de razonar. Prioriza su perfil explícito; no copies giros de otros. Sin perfil, deriva con prudencia de su identidad y oficio, sin inventar acentos ni muletillas.\n")
+            if (identities.identityCorrections.isNotEmpty()) {
+                append("DISTINCIONES DE IDENTIDAD CONFIRMADAS POR EL JUGADOR: ")
+                append(identities.identityCorrections.takeLast(4).joinToString(" | ").take(420))
+                append(". No fusiones ni intercambies estas identidades.\n")
+            }
         }
         val output = StringBuilder(truncateAtLineBoundary(header, maxChars))
         for ((characterIndex, character) in active.withIndex()) {
