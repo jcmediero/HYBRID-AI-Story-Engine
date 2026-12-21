@@ -39,6 +39,7 @@ import com.hybridai.storyengine.data.ChatSegmentKind
 import com.hybridai.storyengine.data.Story
 import com.hybridai.storyengine.data.StoryCharacter
 import com.hybridai.storyengine.data.StoryCharacterCatalog
+import com.hybridai.storyengine.data.StoryCharacterDiscovery
 import com.hybridai.storyengine.data.VaultStore
 import com.hybridai.storyengine.data.PerStoryPersistenceQueue
 import com.hybridai.storyengine.data.MessageArchiveLayout
@@ -491,6 +492,9 @@ class MainActivity : FragmentActivity() {
                 val mergedPersonality = previousPersonality.mergeProposalsFromOrchestrator(
                     result.text, previousNarrative
                 )
+                val storyWithDiscoveredCharacters = StoryCharacterDiscovery.apply(
+                    story, result.text, plan.pendingMessages
+                )
                 val committed = withContext(Dispatchers.IO) {
                     vault.commitMemoryUpdate(
                         ticket = ticket,
@@ -499,7 +503,10 @@ class MainActivity : FragmentActivity() {
                         personalityMemory = mergedPersonality.takeIf { it != previousPersonality },
                         shouldCommit = { turnGate.isCurrent(recoveryTurnId) },
                         recoveryCursor = plan.nextCursor,
-                        pendingAfterCommit = plan.hasMorePending
+                        pendingAfterCommit = plan.hasMorePending,
+                        storyUpdate = storyWithDiscoveredCharacters.takeIf {
+                            it.characters != story.characters
+                        }
                     )
                 }
                 when (committed) {
@@ -509,6 +516,11 @@ class MainActivity : FragmentActivity() {
                             storyMemory = mergedMemory
                             segmentedMemory = mergedArchive
                             personalityMemory = mergedPersonality
+                            if (storyWithDiscoveredCharacters.characters != story.characters) {
+                                stories = stories.map { if (it.id == story.id) storyWithDiscoveredCharacters else it }
+                                activeStory = storyWithDiscoveredCharacters
+                                notice = "Memoria recuperada; se han registrado ${storyWithDiscoveredCharacters.characters.size - story.characters.size} personaje(s) nuevo(s) provisional(es)."
+                            }
                         }
                         recordActivity(
                             story.id,
@@ -1566,6 +1578,9 @@ class MainActivity : FragmentActivity() {
                             val savedMemory = OrchestratorMemoryMerger.merge(memoryBeforeTurn, updatedMemory)
                             val updatedSegmentedMemory = SegmentedStoryMemory.mergeOrchestratorJson(rawMemory, memoryArchiveForTurn, recoveryPlan.pendingMessages)
                                 .mergeLegacy(savedMemory, story)
+                            val storyWithDiscoveredCharacters = StoryCharacterDiscovery.apply(
+                                story, rawMemory, recoveryPlan.pendingMessages
+                            )
                             val committed = withContext(Dispatchers.IO) {
                                 vault.commitMemoryUpdate(
                                     ticket = memoryTicket,
@@ -1574,7 +1589,10 @@ class MainActivity : FragmentActivity() {
                                     personalityMemory = personalityWithProposals.takeIf { it != personalityMemory },
                                     shouldCommit = { turnGate.isCurrent(thisTurnId) },
                                     recoveryCursor = recoveryPlan.nextCursor,
-                                    pendingAfterCommit = recoveryPlan.hasMorePending
+                                    pendingAfterCommit = recoveryPlan.hasMorePending,
+                                    storyUpdate = storyWithDiscoveredCharacters.takeIf {
+                                        it.characters != story.characters
+                                    }
                                 )
                             }
                             // Continue only after a durable commit; a failed write stays queued for a later resume.
@@ -1586,7 +1604,13 @@ class MainActivity : FragmentActivity() {
                                     }
                                     storyMemory = savedMemory
                                     segmentedMemory = updatedSegmentedMemory
-                                    memoryUpdateNotice = " · continuidad segmentada actualizada (${segmentedMemory.blocks.size} bloques)"
+                                    if (storyWithDiscoveredCharacters.characters != story.characters) {
+                                        stories = stories.map { if (it.id == story.id) storyWithDiscoveredCharacters else it }
+                                        activeStory = storyWithDiscoveredCharacters
+                                        memoryUpdateNotice = " · ficha(s) nueva(s) registrada(s) como provisional(es)"
+                                    } else {
+                                        memoryUpdateNotice = " · continuidad segmentada actualizada (${segmentedMemory.blocks.size} bloques)"
+                                    }
                                 }
                                 MemoryUpdateWriteResult.PENDING_RETRY -> {
                                     if (personalityWithProposals != personalityMemory) {
@@ -1859,7 +1883,9 @@ class MainActivity : FragmentActivity() {
                 if (busy || activeStory?.id != currentStory.id) {
                     "La historia está ocupada. Inténtalo de nuevo cuando termine la generación."
                 } else {
-                    val result = StoryCharacterCatalog.upsert(currentStory, candidate)
+                    val result = StoryCharacterCatalog.upsert(
+                        currentStory, candidate.copy(isProvisional = false)
+                    )
                     if (result.accepted) {
                         val updatedStory = checkNotNull(result.story)
                         val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }

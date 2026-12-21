@@ -61,7 +61,12 @@ data class StoryCharacter(
     val background: String = "",
     val portraitRef: String = "",
     /** Explicit dialogue voice profile; empty keeps legacy behavior. */
-    val voice: String = ""
+    val voice: String = "",
+    /** Automatically discovered NPCs remain provisional until the player reviews them. */
+    val isProvisional: Boolean = false,
+    /** Literal source evidence for an automatically discovered record. */
+    val discoveryEvidence: String = "",
+    val discoverySequence: Long = 0L
 )
 
 data class ChatMessage(
@@ -141,7 +146,7 @@ class VaultStore(context: Context) {
         }.getOrElse { emptyList() }
     }
 
-    fun writeStories(stories: List<Story>) {
+    private fun encodeStories(stories: List<Story>): String {
         val array = JSONArray()
         stories.forEach { story ->
             array.put(JSONObject()
@@ -162,7 +167,11 @@ class VaultStore(context: Context) {
                 .put("narratorCharacterDescription", story.narratorCharacterDescription)
                 .put("characters", StoryCharacterJson.encode(story.characters)))
         }
-        preferences.edit().putString("stories", encrypt(array.toString())).apply()
+        return array.toString()
+    }
+
+    fun writeStories(stories: List<Story>) {
+        preferences.edit().putString("stories", encrypt(encodeStories(stories))).apply()
     }
 
     fun deleteStory(storyId: String) = synchronized(memoryUpdateLock) {
@@ -256,7 +265,8 @@ class VaultStore(context: Context) {
         personalityMemory: CharacterPersonalityMemory?,
         shouldCommit: () -> Boolean,
         recoveryCursor: Long? = null,
-        pendingAfterCommit: Boolean = false
+        pendingAfterCommit: Boolean = false,
+        storyUpdate: Story? = null
     ): MemoryUpdateWriteResult = synchronized(memoryUpdateLock) {
         val current = readMemoryUpdateState(ticket.storyId)
         if (!MemoryUpdateLedger.isCurrent(current, ticket) || !shouldCommit()) {
@@ -270,6 +280,14 @@ class VaultStore(context: Context) {
             .putBoolean("memory_update_pending_${ticket.storyId}", completedState.pending)
         if (personalityMemory != null) {
             editor.putString("personality_memory_${ticket.storyId}", encrypt(personalityMemory.toJson()))
+        }
+        if (storyUpdate != null) {
+            require(storyUpdate.id == ticket.storyId) { "La ficha de historia no coincide con el ticket." }
+            val currentStories = readStories()
+            if (currentStories.any { it.id == ticket.storyId }) {
+                val updatedStories = currentStories.map { if (it.id == ticket.storyId) storyUpdate else it }
+                editor.putString("stories", encrypt(encodeStories(updatedStories)))
+            }
         }
         if (recoveryCursor != null) {
             require(recoveryCursor >= preferences.getLong("orchestrator_recovery_cursor_${ticket.storyId}", 0L)) {

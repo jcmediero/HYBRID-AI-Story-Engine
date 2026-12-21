@@ -147,7 +147,10 @@ internal object StoryCharacterJson {
                 .put("description", character.description)
                 .put("background", character.background)
                 .put("portraitRef", character.portraitRef)
-                .put("voice", character.voice))
+                .put("voice", character.voice)
+                .put("isProvisional", character.isProvisional)
+                .put("discoveryEvidence", character.discoveryEvidence)
+                .put("discoverySequence", character.discoverySequence))
         }
     }
 
@@ -181,7 +184,10 @@ internal object StoryCharacterJson {
                 description = item.optString("description", ""),
                 background = item.optString("background", ""),
                 portraitRef = item.optString("portraitRef", ""),
-                voice = item.optString("voice", "").take(700)
+                voice = item.optString("voice", "").take(700),
+                isProvisional = item.optBoolean("isProvisional", false),
+                discoveryEvidence = item.optString("discoveryEvidence", "").take(120),
+                discoverySequence = item.optLong("discoverySequence", 0L).coerceAtLeast(0L)
             )
         }
         return decoded
