@@ -6,6 +6,44 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NarratorPromptBudgeterTest {
+
+    @Test
+    fun compactsStoryConfigurationBeforeCanonicalContinuityAndRecentDialogue() {
+        val configuration = "VOZ Y PREMISA " + "c".repeat(900)
+        val continuity = "CANONICAL_LOCATION: throne room"
+        val history = listOf(
+            "user" to "PLAYER_ORDER_1",
+            "assistant" to "NPC_REPLY_1",
+            "user" to "PLAYER_ORDER_2",
+            "assistant" to "NPC_REPLY_2"
+        )
+        val parts = NarratorPromptParts(
+            continuity = continuity,
+            selectedMemoryBlocks = "",
+            identities = "",
+            personality = configuration,
+            turnDirective = "DIRECT SPEAKER: Murray",
+            playerAction = "Murray, responde directamente."
+        )
+
+        val result = kotlinx.coroutines.runBlocking {
+            NarratorPromptBudgeter.fit(
+                systemPrompt = "SYSTEM",
+                history = history,
+                parts = parts,
+                maxPromptTokens = 430
+            ) { system, messages -> system.length + messages.sumOf { it.second.length } }
+        }
+
+        assertTrue(result.fits)
+        assertTrue(result.trimmedSections.contains("configuración narrativa"))
+        assertTrue(result.parts.personality.length < configuration.length)
+        assertTrue(result.parts.continuity.contains("CANONICAL_LOCATION"))
+        assertEquals(history, result.history)
+        assertTrue(result.parts.turnDirective.contains("Murray"))
+        assertTrue(result.parts.playerAction.contains("responde directamente"))
+    }
+
     @Test
     fun removesOldestHistoryBeforeTouchingRecentTurns() {
         val history = (1..6).map { index ->
