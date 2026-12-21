@@ -28,12 +28,12 @@ internal object NarratorHistoryPrivacyFilter {
         var precedingUserIndex = -1
         return messages.mapIndexedNotNull { index, message ->
             if (message.role == "user") precedingUserIndex = index
-            if (message.role != "assistant") return@mapNotNull message
-            if (precedingUserIndex < 0) return@mapNotNull message
+            if (message.role != "assistant") return@mapIndexedNotNull message
+            if (precedingUserIndex < 0) return@mapIndexedNotNull message
 
             val privateAction = messages[precedingUserIndex].text
             if (!NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(privateAction)) {
-                return@mapNotNull message
+                return@mapIndexedNotNull message
             }
 
             val privateTargets = NarratorTurnControlContextBuilder
