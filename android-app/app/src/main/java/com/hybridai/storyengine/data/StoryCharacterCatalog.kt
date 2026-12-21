@@ -40,7 +40,8 @@ internal object StoryCharacterCatalog {
         storyId: String,
         name: String,
         description: String = "",
-        background: String = ""
+        background: String = "",
+        voice: String = ""
     ): StoryCharacter? {
         val cleanName = name.trim()
         if (normalizeName(cleanName).isBlank()) return null
@@ -48,7 +49,8 @@ internal object StoryCharacterCatalog {
             id = initialId(storyId, cleanName),
             name = cleanName,
             description = description.trim(),
-            background = background.trim()
+            background = background.trim(),
+            voice = voice.trim().take(700)
         )
     }
 
@@ -81,7 +83,8 @@ internal object StoryCharacterCatalog {
             aliases = aliases,
             description = candidate.description.trim(),
             background = candidate.background.trim(),
-            portraitRef = candidate.portraitRef.trim()
+            portraitRef = candidate.portraitRef.trim(),
+            voice = candidate.voice.trim().take(700)
         )
         val updated = if (existing == null) {
             story.copy(characters = story.characters + saved)
@@ -143,7 +146,8 @@ internal object StoryCharacterJson {
                 .put("aliases", JSONArray(character.aliases))
                 .put("description", character.description)
                 .put("background", character.background)
-                .put("portraitRef", character.portraitRef))
+                .put("portraitRef", character.portraitRef)
+                .put("voice", character.voice))
         }
     }
 
@@ -176,7 +180,8 @@ internal object StoryCharacterJson {
                 },
                 description = item.optString("description", ""),
                 background = item.optString("background", ""),
-                portraitRef = item.optString("portraitRef", "")
+                portraitRef = item.optString("portraitRef", ""),
+                voice = item.optString("voice", "").take(700)
             )
         }
         return decoded
