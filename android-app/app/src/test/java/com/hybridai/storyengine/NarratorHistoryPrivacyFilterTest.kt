@@ -72,6 +72,7 @@ class NarratorHistoryPrivacyFilterTest {
             currentDirectlyAddressedCharacterNames = listOf("Azazel")
         )
         assertFalse(filtered.any { it.text.contains("ruta del norte") })
+        assertTrue(filtered.isEmpty())
     }
 
     @Test
@@ -131,6 +132,7 @@ class NarratorHistoryPrivacyFilterTest {
         assertFalse(filtered.any { it.text.contains("ruta del norte") })
         assertTrue(filtered.any { it.text.contains("reforzar la muralla") })
     }
+
     @Test
     fun privatePlayerPromptIsHiddenFromUnauthorizedNpcButPreservedForItsRecipient() {
         val privateHistory = listOf(
@@ -150,7 +152,7 @@ class NarratorHistoryPrivacyFilterTest {
         assertTrue(authorized.first().text.contains("ocultar el pacto"))
     }
 
-        @Test
+    @Test
     fun deletingPrivatePromptAlsoRemovesItsReplyButKeepsLaterPublicTurns() {
         val messages = history() + listOf(
             ChatMessage(role = "user", text = "Belfish, ¿qué opinas de la frontera?"),
