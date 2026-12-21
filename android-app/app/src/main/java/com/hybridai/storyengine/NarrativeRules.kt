@@ -307,12 +307,20 @@ internal fun validateDialogueSpeakerAttribution(
         .replace(Regex("\\s+"), " ")
     val allowed = allowedSpeakerNames.map(::key).filter { it.isNotBlank() }.toSet()
     val rejected = linkedSetOf<String>()
+    val seenSpeakers = linkedSetOf<String>()
     val accepted = segments.filter { segment ->
         if (segment.kind != ChatSegmentKind.CHARACTER_DIALOGUE.key) return@filter true
         val speaker = key(segment.speakerName)
-        if (speaker in allowed) true else {
-            rejected += segment.speakerName.ifBlank { "(sin atribución)" }
-            false
+        when {
+            speaker !in allowed -> {
+                rejected += segment.speakerName.ifBlank { "(sin atribución)" }
+                false
+            }
+            !seenSpeakers.add(speaker) -> {
+                rejected += segment.speakerName.ifBlank { "(sin atribución)" } + " (bloque repetido)"
+                false
+            }
+            else -> true
         }
     }
     return DialogueSpeakerValidation(accepted, rejected.toList())
