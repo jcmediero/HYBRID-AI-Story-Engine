@@ -68,6 +68,10 @@ data class WorldEventRecord(
         if (scenePresence !in SCENE_PRESENCE_STATES) return false
         if (sourceRole.isNotBlank() && sourceRole !in SOURCE_ROLES) return false
         if ((supersedesSourceSequence == null) != (supersedesSourceOffset == null)) return false
+        if (state == "corrected" &&
+            (category.trim().lowercase() !in setOf("event", "chronology") ||
+                supersedesSourceSequence == null || supersedesSourceOffset == null)
+        ) return false
         if (supersedesSourceSequence != null && supersedesSourceOffset != null &&
             (category.trim().lowercase() !in setOf("event", "chronology") ||
                 state != "corrected" || supersedesSourceSequence <= 0L ||
@@ -163,6 +167,8 @@ data class WorldEventRecord(
             val destination = json.optString("destination").trim()
             val storyTime = json.optString("story_time").trim()
             val scenePresence = json.optString("scene_presence").trim().lowercase()
+            require(!json.has("supersedes_source_sequence") || json.opt("supersedes_source_sequence") is Number)
+            require(!json.has("supersedes_source_offset") || json.opt("supersedes_source_offset") is Number)
             val supersedes = json.opt("supersedes_source_sequence") as? Number
             val supersedesSourceSequence = supersedes?.toLong()?.also { value ->
                 require(supersedes.toDouble().isFinite() && supersedes.toDouble() == value.toDouble() && value > 0L)
