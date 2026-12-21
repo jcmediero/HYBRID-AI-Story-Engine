@@ -698,8 +698,17 @@ class MainActivity : FragmentActivity() {
                 }
                 val (updated, rebuilt) = withContext(Dispatchers.Default) {
                     // Keep list filtering and all memory reconstruction off the UI thread.
-                    val updated = if (includeFollowing) previousMessages.take(index)
-                        else previousMessages.filterIndexed { messageIndex, _ -> messageIndex != index }
+                    val updated = when {
+                        includeFollowing -> previousMessages.take(index)
+                        previousMessages[index].role == "user" &&
+                            NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(previousMessages[index].text) ->
+                            NarratorHistoryPrivacyFilter.removeRepliesForDeletedUserMessage(
+                                messages = previousMessages,
+                                deletedMessageIndex = index,
+                                story = story
+                            )
+                        else -> previousMessages.filterIndexed { messageIndex, _ -> messageIndex != index }
+                    }
                     val resetStory = StoryMemory(protagonistBackground = story.characterBackground.take(1200))
                     val resetSegmented = SegmentedStoryMemory().mergeLegacy(resetStory, story)
                     var resetNarrative = NarrativeMemory()
