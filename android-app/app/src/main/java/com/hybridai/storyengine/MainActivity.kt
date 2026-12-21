@@ -72,6 +72,47 @@ import com.hybridai.storyengine.engine.GenerationLimitException
 import com.hybridai.storyengine.engine.PromptBudgetExceededException
 import com.hybridai.storyengine.engine.shouldResumeDeferredBackgroundWork
 
+/**
+ * Carries the original privacy boundary into every Orchestrator recovery batch.
+ * The Orchestrator receives private turns only as explicitly scoped evidence, even
+ * when the original player prompt has fallen outside the recent-context window.
+ */
+private fun projectOrchestratorRecoveryMessages(
+    messages: List<ChatMessage>,
+    story: Story
+): List<RecoveryMessage> {
+    var activePrivateReaders = emptyList<String>()
+    return messages.mapIndexed { index, message ->
+        if (message.role == "user") {
+            val prefix = messages.take(index + 1)
+            activePrivateReaders = if (
+                NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(message.text)
+            ) {
+                NarratorTurnControlContextBuilder.explicitPrivateInteractionTargetNames(
+                    story.characters,
+                    message.text
+                )
+            } else {
+                NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+                    characters = story.characters,
+                    history = prefix,
+                    currentAction = message.text,
+                    rawCurrentInput = message.text
+                )
+            }
+        }
+        RecoveryMessage(
+            sequence = message.sequence,
+            role = message.role,
+            text = message.text,
+            isIncomplete = message.isIncomplete,
+            segmentKind = message.segmentKind,
+            speakerName = message.speakerName,
+            privateReaders = activePrivateReaders
+        )
+    }
+}
+
 private val activityPersistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 private data class HistoryMemorySnapshot(
@@ -319,16 +360,7 @@ class MainActivity : FragmentActivity() {
                     )
                 ) return@launch
 
-                val recoveryMessages = snapshot.messages.map { message ->
-                    RecoveryMessage(
-                        sequence = message.sequence,
-                        role = message.role,
-                        text = message.text,
-                        isIncomplete = message.isIncomplete,
-                        segmentKind = message.segmentKind,
-                        speakerName = message.speakerName
-                    )
-                }
+                val recoveryMessages = projectOrchestratorRecoveryMessages(snapshot.messages, story)
                 if (!OrchestratorRecoveryPlanner.hasPendingRecovery(
                         recoveryMessages, snapshot.recoveryCursor, snapshot.pendingFlag
                     )
@@ -1410,16 +1442,7 @@ class MainActivity : FragmentActivity() {
                         val recoveryPlan = withContext(Dispatchers.IO) {
                             val cursor = vault.readOrchestratorRecoveryCursor(story.id)
                             OrchestratorRecoveryPlanner.plan(
-                                messages = persistedHistory.map { message ->
-                                    RecoveryMessage(
-                                        sequence = message.sequence,
-                                        role = message.role,
-                                        text = message.text,
-                                        isIncomplete = message.isIncomplete,
-                                        segmentKind = message.segmentKind,
-                                        speakerName = message.speakerName
-                                    )
-                                },
+                                messages = projectOrchestratorRecoveryMessages(persistedHistory, story),
                                 lastProcessedSequence = cursor,
                                 maxBatchSize = 2,
                                 maxBatchChars = 1600,
