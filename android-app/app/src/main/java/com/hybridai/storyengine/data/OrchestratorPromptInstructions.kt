@@ -19,6 +19,6 @@ internal object OrchestratorPromptInstructions {
         "character_developments: solo cambios temporales; nunca rasgos permanentes ni protagonista. " +
         "JSON memory_blocks + character_developments + character_candidates; máximo 2 bloques/1 evolución/1 ficha; vacío si nada; ≤400 tokens. " +
         "Bloque: category,owner,title,content,confidence,importance,known_by,tags; owner/title/target≤48, content≤160, change/evidence≤120, tags≤4×24, known_by≤4×48. " +
-        "Campos temporales: source_sequence,event_state,origin,destination,story_time≤32,scene_presence,evidence; corrected añade supersedes_source_sequence y supersedes_source_offset; ambos identifican una evidencia anterior (secuencia menor, o misma secuencia con offset anterior). " +
+        "Campos temporales: source_sequence,event_state,origin,destination,story_time≤32,scene_presence,evidence; corrected añade supersedes_source_sequence y supersedes_source_offset; ambos identifican una evidencia de una secuencia estrictamente anterior. " +
         """{"memory_blocks":[],"character_developments":[],"character_candidates":[]}"""
 }
