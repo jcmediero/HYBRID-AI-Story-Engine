@@ -151,6 +151,55 @@ class NarratorTurnControlContextBuilderTest {
     }
 
     @Test
+    fun directAddressAllowsOnlyTheNamedNpcToSpeak() {
+        val allowed = NarratorTurnControlContextBuilder.expectedDialogueSpeakerNames(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "Murray, dime qué propones."
+        )
+
+        assertEquals(listOf("Murray"), allowed)
+    }
+
+    @Test
+    fun directAddressToCanonicallyAbsentNpcAllowsNoSubstituteSpeaker() {
+        val history = listOf(ChatMessage(role = "user", text = "Liana se marcha por el pasillo."))
+        val allowed = NarratorTurnControlContextBuilder.expectedDialogueSpeakerNames(
+            characters = characters,
+            history = history,
+            currentAction = "Liana, responde."
+        )
+
+        assertEquals(emptyList<String>(), allowed)
+    }
+
+    @Test
+    fun groupDebateAllowsOnlyCharactersConfirmedPresentInScene() {
+        val history = listOf(
+            ChatMessage(role = "user", text = "Murray aparece ante mí."),
+            ChatMessage(role = "user", text = "Belfish aparece ante mí.")
+        )
+        val allowed = NarratorTurnControlContextBuilder.expectedDialogueSpeakerNames(
+            characters = characters,
+            history = history,
+            currentAction = "Necesito que debatamos el siguiente paso."
+        )
+
+        assertEquals(listOf("Murray", "Belfish"), allowed)
+    }
+
+    @Test
+    fun ordinaryOpenTurnDoesNotRestrictNpcDialogueAttribution() {
+        val allowed = NarratorTurnControlContextBuilder.expectedDialogueSpeakerNames(
+            characters = characters,
+            history = emptyList(),
+            currentAction = "La reunión continúa."
+        )
+
+        assertEquals(null, allowed)
+    }
+
+    @Test
     fun groupDebateSelectsLimitedPresentVoicesAndRequiresResponsiveConcreteTurns() {
         val history = listOf(
             ChatMessage(role = "user", text = "Murray aparece ante mí."),
