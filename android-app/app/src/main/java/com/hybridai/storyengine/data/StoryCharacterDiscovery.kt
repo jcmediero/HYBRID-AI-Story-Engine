@@ -39,16 +39,32 @@ internal object StoryCharacterDiscovery {
         if (!speakerMatches && !evidence.contains(name, ignoreCase = true)) return story
 
         val aliasesArray = item.optJSONArray("aliases") ?: JSONArray()
-        if (aliasesArray.length() > 3) return story
+        if (aliasesArray.length() > 3 ||
+            !(0 until aliasesArray.length()).all { aliasesArray.opt(it) is String }
+        ) return story
         val aliases = (0 until aliasesArray.length()).map { aliasesArray.optString(it).trim() }
             .filter { it.isNotBlank() && StoryCharacterCatalog.normalizeName(it) != normalizedName }
             .distinctBy(StoryCharacterCatalog::normalizeName)
 
-        val existingId = StoryCharacterCatalog.resolveId(story, name)
+        val protagonistKeys = (listOf(story.characterName, story.narratorCharacterName) + aliases)
+            .map(StoryCharacterCatalog::normalizeName).filter { it.isNotBlank() }.toSet()
+        if (normalizedName in protagonistKeys) return story
+        if (source.role == "user" && !Regex(
+                "\\b(presenta|introduce|aparece|crea|entra|se llama|su nombre es)\\b",
+                RegexOption.IGNORE_CASE
+            ).containsMatchIn(source.text)
+        ) return story
+
+        val matchingIds = (listOf(name) + aliases)
+            .mapNotNull { StoryCharacterCatalog.resolveId(story, it) }
+            .distinct()
+        if (matchingIds.size > 1) return story
+        val existingId = matchingIds.singleOrNull()
         if (existingId != null) {
             val existing = story.characters.firstOrNull { it.id == existingId } ?: return story
-            // An alias hit is already the same person. Never rename or create a second record.
-            val safeAliases = (existing.aliases + aliases).distinctBy(StoryCharacterCatalog::normalizeName)
+            // A canonical or alias match is the same person. Never create a second record.
+            val possibleAliases = existing.aliases + aliases + name
+            val safeAliases = possibleAliases.distinctBy(StoryCharacterCatalog::normalizeName)
                 .filter { alias ->
                     story.characters.none { other ->
                         other.id != existing.id &&

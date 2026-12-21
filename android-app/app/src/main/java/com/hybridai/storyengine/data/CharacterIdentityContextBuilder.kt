@@ -71,6 +71,7 @@ internal object CharacterIdentityContextBuilder {
         for ((characterIndex, character) in active.withIndex()) {
             val section = buildString {
                 appendLine("PERSONAJE · ${character.name} · ID ${character.id}")
+                if (character.isProvisional) appendLine("FICHA PROVISIONAL: identidad detectada por evidencia de escena; no inventes trasfondo, personalidad ni conocimientos que aún no estén confirmados.")
                 if (character.aliases.isNotEmpty()) appendLine("Alias canónicos: ${character.aliases.joinToString(", ")}")
                 if (character.description.isNotBlank()) appendLine("Identidad estable: ${character.description}")
                 if (character.voice.isNotBlank()) appendLine("VOZ PROPIA Y CANÓNICA: ${character.voice}. Respeta este perfil sin convertirlo en una muletilla ni repetir siempre la misma fórmula.")

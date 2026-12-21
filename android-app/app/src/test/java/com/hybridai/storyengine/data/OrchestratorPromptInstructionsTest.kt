@@ -33,12 +33,14 @@ class OrchestratorPromptInstructionsTest {
             "corrected sustituye anterior",
             "No inventes ETA",
             "character_developments",
-            "memory_blocks",
-            "máximo 2 bloques/1 evolución",
-            "320 tokens",
+            "character_candidates",
+            "source_sequence",
+            "evidence literal",
+            "máximo 2 bloques/1 evolución/1 ficha",
+            "400 tokens",
             "content≤160",
             "known_by≤4×48"
         ).forEach { assertTrue("Missing contract term: $it", prompt.contains(it)) }
-        assertTrue(prompt.length < 1700)
+        assertTrue(prompt.length < 2200)
     }
 }

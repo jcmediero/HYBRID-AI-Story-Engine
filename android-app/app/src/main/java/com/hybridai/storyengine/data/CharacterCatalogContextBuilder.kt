@@ -74,7 +74,7 @@ internal object CharacterCatalogContextBuilder {
             }
         }
         val rosterBudget = (maxChars / 4).coerceAtMost(600)
-        val output = StringBuilder("REGISTRO CANÓNICO DE PERSONAJES (identidades confirmadas):\n")
+        val output = StringBuilder("REGISTRO CANÓNICO DE PERSONAJES (fichas confirmadas y provisionales):\n")
         output.append("Reparto: ").append(roster.take(rosterBudget))
         if (roster.length > rosterBudget) output.append("…")
         output.append('\n')
@@ -93,6 +93,12 @@ internal object CharacterCatalogContextBuilder {
         for (character in ordered) {
             val card = buildString {
                 append("- FICHA INDIVIDUAL · ").append(character.name)
+                if (character.isProvisional) {
+                    append(". FICHA PROVISIONAL: identidad detectada en escena; no inventes datos ausentes ni trates hipótesis como canon")
+                    if (character.discoveryEvidence.isNotBlank()) {
+                        append(". Evidencia de aparición: ").append(character.discoveryEvidence)
+                    }
+                }
                 if (character.aliases.isNotEmpty()) {
                     append(" (también conocido como ")
                         .append(character.aliases.joinToString(", ")).append(')')

@@ -60,6 +60,27 @@ class StoryCharacterDiscoveryTest {
     }
 
     @Test
+    fun doesNotCreateACharacterFromAnIncidentalPlayerMention() {
+        val mentionOnly = listOf(
+            RecoveryMessage(2L, "user", "¿Liana podría ser la reina?")
+        )
+        val unchanged = StoryCharacterDiscovery.apply(story, candidate(), mentionOnly)
+        assertEquals(1, unchanged.characters.size)
+    }
+
+    @Test
+    fun aliasEvidenceCanResolveTheExistingCanonicalCharacterWithoutDuplication() {
+        val raw = candidate(name = "General Az", aliases = listOf("Azazel"))
+            .replace("Liana entra en la sala.", "General Az entra en la sala.")
+        val updated = StoryCharacterDiscovery.apply(story, raw, listOf(
+            RecoveryMessage(2L, "assistant", "General Az entra en la sala.", segmentKind = ChatSegmentKind.NARRATION.key)
+        ))
+        assertEquals(1, updated.characters.size)
+        assertEquals("Azazel", updated.characters.single().name)
+        assertTrue(updated.characters.single().aliases.contains("General Az"))
+    }
+
+    @Test
     fun rejectsEvidenceThatDoesNotOccurInTheReferencedSourceMessage() {
         val raw = candidate().replace("Liana entra en la sala.", "Liana es la reina.")
         val unchanged = StoryCharacterDiscovery.apply(story, raw, source)
