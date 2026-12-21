@@ -26,7 +26,7 @@ internal fun RecoveryMessage.toOrchestratorTranscript(textOverride: String = tex
     val privacyScope = privateReaders.map { it.trim() }.filter { it.isNotBlank() }.distinct()
         .takeIf { it.isNotEmpty() }
         ?.joinToString(", ")
-        ?.let { "[ALCANCE PRIVADO EXCLUSIVO PARA: $it] " }
+        ?.let { "[CONTENIDO PRIVADO: NPC AUTORIZADO $it; EL JUGADOR TAMBIÉN LO CONOCE] " }
         .orEmpty()
     return "[MENSAJE #$sequence] $privacyScope$attributed"
 }
