@@ -153,7 +153,9 @@ class NarratorTurnControlContextBuilderTest {
     @Test
     fun groupDebateSelectsLimitedPresentVoicesAndRequiresResponsiveConcreteTurns() {
         val history = listOf(
-            ChatMessage(role = "user", text = "Murray, Belfish y Liana están presentes.")
+            ChatMessage(role = "user", text = "Murray aparece ante mí."),
+            ChatMessage(role = "user", text = "Belfish aparece ante mí."),
+            ChatMessage(role = "user", text = "Liana aparece ante mí.")
         )
         val context = NarratorTurnControlContextBuilder.build(
             characters = characters,
