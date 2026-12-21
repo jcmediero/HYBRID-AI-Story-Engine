@@ -7,7 +7,7 @@ class NarratorCoreRulesTest {
     @Test
     fun narratorMustPreservePlayerAgencyAndCanonicalNames() {
         val prompt = NarratorCoreRules.toPromptText()
-        assertTrue(prompt.contains("NÚCLEO v9"))
+        assertTrue(prompt.contains("NÚCLEO v10"))
         assertTrue(prompt.contains("No atribuyas al protagonista ninguna acción"))
         assertTrue(prompt.contains("nombres propios exactamente como figuran en la ficha"))
         assertTrue(prompt.contains("nunca los autocorrijas ni alternes variantes"))
@@ -47,6 +47,10 @@ class NarratorCoreRulesTest {
         assertTrue(prompt.contains("diálogo cotidiano, directo y concreto por defecto"))
         assertTrue(prompt.contains("Evita moralejas, aforismos, reflexiones filosóficas"))
         assertTrue(prompt.contains("no compartas fórmulas, conclusiones ni metáforas entre personajes"))
+        assertTrue(prompt.contains("DIÁLOGO HABLADO Y FLUIDEZ"))
+        assertTrue(prompt.contains("deben sonar dichos en voz alta"))
+        assertTrue(prompt.contains("No construyas cada intervención como un párrafo perfecto"))
+        assertTrue(prompt.contains("Si una respuesta sencilla basta, termina ahí"))
     }
 
     @Test
