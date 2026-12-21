@@ -974,6 +974,17 @@ class NarratorTurnControlContextBuilderTest {
     }
 
     @Test
+    fun directAddressResolverIgnoresParentheticalMetaInstructions() {
+        val addressed = NarratorTurnControlContextBuilder.directlyAddressedCharacterNames(
+            characters = characters,
+            currentAction = "La reunión continúa.",
+            rawCurrentInput = "La reunión continúa. (Murray, responde.)"
+        )
+
+        assertTrue(addressed.isEmpty())
+    }
+
+    @Test
     fun directAddressResolverSupportsAliasesAndCoordinatedVocatives() {
         val aliasCharacters = listOf(
             StoryCharacter(id = "belfish", name = "Belfish", aliases = listOf("Bel")),
