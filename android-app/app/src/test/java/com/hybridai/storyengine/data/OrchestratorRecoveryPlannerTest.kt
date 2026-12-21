@@ -244,7 +244,7 @@ class OrchestratorRecoveryPlannerTest {
             text = "El pacto sigue oculto.",
             segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key,
             speakerName = "Azazel",
-            privateReaders = listOf("Azazel")
+            privateReaders = listOf("Alexander", "Azazel")
         )
         val publicMessage = RecoveryMessage(8L, "user", "¿Qué hacemos ahora?")
 

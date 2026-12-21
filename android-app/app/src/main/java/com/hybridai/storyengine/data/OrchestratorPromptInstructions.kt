@@ -12,7 +12,7 @@ internal object OrchestratorPromptInstructions {
         "Orden jugador=pendiente: ordered no mueve; travelling no llega; arrived solo implica escena si present. unknown no confirma presencia. " +
         "Narración confirma movimiento NPC fuera de escena; diálogo NPC sin corroborar=provisional. " +
         "Provisional: hypothesis/unknown; presence=unknown. event/chronology: confirmed/provisional/corrected/cancelled. " +
-        "Corrección por owner+title+secuencia; corrected sustituye. Cancelado sin origen no revela ubicación; no inventes ETA. " +
+        "Corrección por owner+title+secuencia; corrected sustituye anterior. Cancelado sin origen no revela ubicación; No inventes ETA. " +
         "character_developments: solo cambios temporales; nunca rasgos permanentes ni protagonista. " +
         "JSON memory_blocks + character_developments; máximo 2 bloques/1 evolución; vacío si nada; ≤320 tokens. " +
         "Bloque: category,owner,title,content,confidence,importance,known_by,tags; owner/title/target≤48, content≤160, change/evidence≤120, tags≤4×24, known_by≤4×48. " +

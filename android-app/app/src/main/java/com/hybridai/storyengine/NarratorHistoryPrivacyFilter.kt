@@ -31,13 +31,9 @@ internal object NarratorHistoryPrivacyFilter {
             if (precedingUserIndex < 0) return@mapIndexedNotNull message
 
             val privateAction = messages[precedingUserIndex].text
-            if (!NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(privateAction)) {
-                return@mapIndexedNotNull message
-            }
-
-            val resolvedPrivateTargets = if (
+            val hasExplicitPrivateIntent =
                 NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(privateAction)
-            ) {
+            val resolvedPrivateTargets = if (hasExplicitPrivateIntent) {
                 NarratorTurnControlContextBuilder.explicitPrivateInteractionTargetNames(
                     story.characters,
                     privateAction
@@ -50,6 +46,9 @@ internal object NarratorHistoryPrivacyFilter {
                     rawCurrentInput = privateAction
                 )
             }
+            // A follow-up can inherit the private recipient from the preceding private
+            // exchange even when this message does not repeat "secret" wording.
+            if (resolvedPrivateTargets.isEmpty()) return@mapIndexedNotNull message
             val privateTargets = resolvedPrivateTargets
                 .map(::canonicalKey)
                 .filter { it.isNotBlank() }

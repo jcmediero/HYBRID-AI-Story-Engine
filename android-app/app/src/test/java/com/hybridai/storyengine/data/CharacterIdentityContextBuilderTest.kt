@@ -55,7 +55,7 @@ class CharacterIdentityContextBuilderTest {
             privateIdentityReaderNames = listOf("Murray")
         )
 
-        assertTrue(context.contains("VOCES: diálogo oral y espontáneo"))
+        assertTrue(context.contains("VOCES: cada NPC debe sonar reconocible"))
         assertTrue(context.contains("No repitas argumentos ni metáforas entre NPC"))
         assertTrue(context.contains("no inventes acentos ni muletillas"))
         assertTrue(context.contains("Habla con frases secas."))
