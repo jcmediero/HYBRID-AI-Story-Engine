@@ -21,7 +21,7 @@ class NarratorTurnContextTest {
         assertTrue(result.contains("CONTINUIDAD CANÓNICA:"))
         assertTrue(result.contains("MEMORIA SEGMENTADA RECUPERADA:"))
         assertTrue(result.contains("IDENTIDADES:"))
-        assertTrue(result.contains("PERSONALIDAD:"))
+        assertTrue(result.contains("CONFIGURACIÓN NARRATIVA"))
         assertTrue(result.contains("(Mantén el misterio)"))
         assertTrue(result.contains("Pregunto a Lysandra por la llave."))
         assertTrue(result.indexOf("CONTEXTO DE REFERENCIA") < result.indexOf("ACCIÓN DEL JUGADOR"))
