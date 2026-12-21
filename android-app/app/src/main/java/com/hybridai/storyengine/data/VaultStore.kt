@@ -170,8 +170,8 @@ class VaultStore(context: Context) {
         return array.toString()
     }
 
-    fun writeStories(stories: List<Story>) {
-        preferences.edit().putString("stories", encrypt(encodeStories(stories))).apply()
+    fun writeStories(stories: List<Story>) = synchronized(memoryUpdateLock) {
+        preferences.edit().putString("stories", encrypt(encodeStories(stories))).commit()
     }
 
     fun deleteStory(storyId: String) = synchronized(memoryUpdateLock) {
@@ -284,9 +284,43 @@ class VaultStore(context: Context) {
         if (storyUpdate != null) {
             require(storyUpdate.id == ticket.storyId) { "La ficha de historia no coincide con el ticket." }
             val currentStories = readStories()
-            if (currentStories.any { it.id == ticket.storyId }) {
-                val updatedStories = currentStories.map { if (it.id == ticket.storyId) storyUpdate else it }
-                editor.putString("stories", encrypt(encodeStories(updatedStories)))
+            val currentStory = currentStories.firstOrNull { it.id == ticket.storyId }
+            if (currentStory != null) {
+                val mergedCharacters = currentStory.characters.toMutableList()
+                storyUpdate.characters.forEach { proposed ->
+                    val existingIndex = mergedCharacters.indexOfFirst { it.id == proposed.id }
+                    if (existingIndex >= 0) {
+                        val current = mergedCharacters[existingIndex]
+                        if (proposed.discoveryEvidence.isNotBlank()) {
+                            val safeAliases = (current.aliases + proposed.aliases).distinctBy(StoryCharacterCatalog::normalizeName)
+                                .filter { alias ->
+                                    mergedCharacters.none { other ->
+                                        other.id != current.id &&
+                                            (listOf(other.name) + other.aliases).any {
+                                                StoryCharacterCatalog.normalizeName(it) == StoryCharacterCatalog.normalizeName(alias)
+                                            }
+                                    }
+                                }
+                            mergedCharacters[existingIndex] = current.copy(
+                                aliases = safeAliases,
+                                description = current.description.ifBlank { proposed.description },
+                                discoveryEvidence = current.discoveryEvidence.ifBlank { proposed.discoveryEvidence },
+                                discoverySequence = if (current.discoverySequence > 0L) current.discoverySequence else proposed.discoverySequence
+                            )
+                        }
+                    } else {
+                        val nameAlreadyClaimed = StoryCharacterCatalog.resolveId(currentStory, proposed.name) != null
+                        val aliasAlreadyClaimed = proposed.aliases.any {
+                            StoryCharacterCatalog.resolveId(currentStory, it) != null
+                        }
+                        if (!nameAlreadyClaimed && !aliasAlreadyClaimed) mergedCharacters += proposed
+                    }
+                }
+                val mergedStory = currentStory.copy(characters = mergedCharacters)
+                editor.putString(
+                    "stories",
+                    encrypt(encodeStories(currentStories.map { if (it.id == ticket.storyId) mergedStory else it }))
+                )
             }
         }
         if (recoveryCursor != null) {

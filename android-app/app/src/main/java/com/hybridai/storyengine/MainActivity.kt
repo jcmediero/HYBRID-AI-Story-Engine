@@ -521,9 +521,12 @@ class MainActivity : FragmentActivity() {
                             segmentedMemory = mergedArchive
                             personalityMemory = mergedPersonality
                             if (storyWithDiscoveredCharacters.characters != story.characters) {
-                                stories = stories.map { if (it.id == story.id) storyWithDiscoveredCharacters else it }
-                                activeStory = storyWithDiscoveredCharacters
-                                notice = "Memoria recuperada; se han registrado ${storyWithDiscoveredCharacters.characters.size - story.characters.size} personaje(s) nuevo(s) provisional(es)."
+                                val latestStory = vault.readStories().firstOrNull { it.id == story.id }
+                                    ?: storyWithDiscoveredCharacters
+                                stories = stories.map { if (it.id == story.id) latestStory else it }
+                                activeStory = latestStory
+                                val added = (latestStory.characters.size - story.characters.size).coerceAtLeast(0)
+                                notice = "Memoria recuperada; fichas provisionales nuevas: $added."
                             }
                         }
                         recordActivity(
@@ -1613,9 +1616,11 @@ class MainActivity : FragmentActivity() {
                                     storyMemory = savedMemory
                                     segmentedMemory = updatedSegmentedMemory
                                     if (storyWithDiscoveredCharacters.characters != story.characters) {
-                                        stories = stories.map { if (it.id == story.id) storyWithDiscoveredCharacters else it }
-                                        activeStory = storyWithDiscoveredCharacters
-                                        memoryUpdateNotice = " · ficha(s) nueva(s) registrada(s) como provisional(es)"
+                                        val latestStory = vault.readStories().firstOrNull { it.id == story.id }
+                                            ?: storyWithDiscoveredCharacters
+                                        stories = stories.map { if (it.id == story.id) latestStory else it }
+                                        activeStory = latestStory
+                                        memoryUpdateNotice = " · ficha(s) provisional(es) registrada(s)"
                                     } else {
                                         memoryUpdateNotice = " · continuidad segmentada actualizada (${segmentedMemory.blocks.size} bloques)"
                                     }
