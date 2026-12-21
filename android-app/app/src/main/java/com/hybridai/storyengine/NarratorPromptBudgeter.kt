@@ -80,6 +80,16 @@ internal object NarratorPromptBudgeter {
             promptTokens = count()
         }
 
+        // Story style, premise, biographies and plot outline are useful references,
+        // but lower priority than canonical continuity, privacy rules and current intent.
+        while (promptTokens > maxPromptTokens && compactParts.personality.isNotBlank()) {
+            val reduced = reducePrefix(compactParts.personality)
+            if (reduced == compactParts.personality) break
+            compactParts = compactParts.copy(personality = reduced)
+            trimmedSections.addIfAbsent("configuración narrativa")
+            promptTokens = count()
+        }
+
         // Compact optional context before sacrificing the retained conversation.
         // Current action, turn controls and explicit player instructions are immutable.
         while (promptTokens > maxPromptTokens && compactParts.continuity.isNotBlank()) {
