@@ -65,6 +65,17 @@ class NarratorHistoryPrivacyFilterTest {
     }
 
     @Test
+    fun resolvesOnlyTheExplicitPrivateRecipientNotACharacterMentionedLater() {
+        assertEquals(
+            listOf("Azazel"),
+            NarratorTurnControlContextBuilder.explicitPrivateInteractionTargetNames(
+                story.characters,
+                "Azazel, dime un secreto al oído. Después se lo contaré a Belfish."
+            )
+        )
+    }
+
+    @Test
     fun recognizesExplicitNoOneMustHearPhrasingWithoutAlOidoKeyword() {
         assertTrue(
             NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(

@@ -4,7 +4,6 @@ import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.ChatSegmentKind
 import com.hybridai.storyengine.data.Story
 import com.hybridai.storyengine.data.StoryCharacterCatalog
-import com.hybridai.storyengine.data.StoryMemoryBlock
 
 /**
  * Projects private NPC dialogue into a turn-specific history view.
@@ -18,8 +17,7 @@ internal object NarratorHistoryPrivacyFilter {
     fun filter(
         messages: List<ChatMessage>,
         story: Story,
-        currentDirectlyAddressedCharacterNames: List<String>,
-        worldEventBlocks: List<StoryMemoryBlock> = emptyList()
+        currentDirectlyAddressedCharacterNames: List<String>
     ): List<ChatMessage> {
         if (messages.isEmpty() || story.characters.isEmpty()) return messages
 
@@ -47,11 +45,11 @@ internal object NarratorHistoryPrivacyFilter {
             if (privateTargets.isEmpty()) return@mapIndexedNotNull message
 
             val privateDialogue = when {
-                message.segmentKind == ChatSegmentKind.CHARACTER_DIALOGUE.key &&
-                    message.speakerName.isNotBlank() -> {
+                message.segmentKind == ChatSegmentKind.CHARACTER_DIALOGUE.key -> {
                     val speaker = story.characters.firstOrNull { it.id == message.speakerId }?.name
                         ?: message.speakerName
-                    if (canonicalKey(speaker) in privateTargets) listOf(speaker) else emptyList()
+                    if (speaker.isNotBlank() && canonicalKey(speaker) in privateTargets) listOf(speaker)
+                    else emptyList()
                 }
                 message.segmentKind == ChatSegmentKind.NARRATION.key -> {
                     splitNarrativeSegments(message.text, story)
