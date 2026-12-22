@@ -134,6 +134,9 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         session = found->second;
     }
     std::lock_guard<std::mutex> inference_lock(session->inference_mutex);
+    // Reset only after owning this session's inference slot. Resetting before
+    // acquiring the mutex can erase a cancellation requested for the active turn.
+    session->cancel_requested.store(false, std::memory_order_relaxed);
     g_last_metrics.clear();
     ModelSession * active_session = session.get();
     try {
@@ -300,21 +303,6 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         g_last_error = e.what();
         return to_java(env, std::string("HYBRID_NATIVE_ERROR:") + e.what());
     }
-#endif
-}
-
-extern "C" JNIEXPORT void JNICALL
-Java_com_hybridai_storyengine_engine_NativeBridge_nativeResetCancellation(JNIEnv *, jobject, jlong handle) {
-#ifdef HYBRID_WITH_LLAMA_CPP
-    std::shared_ptr<ModelSession> session;
-    {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        const auto found = g_sessions.find(handle);
-        if (found != g_sessions.end()) session = found->second;
-    }
-    if (session) session->cancel_requested.store(false, std::memory_order_relaxed);
-#else
-    (void)handle;
 #endif
 }
 
