@@ -551,13 +551,15 @@ internal object NarratorTurnControlContextBuilder {
             .replace(WHITESPACE_PATTERN, " ").trim()
         val normalizedCurrentText = normalize(addressingText)
         val explicitPrivateIntent = hasExplicitPrivateIntent(addressingText)
-        val prepared = characters.map { character ->
-            PreparedCharacter(
-                character = character,
-                names = character.names().mapNotNull(::prepareName).distinctBy { it.normalized }
-            )
-        }
-        val allNames = prepared.flatMap { it.names }
+        val resolvedProjection = sceneProjection ?: createSceneProjection(
+            characters = characters,
+            history = history,
+            currentAction = currentAction,
+            rawCurrentInput = rawCurrentInput,
+            worldEventBlocks = worldEventBlocks
+        )
+        val prepared = resolvedProjection.preparedCharacters
+        val allNames = resolvedProjection.allNames
         val addressed = directlyAddressedCharacters(addressingText, prepared, allNames)
         if (addressed.isEmpty()) return emptyList()
 
