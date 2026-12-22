@@ -922,8 +922,8 @@ class MainActivity : FragmentActivity() {
                 val fullHistory = withContext(Dispatchers.IO) { vault.readMessages(story.id) }
                 updated = if (addUserMessage) fullHistory + ChatMessage(role = "user", text = promptText) else fullHistory
                 // Persist even when the local Narrator has not been loaded yet.
-                // A failed commit aborts this turn and never reports a false save.
-                persist(updated, story)
+                // Keep the canonical sequence assigned by the archive writer.
+                updated = persist(updated, story)
                 if (addUserMessage && promptText.isNotBlank()) {
                     val updatedNarrative = narrativeMemory.learnFromPlayerText(
                         promptText,
@@ -1065,7 +1065,7 @@ class MainActivity : FragmentActivity() {
                 }
                 if ((addUserMessage || replayExistingUserTurn) && updated.lastOrNull()?.role == "user") {
                     updated = updated.dropLast(1) + updated.last().copy(privateReaders = privateScopeForTurn)
-                    persist(updated, story)
+                    updated = persist(updated, story)
                 }
                 val privacyFilteredHistory = if (isOpening) emptyList() else NarratorHistoryPrivacyFilter.filter(
                     messages = historyBeforeCurrentTurn,
