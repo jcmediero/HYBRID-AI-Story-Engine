@@ -400,7 +400,7 @@ class MainActivity : FragmentActivity() {
                 val recentPage = withContext(Dispatchers.IO) {
                     vault.readLatestMessagePage(story.id, limit = 6)
                 }
-                fun toRecoveryMessage(message: ChatMessage) {
+                fun toRecoveryMessage(message: ChatMessage): RecoveryMessage {
                     val storedReaders = message.privateReaders.orEmpty()
                     return RecoveryMessage(
                         sequence = message.sequence,
