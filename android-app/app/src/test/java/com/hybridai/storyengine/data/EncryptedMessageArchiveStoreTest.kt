@@ -193,9 +193,10 @@ class EncryptedMessageArchiveStoreTest {
             )
         ))
 
-        assertEquals(2L, storage.values["message_sequence_counter_typed"])
-        assertEquals(1, storage.values["message_sequence_schema_typed"])
-        assertEquals(true, storage.values["memory_update_pending_typed"])
+        assertEquals(2L, storage.getLong("message_sequence_counter_typed"))
+        assertEquals(1, storage.getInt("message_sequence_schema_typed"))
+        assertTrue(storage.getBoolean("memory_update_pending_typed"))
+        assertEquals(91L, storage.getLong("missing_counter", 91L))
         assertEquals(2, archive.manifest("typed")!!.messageCount)
     }
 
