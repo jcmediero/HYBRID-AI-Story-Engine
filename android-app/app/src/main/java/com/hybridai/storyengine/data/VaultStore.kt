@@ -519,6 +519,55 @@ class VaultStore(context: Context) {
         invalidateMemoryUpdate: Boolean = false
     ): List<ChatMessage> = synchronized(memoryUpdateLock) {
         ensureMessageArchiveLocked(storyId)
+        val manifest = checkNotNull(messageArchive.manifest(storyId)) {
+            "El manifiesto del historial desapareció antes de guardar."
+        }
+
+        // Fast path: verify the existing prefix one encrypted chunk at a time.
+        // This avoids readAll() and its full-history sequence map on ordinary turns.
+        if (messages.size > manifest.messageCount &&
+            messageArchive.matchesPrefix(storyId, messages)
+        ) {
+            var next = maxOf(
+                preferences.getLong("message_sequence_counter_$storyId", 0L),
+                manifest.nextSequence
+            )
+            val appended = messages.drop(manifest.messageCount).map { message ->
+                val supplied = message.sequence
+                val sequence = if (supplied > next) {
+                    supplied
+                } else {
+                    check(next < Long.MAX_VALUE) {
+                        "Se agotó la secuencia de mensajes de esta historia."
+                    }
+                    next + 1L
+                }
+                next = sequence
+                message.copy(sequence = sequence)
+            }
+            val assigned = messages.take(manifest.messageCount) + appended
+            val metadata = mutableMapOf<String, Any>(
+                "message_sequence_counter_$storyId" to next,
+                "message_sequence_schema_$storyId" to 1
+            )
+            if (invalidateMemoryUpdate) {
+                val (nextState, _) = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId))
+                metadata["memory_update_generation_$storyId"] = nextState.generation
+                metadata["memory_update_pending_$storyId"] = true
+                metadata["orchestrator_recovery_cursor_$storyId"] = 0L
+            }
+            check(messageArchive.append(
+                storyId = storyId,
+                appended = appended,
+                extraValues = metadata,
+                extraRemovals = setOf("messages_$storyId")
+            )) { "No se pudo confirmar el archivo cifrado del historial." }
+            return@synchronized assigned
+        }
+
+        // Non-append mutations (edit, delete, undo, regeneration) take the
+        // conservative path: load the committed archive to preserve every
+        // existing ID/sequence before rebuilding it.
         val existing = checkNotNull(messageArchive.readAll(storyId)) {
             "El manifiesto del historial desapareció antes de guardar."
         }
@@ -534,10 +583,14 @@ class VaultStore(context: Context) {
             val sequence = if (stable != null && usedSequences.add(stable)) {
                 stable
             } else {
-                check(next < Long.MAX_VALUE) { "Se agotó la secuencia de mensajes de esta historia." }
+                check(next < Long.MAX_VALUE) {
+                    "Se agotó la secuencia de mensajes de esta historia."
+                }
                 next += 1L
                 while (!usedSequences.add(next)) {
-                    check(next < Long.MAX_VALUE) { "Se agotó la secuencia de mensajes de esta historia." }
+                    check(next < Long.MAX_VALUE) {
+                        "Se agotó la secuencia de mensajes de esta historia."
+                    }
                     next += 1L
                 }
                 next
@@ -545,39 +598,22 @@ class VaultStore(context: Context) {
             message.copy(sequence = sequence)
         }
         val nextCounter = maxOf(next, assigned.maxOfOrNull { it.sequence } ?: 0L)
-        // The encrypted chunk archive is now the sole source of truth. Do not
-        // recreate the old monolithic SharedPreferences blob: doing so would keep
-        // the size and rewrite cost proportional to the entire story.
         val metadata = mutableMapOf<String, Any>(
             "message_sequence_counter_$storyId" to nextCounter,
             "message_sequence_schema_$storyId" to 1
         )
-        val legacyRemoval = setOf("messages_$storyId")
         if (invalidateMemoryUpdate) {
             val (nextState, _) = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId))
             metadata["memory_update_generation_$storyId"] = nextState.generation
             metadata["memory_update_pending_$storyId"] = true
             metadata["orchestrator_recovery_cursor_$storyId"] = 0L
         }
-
-        val isAppend = assigned.size > existing.size &&
-            assigned.take(existing.size) == existing
-        val saved = if (isAppend) {
-            messageArchive.append(
-                storyId,
-                assigned.drop(existing.size),
-                extraValues = metadata,
-                extraRemovals = legacyRemoval
-            )
-        } else {
-            messageArchive.replace(
-                storyId,
-                assigned,
-                extraValues = metadata,
-                extraRemovals = legacyRemoval
-            )
-        }
-        check(saved) { "No se pudo confirmar el archivo cifrado del historial." }
+        check(messageArchive.replace(
+            storyId = storyId,
+            messages = assigned,
+            extraValues = metadata,
+            extraRemovals = setOf("messages_$storyId")
+        )) { "No se pudo confirmar el archivo cifrado del historial." }
         assigned
     }
 
