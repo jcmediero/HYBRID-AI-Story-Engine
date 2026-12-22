@@ -720,22 +720,12 @@ class VaultStore(context: Context) {
             )
         }
 
-    /** Detect durable backlog even if the process died before setting the pending flag. */
+    /** Detect durable backlog with a single bounded cursor read. */
     fun hasPendingOrchestratorRecovery(storyId: String): Boolean {
-        val snapshot = readOrchestratorRecoverySnapshot(storyId)
-        val history = snapshot.messages.map { message ->
-            RecoveryMessage(
-                sequence = message.sequence,
-                role = message.role,
-                text = message.text,
-                isIncomplete = message.isIncomplete,
-                segmentKind = message.segmentKind,
-                speakerName = message.speakerName
-            )
-        }
-        return OrchestratorRecoveryPlanner.hasPendingRecovery(
-            history, snapshot.recoveryCursor, snapshot.pendingFlag
-        )
+        val state = readOrchestratorRecoveryState(storyId)
+        if (state.pendingFlag) return true
+        val page = readMessagesAfterSequence(storyId, state.recoveryCursor, limit = 1)
+        return page.messages.any { !it.isIncomplete } || page.hasMore
     }
 
     /**
