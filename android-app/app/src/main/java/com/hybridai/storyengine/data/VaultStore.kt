@@ -499,6 +499,18 @@ class VaultStore(context: Context) {
         }
     }
 
+    /** Bounded chronological recovery read after the durable Orchestrator cursor. */
+    internal fun readMessagesAfterSequence(
+        storyId: String,
+        afterSequence: Long,
+        limit: Int = 12
+    ): MessageArchiveCursorPage = synchronized(memoryUpdateLock) {
+        ensureMessageArchiveLocked(storyId)
+        checkNotNull(messageArchive.readAfterSequence(storyId, afterSequence, limit)) {
+            "El manifiesto del historial desapareció durante la recuperación."
+        }
+    }
+
     /** Full-history iterator for export and Orchestrator recovery. Invoke from Dispatchers.IO. */
     internal fun readAllArchivedMessages(storyId: String): List<ChatMessage> =
         synchronized(memoryUpdateLock) {
