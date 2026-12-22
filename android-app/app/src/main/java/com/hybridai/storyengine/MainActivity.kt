@@ -936,6 +936,9 @@ class MainActivity : FragmentActivity() {
             streamingStatus = "Guardando conversación…"
             var narratorPhase = false
             var continueRecoveryAfterTurn = false
+            // Preserve the established privacy scope even if generation exits through
+            // a thermal, cancellation, or token-limit partial-output path.
+            var turnPrivateReaders: List<String>? = null
             try {
                 // The UI holds only the latest page. Every new turn reconstructs its
                 // canonical full history from the encrypted archive before mutation.
@@ -1083,6 +1086,7 @@ class MainActivity : FragmentActivity() {
                             worldEventBlocks = memoryArchiveForTurn.blocks
                         )
                 }
+                turnPrivateReaders = privateScopeForTurn
                 if ((addUserMessage || replayExistingUserTurn) && updated.lastOrNull()?.role == "user") {
                     updated = updated.dropLast(1) + updated.last().copy(privateReaders = privateScopeForTurn)
                     updated = persist(updated, story)
@@ -1806,7 +1810,7 @@ class MainActivity : FragmentActivity() {
                 val partialParts = splitNarrativeSegments(error.partialText, story)
                 if (narratorPhase && partialParts.isNotEmpty()) {
                     val saved = persistPartialOrReport(
-                        updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true) },
+                        updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true, privateReaders = turnPrivateReaders) },
                         story,
                         "protección térmica"
                     )
@@ -1823,7 +1827,7 @@ class MainActivity : FragmentActivity() {
                 val partialParts = splitNarrativeSegments(error.partialText, story)
                 if (narratorPhase && partialParts.isNotEmpty()) {
                     val saved = persistPartialOrReport(
-                        updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true) },
+                        updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true, privateReaders = turnPrivateReaders) },
                         story,
                         "cancelación de generación"
                     )
@@ -1840,7 +1844,7 @@ class MainActivity : FragmentActivity() {
                 val partialParts = splitNarrativeSegments(error.partialText, story)
                 if (narratorPhase && partialParts.isNotEmpty()) {
                     val saved = persistPartialOrReport(
-                        updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true) },
+                        updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true, privateReaders = turnPrivateReaders) },
                         story,
                         "límite de generación"
                     )
