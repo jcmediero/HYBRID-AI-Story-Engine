@@ -1443,7 +1443,7 @@ class SegmentedStoryMemoryTest {
 
         val events = memory.blocks.filter { it.category == "event" }
         val retainedSupport = memory.blocks.filter { it.category == "plot" && it.id.startsWith("support-") }
-        assertEquals(listOf(1L, 2L, 3L), events.mapNotNull { it.worldEvent?.sourceSequence })
+        assertEquals(listOf(1L, 2L, 3L, 4L), events.mapNotNull { it.worldEvent?.sourceSequence })
         assertEquals((1..500).map { "support-$it" }, retainedSupport.map { it.id })
         assertEquals("event-1", memory.blocks[0].id)
         assertEquals("support-1", memory.blocks[1].id)
