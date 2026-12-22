@@ -1102,6 +1102,38 @@ class SegmentedStoryMemoryTest {
     }
 
     @Test
+    fun confirmedWorldHistorySurvivesSourceMessageEditOrDeletion() {
+        val evidence = "La ciudad de Zamulay ha sido destruida."
+        val event = WorldEventRecord(
+            sourceSequence = 42L,
+            sourceRole = "narrator",
+            state = "confirmed",
+            scenePresence = "unknown",
+            evidence = evidence
+        )
+        val block = StoryMemoryBlock(
+            id = "zamulay-destroyed",
+            category = "event",
+            owner = "world",
+            title = "Destrucción de Zamulay",
+            content = evidence,
+            confidence = "confirmed",
+            worldEvent = event
+        )
+        val memory = SegmentedStoryMemory(listOf(block))
+
+        val afterEdit = memory.retainWorldEventsBackedBy(
+            listOf(ChatMessage(sequence = 42L, role = "assistant", text = "Zamulay sigue en pie."))
+        )
+        val afterDeletion = memory.retainWorldEventsBackedBy(emptyList())
+
+        assertEquals(1, afterEdit.blocks.size)
+        assertEquals(event, afterEdit.blocks.single().worldEvent)
+        assertEquals(1, afterDeletion.blocks.size)
+        assertEquals(event, afterDeletion.blocks.single().worldEvent)
+    }
+
+    @Test
     fun historyMutationKeepsAndRebindsEventsWhenExactSourceEvidenceSurvives() {
         val evidence = "Murray se marcha hacia la sala oeste."
         val block = StoryMemoryBlock(
