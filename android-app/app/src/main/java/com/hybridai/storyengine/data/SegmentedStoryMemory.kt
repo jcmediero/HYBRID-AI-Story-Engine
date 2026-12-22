@@ -72,8 +72,11 @@ data class SegmentedStoryMemory(
     }
 
     /**
-     * Remove temporal facts whose source message was deleted or edited so the
-     * evidence no longer exists. This is used when the user mutates story history.
+     * Reconcile temporal evidence after a chat edit without silently retconning
+     * confirmed world history. Confirmed event/chronology facts remain canonical
+     * when their original chat message is edited or deleted; an explicit, validated
+     * correction event is required to supersede them. Mutable location projections
+     * and unconfirmed temporal claims still require their source evidence.
      */
     fun retainWorldEventsBackedBy(messages: List<ChatMessage>): SegmentedStoryMemory {
         val sourcesBySequence = messages.asSequence()
@@ -90,9 +93,19 @@ data class SegmentedStoryMemory(
             }
         val retained = blocks.mapNotNull { block ->
             val event = block.worldEvent ?: return@mapNotNull block
-            val source = sourcesBySequence[event.sourceSequence] ?: return@mapNotNull null
-            val boundEvent = event.bindTo(source) ?: return@mapNotNull null
-            if (!boundEvent.isValidForCategory(block.category, block.confidence)) return@mapNotNull null
+            val durableCanonEvent =
+                block.category.trim().lowercase() in setOf("event", "chronology") &&
+                    block.confidence.trim().lowercase() == "confirmed" &&
+                    event.isValidForCategory(block.category, block.confidence) &&
+                    event.state in setOf("confirmed", "corrected", "cancelled")
+            val source = sourcesBySequence[event.sourceSequence]
+            if (source == null) {
+                return@mapNotNull if (durableCanonEvent) block else null
+            }
+            val boundEvent = event.bindTo(source)
+            if (boundEvent == null || !boundEvent.isValidForCategory(block.category, block.confidence)) {
+                return@mapNotNull if (durableCanonEvent) block else null
+            }
             block.copy(
                 id = stableEventId(block.category, block.owner, boundEvent),
                 worldEvent = boundEvent
