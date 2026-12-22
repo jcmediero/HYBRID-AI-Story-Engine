@@ -85,23 +85,26 @@ internal fun projectOrchestratorRecoveryMessages(
     var activePrivateReaders = emptyList<String>()
     return messages.mapIndexed { index, message ->
         if (message.role == "user") {
-            val prefix = messages.take(index + 1)
-            activePrivateReaders = if (
-                NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(message.text)
-            ) {
-                NarratorTurnControlContextBuilder.explicitPrivateInteractionTargetNames(
-                    story.characters,
-                    message.text
-                )
-            } else {
-                NarratorTurnControlContextBuilder.privateInteractionTargetNames(
-                    characters = story.characters,
-                    history = prefix,
-                    currentAction = message.text,
-                    rawCurrentInput = message.text
-                )
+            // New messages carry their privacy boundary directly. Legacy messages
+            // remain null and use the original evidence-based reconstruction path.
+            activePrivateReaders = message.privateReaders ?: run {
+                val prefix = messages.subList(0, index + 1)
+                if (NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(message.text)) {
+                    NarratorTurnControlContextBuilder.explicitPrivateInteractionTargetNames(
+                        story.characters,
+                        message.text
+                    )
+                } else {
+                    NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+                        characters = story.characters,
+                        history = prefix,
+                        currentAction = message.text,
+                        rawCurrentInput = message.text
+                    )
+                }
             }
         }
+        val readersForMessage = message.privateReaders ?: activePrivateReaders
         RecoveryMessage(
             sequence = message.sequence,
             role = message.role,
@@ -109,7 +112,7 @@ internal fun projectOrchestratorRecoveryMessages(
             isIncomplete = message.isIncomplete,
             segmentKind = message.segmentKind,
             speakerName = message.speakerName,
-            privateReaders = activePrivateReaders
+            privateReaders = readersForMessage
                 .let { readers -> if (readers.isEmpty()) emptyList() else (listOf(story.characterName) + readers).distinct() }
         )
     }
