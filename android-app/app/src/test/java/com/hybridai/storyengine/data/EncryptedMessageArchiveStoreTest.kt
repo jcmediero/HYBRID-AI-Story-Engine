@@ -12,8 +12,12 @@ class EncryptedMessageArchiveStoreTest {
         val values = linkedMapOf<String, Any>()
         var commitCount = 0
         var failOnCommitNumber: Int? = null
+        var chunkReads = 0
 
-        override fun getString(key: String): String? = values[key] as? String
+        override fun getString(key: String): String? {
+            if (key.startsWith("messages_chunk_")) chunkReads += 1
+            return values[key] as? String
+        }
         override fun getLong(key: String, defaultValue: Long): Long =
             values[key] as? Long ?: defaultValue
         override fun getInt(key: String, defaultValue: Int): Int =
@@ -134,6 +138,22 @@ class EncryptedMessageArchiveStoreTest {
         assertTrue(second.hasMore)
         assertEquals((91L..95L).toList(), tail.messages.map { it.sequence })
         assertFalse(tail.hasMore)
+    }
+
+    @Test
+    fun cursorNearArchiveTailDoesNotDecryptEarlierUnrelatedChunks() {
+        val storage = MemoryStorage()
+        val archive = store(storage)
+        assertTrue(archive.replace("story", (1L..305L).map(::message)))
+        storage.chunkReads = 0
+
+        val tail = archive.readAfterSequence("story", afterSequence = 300L, limit = 12)!!
+
+        assertEquals((301L..305L).toList(), tail.messages.map { it.sequence })
+        assertFalse(tail.hasMore)
+        // The boundary chunk is inspected once during reverse lookup and once
+        // during forward collection, plus the final chunk. Earlier chunks stay cold.
+        assertTrue("Expected at most three chunk reads, got ${storage.chunkReads}", storage.chunkReads <= 3)
     }
 
     @Test
