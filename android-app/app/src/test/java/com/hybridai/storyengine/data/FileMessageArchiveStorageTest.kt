@@ -55,20 +55,33 @@ class FileMessageArchiveStorageTest {
     @Test
     fun replaysAnInterruptedTransactionBeforeExposingValues() {
         val directory = temporaryFolder.newFolder("archive")
+        val storage = FileMessageArchiveStorage(directory)
+        assertTrue(storage.commit(mapOf(
+            "messages_story" to "cipher:old",
+            "obsolete_key" to "remove-me"
+        )))
+
+        // Simulate a process death after the journal became durable and after
+        // one of the intended writes had already reached its final file.
         val journal = JSONObject()
             .put("schema", 1)
-            .put("updates", JSONArray().put(
-                JSONObject()
+            .put("updates", JSONArray()
+                .put(JSONObject()
                     .put("key", "messages_story")
                     .put("type", "string")
-                    .put("value", "cipher:recovered")
-            ))
+                    .put("value", "cipher:recovered"))
+                .put(JSONObject()
+                    .put("key", "message_sequence_counter_story")
+                    .put("type", "long")
+                    .put("value", 42L)))
             .put("removals", JSONArray().put("obsolete_key"))
         directory.resolve("transaction.json").writeText(journal.toString())
 
-        val storage = FileMessageArchiveStorage(directory)
-        assertEquals("cipher:recovered", storage.getString("messages_story"))
+        val reopened = FileMessageArchiveStorage(directory)
+        assertEquals("cipher:recovered", reopened.getString("messages_story"))
+        assertEquals(setOf("messages_story"), reopened.keysWithPrefix("messages_"))
         assertFalse(directory.resolve("transaction.json").exists())
+        assertFalse(reopened.keysWithPrefix("obsolete_key").isNotEmpty())
     }
 
     @Test
