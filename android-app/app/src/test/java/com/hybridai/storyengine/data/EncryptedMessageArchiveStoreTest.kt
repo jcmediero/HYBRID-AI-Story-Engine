@@ -14,6 +14,12 @@ class EncryptedMessageArchiveStoreTest {
         var failOnCommitNumber: Int? = null
 
         override fun getString(key: String): String? = values[key] as? String
+        override fun getLong(key: String, defaultValue: Long): Long =
+            values[key] as? Long ?: defaultValue
+        override fun getInt(key: String, defaultValue: Int): Int =
+            values[key] as? Int ?: defaultValue
+        override fun getBoolean(key: String, defaultValue: Boolean): Boolean =
+            values[key] as? Boolean ?: defaultValue
 
         override fun commit(updates: Map<String, Any>, removals: Set<String>): Boolean {
             commitCount += 1
