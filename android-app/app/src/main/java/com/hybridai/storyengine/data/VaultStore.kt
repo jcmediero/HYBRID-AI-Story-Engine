@@ -762,25 +762,9 @@ class VaultStore(context: Context) {
         }
         val reconciledSegmentedMemory = segmentedMemory.retainWorldEventsBackedBy(assigned)
         val generation = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId)).first.generation
-        val legacyArray = JSONArray()
-        assigned.forEach { message ->
-            legacyArray.put(JSONObject()
-                .put("id", message.id)
-                .put("role", message.role)
-                .put("text", message.text)
-                .put("timestamp", message.timestamp)
-                .put("isIncomplete", message.isIncomplete)
-                .put("segmentKind", message.segmentKind)
-                .put("speakerName", message.speakerName)
-                .put("speakerId", message.speakerId)
-                .put("sequence", message.sequence))
-        }
         val metadata = mapOf<String, Any>(
             "message_sequence_counter_$storyId" to maxOf(next, assigned.maxOfOrNull { it.sequence } ?: 0L),
             "message_sequence_schema_$storyId" to 1,
-            // Keep the legacy reader coherent until all UI and recovery call sites
-            // have moved to the archive APIs. This is removed by the final cutover.
-            "messages_$storyId" to encrypt(legacyArray.toString()),
             "memory_update_generation_$storyId" to generation,
             "memory_update_pending_$storyId" to true,
             "orchestrator_recovery_cursor_$storyId" to 0L,
@@ -794,7 +778,7 @@ class VaultStore(context: Context) {
             storyId = storyId,
             messages = assigned,
             extraValues = metadata,
-            removeLegacyKeyAfterCommit = false
+            removeLegacyKeyAfterCommit = true
         )
         HistoryMutationResult(assigned, persisted)
     }
