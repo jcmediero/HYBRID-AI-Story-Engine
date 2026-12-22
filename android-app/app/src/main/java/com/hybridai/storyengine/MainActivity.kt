@@ -1120,13 +1120,22 @@ class MainActivity : FragmentActivity() {
                 // Filter private dialogue once, before both history injection and follow-up
                 // anchoring. This prevents a second context path from bypassing the filter.
                 val privateScopeForTurn = if (addUserMessage || replayExistingUserTurn) {
+                    // This branch intentionally projects the history before the current
+                    // player message. Do not reuse the post-append turn projection here.
+                    val preTurnSceneProjection = NarratorTurnControlContextBuilder.createSceneProjection(
+                        characters = story.characters,
+                        history = historyBeforeCurrentTurn,
+                        currentAction = rawCurrentTurnInput,
+                        rawCurrentInput = rawCurrentTurnInput,
+                        worldEventBlocks = memoryArchiveForTurn.blocks
+                    )
                     NarratorTurnControlContextBuilder.privateInteractionTargetNames(
                         characters = story.characters,
                         history = historyBeforeCurrentTurn,
                         currentAction = rawCurrentTurnInput,
                         rawCurrentInput = rawCurrentTurnInput,
                         worldEventBlocks = memoryArchiveForTurn.blocks,
-                        sceneProjection = sceneProjection
+                        sceneProjection = preTurnSceneProjection
                     )
                 } else {
                     updated.lastOrNull { it.role == "user" }?.privateReaders
