@@ -67,6 +67,18 @@ class EncryptedMessageArchiveStoreTest {
     }
 
     @Test
+    fun matchesPrefixVerifiesTheCommittedArchiveChunkByChunk() {
+        val archive = store(MemoryStorage())
+        val initial = (1L..65L).map(::message)
+        assertTrue(archive.replace("story", initial))
+
+        assertTrue(archive.matchesPrefix("story", initial + message(66L)))
+        assertFalse(archive.matchesPrefix("story", initial.dropLast(1) + message(66L)))
+        assertFalse(archive.matchesPrefix("story", initial.take(20)))
+        assertFalse(archive.matchesPrefix("missing", initial))
+    }
+
+    @Test
     fun latestAndOlderPagesReadOnlyTheRequestedTailInOrder() {
         val archive = store(MemoryStorage())
         val messages = (1L..65L).map(::message)
