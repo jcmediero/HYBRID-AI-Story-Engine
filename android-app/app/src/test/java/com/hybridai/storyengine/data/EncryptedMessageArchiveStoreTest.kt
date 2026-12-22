@@ -106,6 +106,23 @@ class EncryptedMessageArchiveStoreTest {
     }
 
     @Test
+    fun readAfterSequenceReturnsOldestPendingMessagesInBoundedPages() {
+        val archive = store(MemoryStorage())
+        assertTrue(archive.replace("story", (1L..95L).map(::message)))
+
+        val first = archive.readAfterSequence("story", afterSequence = 0L, limit = 12)!!
+        val second = archive.readAfterSequence("story", afterSequence = 12L, limit = 12)!!
+        val tail = archive.readAfterSequence("story", afterSequence = 90L, limit = 12)!!
+
+        assertEquals((1L..12L).toList(), first.messages.map { it.sequence })
+        assertTrue(first.hasMore)
+        assertEquals((13L..24L).toList(), second.messages.map { it.sequence })
+        assertTrue(second.hasMore)
+        assertEquals((91L..95L).toList(), tail.messages.map { it.sequence })
+        assertFalse(tail.hasMore)
+    }
+
+    @Test
     fun appendReplacesOnlyPartialTailChunkAndPreservesPreviousPages() {
         val storage = MemoryStorage()
         val archive = store(storage)
