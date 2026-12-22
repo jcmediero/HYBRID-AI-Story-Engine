@@ -28,6 +28,15 @@ internal object NarratorHistoryPrivacyFilter {
         var precedingUserIndex = -1
         return messages.mapIndexedNotNull { index, message ->
             if (message.role == "user") precedingUserIndex = index
+            // Explicitly classified messages can be filtered in O(1) each without
+            // replaying scene/presence inference over every historical prefix.
+            message.privateReaders?.let { storedReaders ->
+                val scope = storedReaders.map(::canonicalKey)
+                    .filter { it.isNotBlank() }
+                    .toSet()
+                if (scope.isEmpty()) return@mapIndexedNotNull message
+                return@mapIndexedNotNull if (currentReaders == scope) message else null
+            }
             if (precedingUserIndex < 0) return@mapIndexedNotNull message
 
             val privateAction = messages[precedingUserIndex].text
