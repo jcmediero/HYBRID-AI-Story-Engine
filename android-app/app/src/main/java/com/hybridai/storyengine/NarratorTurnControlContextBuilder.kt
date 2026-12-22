@@ -94,9 +94,9 @@ internal object NarratorTurnControlContextBuilder {
     // Only player-authored, explicit first-person scene statements establish the
     // active location. NPC whereabouts and narrator claims cannot move this anchor.
     private val EXPLICIT_SCENE_ANCHOR_PATTERN = Regex(
-        """(?:^|[.!?]\\s+)(?:ahora\\s+)?(?:estamos|nos\\s+encontramos|nos\\+hallamos)\\s+(?:en|dentro\\s+de|dentro\\s+del|dentro\\s+de\\s+la)\\s+([^.!?;]+)"""
+        """(?:^|[.!?]\s+)(?:ahora\s+)?(?:estamos|nos\s+encontramos|nos\s+hallamos)\s+(?:en|dentro\s+de|dentro\s+del|dentro\s+de\s+la)\s+([^.!?;]+)"""
     )
-    private val LEADING_LOCATION_ARTICLE_PATTERN = Regex("^(?:el|la|los|las|un|una|unos|unas)\\\\s+")
+    private val LEADING_LOCATION_ARTICLE_PATTERN = Regex("^(?:el|la|los|las|un|una|unos|unas)\\s+")
     private val DIACRITICS_PATTERN = Regex("\\p{Mn}+")
     private val WHITESPACE_PATTERN = Regex("\\s+")
 
