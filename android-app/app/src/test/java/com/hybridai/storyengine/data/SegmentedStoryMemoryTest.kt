@@ -1359,6 +1359,28 @@ class SegmentedStoryMemoryTest {
     }
 
     @Test
+    fun acceptedCorrectionSurvivesDeletionOfItsOwnSourceMessage() {
+        val oldEvidence = "Murray se reunió con el espía en la sala norte."
+        val correctionEvidence = "Murray rectifica: la reunión fue en la sala sur."
+        val oldSource = RecoveryMessage(14L, "assistant", oldEvidence, segmentKind = ChatSegmentKind.NARRATION.key)
+        val correctionSource = RecoveryMessage(19L, "assistant", correctionEvidence, segmentKind = ChatSegmentKind.NARRATION.key)
+        val oldJson = """{"memory_blocks":[{"category":"event","owner":"Murray","title":"Reunión","content":"$oldEvidence","confidence":"confirmed","importance":4,"known_by":[],"tags":[],"source_sequence":14,"event_state":"confirmed","scene_presence":"unknown","evidence":"$oldEvidence"}]}"""
+        val correctionJson = """{"memory_blocks":[{"category":"event","owner":"Murray","title":"Rectificación","content":"$correctionEvidence","confidence":"confirmed","importance":4,"known_by":[],"tags":[],"source_sequence":19,"event_state":"corrected","scene_presence":"unknown","supersedes_source_sequence":14,"supersedes_source_offset":0,"evidence":"$correctionEvidence"}]}"""
+
+        val original = SegmentedStoryMemory.mergeOrchestratorJson(oldJson, SegmentedStoryMemory(), listOf(oldSource))
+        val corrected = SegmentedStoryMemory.mergeOrchestratorJson(correctionJson, original, listOf(correctionSource))
+        val afterSourceDeletion = corrected.retainWorldEventsBackedBy(
+            listOf(ChatMessage(sequence = 14L, role = "assistant", text = "Mensaje antiguo editado."))
+        )
+
+        val surviving = afterSourceDeletion.blocks.singleOrNull()?.worldEvent
+        assertEquals(19L, surviving?.sourceSequence)
+        assertEquals("corrected", surviving?.state)
+        assertEquals(14L, surviving?.supersedesSourceSequence)
+        assertEquals(0, surviving?.supersedesSourceOffset)
+    }
+
+    @Test
     fun correctionCannotPointToSameOrFutureSourceSequence() {
         val evidence = "Murray rectifica el informe anterior."
         val source = RecoveryMessage(9L, "assistant", evidence, segmentKind = ChatSegmentKind.NARRATION.key)
