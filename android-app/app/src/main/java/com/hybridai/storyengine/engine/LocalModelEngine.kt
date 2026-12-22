@@ -67,7 +67,6 @@ class NativeLlamaEngine(
         lifecycleGate.withOpenSession {
             val handle = handles[role] ?: error("No hay un modelo cargado para el rol $role.")
             val temperature = if (role == EngineRole.ORCHESTRATOR) 0.2f else 0.85f
-            bridge.nativeResetCancellation(handle)
             val result = bridge.nativeGenerate(handle, prompt, config.maxTokens.coerceIn(1, 4096), temperature)
             lastMetrics = bridge.nativeLastMetrics()
             if (result.startsWith("HYBRID_CANCELLED:")) {

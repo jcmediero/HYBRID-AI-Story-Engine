@@ -31,6 +31,8 @@ struct ModelSession {
     std::vector<llama_token> cached_prompt_tokens;
     bool cache_valid = false;
     std::atomic<bool> cancel_requested{false};
+    // Distinguishes requests queued before a cancellation from genuinely new turns.
+    std::atomic<uint64_t> cancel_epoch{0};
     ~ModelSession() {
         if (sampler) llama_sampler_free(sampler);
         if (context) llama_free(context);
@@ -133,7 +135,16 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         }
         session = found->second;
     }
+    // Capture before waiting: if stop is pressed while this request is queued
+    // behind another turn, it must not start after that turn is cancelled.
+    const uint64_t request_cancel_epoch = session->cancel_epoch.load(std::memory_order_acquire);
     std::lock_guard<std::mutex> inference_lock(session->inference_mutex);
+    if (session->cancel_epoch.load(std::memory_order_acquire) != request_cancel_epoch) {
+        return to_java(env, "HYBRID_CANCELLED:");
+    }
+    // Reset only after owning this session's inference slot and confirming that
+    // no cancellation arrived while this request was waiting for it.
+    session->cancel_requested.store(false, std::memory_order_release);
     g_last_metrics.clear();
     ModelSession * active_session = session.get();
     try {
@@ -304,21 +315,6 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_hybridai_storyengine_engine_NativeBridge_nativeResetCancellation(JNIEnv *, jobject, jlong handle) {
-#ifdef HYBRID_WITH_LLAMA_CPP
-    std::shared_ptr<ModelSession> session;
-    {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        const auto found = g_sessions.find(handle);
-        if (found != g_sessions.end()) session = found->second;
-    }
-    if (session) session->cancel_requested.store(false, std::memory_order_relaxed);
-#else
-    (void)handle;
-#endif
-}
-
-extern "C" JNIEXPORT void JNICALL
 Java_com_hybridai_storyengine_engine_NativeBridge_nativeCancelGeneration(JNIEnv *, jobject, jlong handle) {
 #ifdef HYBRID_WITH_LLAMA_CPP
     std::shared_ptr<ModelSession> session;
@@ -327,7 +323,10 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeCancelGeneration(JNIEnv 
         const auto found = g_sessions.find(handle);
         if (found != g_sessions.end()) session = found->second;
     }
-    if (session) session->cancel_requested.store(true, std::memory_order_relaxed);
+    if (session) {
+        session->cancel_requested.store(true, std::memory_order_release);
+        session->cancel_epoch.fetch_add(1, std::memory_order_acq_rel);
+    }
 #else
     (void)handle;
 #endif
