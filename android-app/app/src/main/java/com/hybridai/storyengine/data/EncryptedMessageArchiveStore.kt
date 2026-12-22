@@ -116,18 +116,29 @@ internal class EncryptedMessageArchiveStore(
             )
         }
 
-        // Find the cursor boundary from the newest end. With a cursor near the
-        // archive tail, this avoids decrypting every historical chunk on every
-        // recovery batch. Once the boundary chunk is found, all earlier chunks
-        // are guaranteed to contain no later sequence because archive order is
-        // strictly monotonic.
-        var firstRelevantChunk = 0
-        for (index in chunkIds.indices.reversed()) {
-            val chunk = readChunk(storyId, chunkIds[index])
-            if (chunk.firstOrNull()?.sequence?.let { it <= afterSequence } == true) {
-                firstRelevantChunk = index
-                break
+        // The manifest's monotonic sequence ranges let us binary-search the
+        // first chunk that can contain a message after this cursor. Recovery cost
+        // is O(log chunks + the small number of chunks actually read), even when
+        // the cursor is far behind a very long archive.
+        var low = 0
+        var high = manifest.chunkLastSequences.lastIndex
+        var firstRelevantChunk = chunkIds.size
+        while (low <= high) {
+            val middle = (low + high) ushr 1
+            if (manifest.chunkLastSequences[middle] > afterSequence) {
+                firstRelevantChunk = middle
+                high = middle - 1
+            } else {
+                low = middle + 1
             }
+        }
+        if (firstRelevantChunk == chunkIds.size) {
+            return MessageArchiveCursorPage(
+                messages = emptyList(),
+                hasMore = false,
+                totalCount = manifest.messageCount,
+                newestSequence = manifest.nextSequence
+            )
         }
 
         val selected = mutableListOf<ChatMessage>()
@@ -211,7 +222,9 @@ internal class EncryptedMessageArchiveStore(
             archiveId = newId(),
             chunkIds = chunkIds,
             messageCount = messages.size,
-            nextSequence = messages.lastOrNull()?.sequence ?: 0L
+            nextSequence = messages.lastOrNull()?.sequence ?: 0L,
+            chunkFirstSequences = chunks.mapNotNull { it.firstOrNull()?.sequence },
+            chunkLastSequences = chunks.mapNotNull { it.lastOrNull()?.sequence }
         )
         val staged = chunkIds.zip(chunks).associate { (id, chunk) ->
             chunkKey(storyId, id) to encrypt(encodeMessages(chunk))
@@ -254,6 +267,8 @@ internal class EncryptedMessageArchiveStore(
         }
 
         val nextChunkIds = oldManifest.chunkIds.toMutableList()
+        val nextFirstSequences = oldManifest.chunkFirstSequences.toMutableList()
+        val nextLastSequences = oldManifest.chunkLastSequences.toMutableList()
         val stagedChunks = linkedMapOf<String, List<ChatMessage>>()
         val replacedChunkIds = mutableSetOf<String>()
         var remaining = appended
@@ -267,6 +282,8 @@ internal class EncryptedMessageArchiveStore(
                 val replacement = previousChunk + moved
                 val replacementId = newId()
                 nextChunkIds[nextChunkIds.lastIndex] = replacementId
+                nextFirstSequences[nextFirstSequences.lastIndex] = replacement.first().sequence
+                nextLastSequences[nextLastSequences.lastIndex] = replacement.last().sequence
                 stagedChunks[replacementId] = replacement
                 replacedChunkIds += previousId
                 remaining = remaining.drop(moved.size)
@@ -277,6 +294,8 @@ internal class EncryptedMessageArchiveStore(
             val chunk = remaining.take(pageSize)
             val id = newId()
             nextChunkIds += id
+            nextFirstSequences += chunk.first().sequence
+            nextLastSequences += chunk.last().sequence
             stagedChunks[id] = chunk
             remaining = remaining.drop(chunk.size)
         }
@@ -285,7 +304,9 @@ internal class EncryptedMessageArchiveStore(
             archiveId = newId(),
             chunkIds = nextChunkIds,
             messageCount = oldManifest.messageCount + appended.size,
-            nextSequence = appended.last().sequence
+            nextSequence = appended.last().sequence,
+            chunkFirstSequences = nextFirstSequences,
+            chunkLastSequences = nextLastSequences
         )
         val staged = stagedChunks.mapKeys { (id, _) -> chunkKey(storyId, id) }
             .mapValues { (_, chunk) -> encrypt(encodeMessages(chunk)) }
@@ -319,7 +340,23 @@ internal class EncryptedMessageArchiveStore(
 
     private fun readManifest(storyId: String): MessageArchiveManifest? {
         val encoded = storage.getString(manifestKey(storyId)) ?: return null
-        return MessageArchiveManifest.decode(decrypt(encoded))
+        val decoded = MessageArchiveManifest.decode(decrypt(encoded))
+        if (decoded.chunkIds.isEmpty() ||
+            decoded.chunkFirstSequences.size == decoded.chunkIds.size
+        ) return decoded
+
+        // Schema 1 manifests have no sequence index. Build it once from the
+        // existing immutable chunks and atomically publish the upgraded manifest.
+        val chunks = decoded.chunkIds.map { readChunk(storyId, it) }
+        val upgraded = decoded.copy(
+            schemaVersion = MessageArchiveManifest.CURRENT_SCHEMA,
+            chunkFirstSequences = chunks.map { it.first().sequence },
+            chunkLastSequences = chunks.map { it.last().sequence }
+        )
+        check(storage.commit(mapOf(manifestKey(storyId) to encrypt(upgraded.encode())))) {
+            "No se pudo actualizar el índice del archivo histórico."
+        }
+        return upgraded
     }
 
     private fun readChunk(storyId: String, id: String): List<ChatMessage> {
