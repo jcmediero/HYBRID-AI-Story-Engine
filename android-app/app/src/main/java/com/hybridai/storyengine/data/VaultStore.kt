@@ -545,26 +545,14 @@ class VaultStore(context: Context) {
             message.copy(sequence = sequence)
         }
         val nextCounter = maxOf(next, assigned.maxOfOrNull { it.sequence } ?: 0L)
-        // Keep legacy readers coherent during the staged cutover. Publish the
-        // complete compatibility blob in the same manifest commit as the archive.
-        val legacyArray = JSONArray()
-        assigned.forEach { message ->
-            legacyArray.put(JSONObject()
-                .put("id", message.id)
-                .put("role", message.role)
-                .put("text", message.text)
-                .put("timestamp", message.timestamp)
-                .put("isIncomplete", message.isIncomplete)
-                .put("segmentKind", message.segmentKind)
-                .put("speakerName", message.speakerName)
-                .put("speakerId", message.speakerId)
-                .put("sequence", message.sequence))
-        }
+        // The encrypted chunk archive is now the sole source of truth. Do not
+        // recreate the old monolithic SharedPreferences blob: doing so would keep
+        // the size and rewrite cost proportional to the entire story.
         val metadata = mutableMapOf<String, Any>(
             "message_sequence_counter_$storyId" to nextCounter,
-            "message_sequence_schema_$storyId" to 1,
-            "messages_$storyId" to encrypt(legacyArray.toString())
+            "message_sequence_schema_$storyId" to 1
         )
+        val legacyRemoval = setOf("messages_$storyId")
         if (invalidateMemoryUpdate) {
             val (nextState, _) = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId))
             metadata["memory_update_generation_$storyId"] = nextState.generation
@@ -575,9 +563,19 @@ class VaultStore(context: Context) {
         val isAppend = assigned.size > existing.size &&
             assigned.take(existing.size) == existing
         val saved = if (isAppend) {
-            messageArchive.append(storyId, assigned.drop(existing.size), extraValues = metadata)
+            messageArchive.append(
+                storyId,
+                assigned.drop(existing.size),
+                extraValues = metadata,
+                extraRemovals = legacyRemoval
+            )
         } else {
-            messageArchive.replace(storyId, assigned, extraValues = metadata)
+            messageArchive.replace(
+                storyId,
+                assigned,
+                extraValues = metadata,
+                extraRemovals = legacyRemoval
+            )
         }
         check(saved) { "No se pudo confirmar el archivo cifrado del historial." }
         assigned
