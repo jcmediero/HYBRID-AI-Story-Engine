@@ -68,7 +68,7 @@ data class SegmentedStoryMemory(
             existing.worldEvent == block.worldEvent
         ) return this
         val next = blocks.filterNot { it.id == block.id } + block.copy(updatedAt = System.currentTimeMillis())
-        return copy(blocks = next.takeLast(MAX_BLOCKS), updatedAt = System.currentTimeMillis())
+        return copy(blocks = retainDurableWorldEvents(next), updatedAt = System.currentTimeMillis())
     }
 
     /**
@@ -548,6 +548,24 @@ data class SegmentedStoryMemory(
         private const val MAX_PRIORITY_EVENT_CHARS = 240
         private const val MAX_BLOCKS = 500
 
+        /**
+         * Confirmed world-changing events are canon, not disposable cache entries.
+         * Keep every evidence-backed event/chronology block regardless of archive
+         * size; bound only descriptive and auxiliary memory to protect device storage.
+         */
+        private fun retainDurableWorldEvents(blocks: List<StoryMemoryBlock>): List<StoryMemoryBlock> {
+            val durableEvents = blocks.filter { block ->
+                block.category.trim().lowercase() in setOf("event", "chronology") &&
+                    block.confidence.trim().lowercase() == "confirmed" &&
+                    block.worldEvent?.isValidForCategory(block.category, block.confidence) == true &&
+                    block.worldEvent.state in setOf("confirmed", "corrected", "cancelled")
+            }
+            val boundedSupportingMemory = blocks.filterNot { it in durableEvents }.takeLast(MAX_BLOCKS)
+            return (boundedSupportingMemory + durableEvents)
+                .distinctBy { it.id }
+                .sortedBy { block -> block.worldEvent?.sourceSequence ?: Long.MAX_VALUE }
+        }
+
         private val SPANISH_STOPWORDS = setOf(
             "a", "al", "algo", "algunas", "algunos", "ante", "antes", "aquel", "aquella", "aquello",
             "aquellas", "aquellos", "asi", "aun", "aunque", "bajo", "bien", "cada", "casi", "como",
@@ -623,8 +641,8 @@ data class SegmentedStoryMemory(
                     legacyRelationship = item.optBoolean("legacy_relationship", false),
                     worldEvent = worldEvent
                 )
-            }.takeLast(MAX_BLOCKS)
-            SegmentedStoryMemory(parsed, json.optLong("updated_at", System.currentTimeMillis()))
+            }
+            SegmentedStoryMemory(retainDurableWorldEvents(parsed), json.optLong("updated_at", System.currentTimeMillis()))
         }.getOrNull()
 
         /**
