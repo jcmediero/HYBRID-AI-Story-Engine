@@ -102,7 +102,12 @@ internal object OrchestratorRecoveryPlanner {
         return OrchestratorRecoveryBatch(
             pendingMessages = batch,
             recentContext = safeRecent,
-            nextCursor = batch.lastOrNull()?.sequence ?: lastProcessedSequence,
+            // Incomplete Narrator fragments are deliberately non-canonical. If a
+            // bounded page contains only such fragments, advance over them so they
+            // cannot pin the durable cursor in place forever.
+            nextCursor = batch.lastOrNull()?.sequence
+                ?: orderedPending.lastOrNull()?.sequence
+                ?: lastProcessedSequence,
             hasMorePending = pageHasMore || completePending.size > batch.size
         )
     }
