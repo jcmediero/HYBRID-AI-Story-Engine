@@ -11,6 +11,53 @@ class OrchestratorRecoveryPlannerTest {
     }
 
     @Test
+    fun boundedPlannerUsesOldestPendingPageAndIndependentRecentContext() {
+        val pending = (41L..52L).map {
+            RecoveryMessage(it, if (it % 2L == 0L) "assistant" else "user", "pending-$it")
+        }
+        val recent = (95L..100L).map {
+            RecoveryMessage(it, if (it % 2L == 0L) "assistant" else "user", "recent-$it")
+        }
+
+        val batch = OrchestratorRecoveryPlanner.planBounded(
+            pendingPage = pending,
+            recentContextPage = recent,
+            lastProcessedSequence = 40L,
+            pageHasMore = true,
+            maxBatchSize = 2,
+            recentContextSize = 4
+        )
+
+        assertEquals(listOf(41L, 42L), batch.pendingMessages.map { it.sequence })
+        assertEquals(listOf(97L, 98L, 99L, 100L), batch.recentContext.map { it.sequence })
+        assertEquals(42L, batch.nextCursor)
+        assertTrue(batch.hasMorePending)
+    }
+
+    @Test
+    fun boundedPlannerNeverLeaksDifferentPrivateScopeFromRecentContext() {
+        val pending = listOf(
+            RecoveryMessage(51L, "user", "susurro", privateReaders = listOf("Alexander", "Azazel")),
+            RecoveryMessage(52L, "assistant", "respuesta", privateReaders = listOf("Alexander", "Azazel"))
+        )
+        val recent = listOf(
+            RecoveryMessage(45L, "user", "secreto distinto", privateReaders = listOf("Alexander", "Belfish")),
+            RecoveryMessage(46L, "assistant", "respuesta distinta", privateReaders = listOf("Alexander", "Belfish")),
+            RecoveryMessage(47L, "user", "dato público")
+        )
+
+        val batch = OrchestratorRecoveryPlanner.planBounded(
+            pendingPage = pending,
+            recentContextPage = recent,
+            lastProcessedSequence = 50L,
+            pageHasMore = false
+        )
+
+        assertEquals(listOf(51L, 52L), batch.pendingMessages.map { it.sequence })
+        assertEquals(listOf(47L), batch.recentContext.map { it.sequence })
+    }
+
+    @Test
     fun detectsUnprocessedMessagesEvenIfThePendingFlagWasNotWritten() {
         val history = listOf(
             RecoveryMessage(1L, "user", "Inicio"),
