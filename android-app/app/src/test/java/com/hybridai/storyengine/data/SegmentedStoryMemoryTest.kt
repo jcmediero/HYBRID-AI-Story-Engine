@@ -1405,4 +1405,51 @@ class SegmentedStoryMemoryTest {
         assertTrue(merged.blocks.isEmpty())
     }
 
+    @Test
+    fun confirmedWorldEventsSurviveAuxiliaryMemoryLimitAndReload() {
+        val supporting = (1..500).map { index ->
+            StoryMemoryBlock(
+                id = "support-$index",
+                category = "plot",
+                title = "Apunte $index",
+                content = "Detalle auxiliar $index"
+            )
+        }
+        var memory = SegmentedStoryMemory(blocks = supporting)
+        repeat(520) { index ->
+            val sequence = index + 1L
+            val evidence = "El acontecimiento confirmado número $sequence cambió el reino."
+            val event = WorldEventRecord(
+                sourceSequence = sequence,
+                sourceRole = "narrator",
+                sourceOffset = 0,
+                state = "confirmed",
+                scenePresence = "unknown",
+                evidence = evidence
+            )
+            memory = memory.upsert(
+                StoryMemoryBlock(
+                    id = "event-$sequence",
+                    category = "event",
+                    title = "Acontecimiento $sequence",
+                    content = evidence,
+                    confidence = "confirmed",
+                    worldEvent = event
+                )
+            )
+        }
+
+        assertEquals(520, memory.blocks.count { it.category == "event" })
+        assertEquals(500, memory.blocks.count { it.category == "plot" })
+
+        val restored = SegmentedStoryMemory.fromJson(memory.toJson())
+
+        assertEquals(520, restored?.blocks?.count { it.category == "event" })
+        assertEquals(500, restored?.blocks?.count { it.category == "plot" })
+        assertEquals(1L, restored?.blocks?.filter { it.category == "event" }
+            ?.minOfOrNull { it.worldEvent?.sourceSequence ?: Long.MAX_VALUE })
+        assertEquals(520L, restored?.blocks?.filter { it.category == "event" }
+            ?.maxOfOrNull { it.worldEvent?.sourceSequence ?: 0L })
+    }
+
 }
