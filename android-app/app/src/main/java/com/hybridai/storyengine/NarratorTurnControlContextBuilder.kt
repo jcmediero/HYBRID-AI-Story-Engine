@@ -699,8 +699,24 @@ internal object NarratorTurnControlContextBuilder {
                         val reportedAction = MARKED_REPORT_PATTERN.containsMatchIn(between)
                         val directOrderPrefix = DIRECT_PRESENCE_ORDER_PATTERN.find(after)
                             ?: UNAMBIGUOUS_MOVEMENT_ORDER_PATTERN.find(after)
+                        val coordinatedCommandPrefix = ORDER_CUE_PATTERN.find(after)
+                        val coordinatedCommandLead = coordinatedCommandPrefix?.let {
+                            after.substring(0, it.range.first)
+                        }.orEmpty()
+                        val namesInCommandLead = allNames.filter { it.boundary.containsMatchIn(coordinatedCommandLead) }
+                        var commandLeadResidue = coordinatedCommandLead
+                        allNames.forEach { commandLeadResidue = it.boundary.replace(commandLeadResidue, " ") }
+                        commandLeadResidue = COORDINATION_WORDS_PATTERN.replace(commandLeadResidue, " ")
+                            .let { NON_WORD_PATTERN.replace(it, " ") }
+                            .trim()
+                        val clearlyAddressedCommand = coordinatedCommandPrefix != null &&
+                            coordinatedCommandPrefix.range.first < afterMatch.range.first &&
+                            (coordinatedCommandLead.trimStart().startsWith(",") ||
+                                coordinatedCommandLead.trimStart().startsWith(":") ||
+                                (namesInCommandLead.isNotEmpty() && commandLeadResidue.isEmpty()))
                         val directMovementOrder =
-                            directOrderPrefix != null && afterMatch.range.first <= directOrderPrefix.range.last
+                            (directOrderPrefix != null && afterMatch.range.first <= directOrderPrefix.range.last) ||
+                                clearlyAddressedCommand
                         val precedingClause = before.substringAfterLast('.', before)
                             .substringAfterLast(';').substringAfterLast(':')
                         val reportedByAnother = allNames.any { other ->
