@@ -7,6 +7,14 @@ import com.hybridai.storyengine.data.WorldEventRecord
 import java.text.Normalizer
 import java.util.Locale
 
+/** Reusable, immutable scene state for all deterministic decisions in one Narrator turn. */
+internal data class SceneTurnProjection(
+    val preparedCharacters: List<NarratorTurnControlContextBuilder.PreparedCharacter>,
+    val allNames: List<NarratorTurnControlContextBuilder.NamePattern>,
+    val presenceProjection: NarratorTurnControlContextBuilder.PresenceProjection
+)
+
+
 /**
  * Adds a small deterministic control layer to the Narrator turn.
  *
@@ -16,7 +24,7 @@ import java.util.Locale
  */
 internal object NarratorTurnControlContextBuilder {
 
-    private data class NamePattern(
+    internal data class NamePattern(
         val normalized: String,
         val boundary: Regex,
         val directPunctuation: Regex,
@@ -24,7 +32,7 @@ internal object NarratorTurnControlContextBuilder {
         val explicitReference: Regex
     )
 
-    private data class PreparedCharacter(
+    internal data class PreparedCharacter(
         val character: StoryCharacter,
         val names: List<NamePattern>
     )
@@ -120,6 +128,30 @@ internal object NarratorTurnControlContextBuilder {
         "\\b(?:a|al|de|del|con|sobre|para|por|en|entre|hacia|contra|el|la|los|las|un|una|unos|unas)\\s*$"
     )
 
+    fun createSceneProjection(
+        characters: List<StoryCharacter>,
+        history: List<ChatMessage>,
+        currentAction: String,
+        rawCurrentInput: String = "",
+        worldEventBlocks: List<StoryMemoryBlock> = emptyList()
+    ): SceneTurnProjection {
+        val prepared = characters.map { character ->
+            PreparedCharacter(
+                character = character,
+                names = character.names().mapNotNull(::prepareName).distinctBy { it.normalized }
+            )
+        }
+        val allNames = prepared.flatMap { it.names }
+        val projection = projectPresence(
+            prepared = prepared,
+            allNames = allNames,
+            history = history,
+            currentText = rawCurrentInput.ifBlank { currentAction },
+            worldEventBlocks = worldEventBlocks
+        )
+        return SceneTurnProjection(prepared, allNames, projection)
+    }
+
     fun build(
         characters: List<StoryCharacter>,
         history: List<ChatMessage>,
@@ -127,28 +159,21 @@ internal object NarratorTurnControlContextBuilder {
         rawCurrentInput: String = "",
         isContinuation: Boolean = false,
         privateInteractionRecipients: List<String> = emptyList(),
-        worldEventBlocks: List<StoryMemoryBlock> = emptyList()
+        worldEventBlocks: List<StoryMemoryBlock> = emptyList(),
+        sceneProjection: SceneTurnProjection? = null
     ): String {
         if (characters.isEmpty()) return ""
 
-        // Normalize character names and compile their regexes once per turn,
-        // rather than rebuilding the same patterns for every historical message.
-        val preparedCharacters = characters.map { character ->
-            PreparedCharacter(
-                character = character,
-                names = character.names().mapNotNull(::prepareName).distinctBy { it.normalized }
-            )
-        }
-        val allNames = preparedCharacters.flatMap { it.names }
-
-        val effectiveCurrentText = rawCurrentInput.ifBlank { currentAction }
-        val projection = projectPresence(
-            prepared = preparedCharacters,
-            allNames = allNames,
+        val resolvedProjection = sceneProjection ?: createSceneProjection(
+            characters = characters,
             history = history,
-            currentText = effectiveCurrentText,
+            currentAction = currentAction,
+            rawCurrentInput = rawCurrentInput,
             worldEventBlocks = worldEventBlocks
         )
+        val preparedCharacters = resolvedProjection.preparedCharacters
+        val allNames = resolvedProjection.allNames
+        val projection = resolvedProjection.presenceProjection
         val presence = projection.presence
         val pendingSummons = projection.pendingSummons
 
@@ -254,25 +279,20 @@ internal object NarratorTurnControlContextBuilder {
         history: List<ChatMessage>,
         currentAction: String,
         rawCurrentInput: String = "",
-        worldEventBlocks: List<StoryMemoryBlock> = emptyList()
+        worldEventBlocks: List<StoryMemoryBlock> = emptyList(),
+        sceneProjection: SceneTurnProjection? = null
     ): List<String> {
         if (characters.isEmpty()) return emptyList()
-        val prepared = characters.map { character ->
-            PreparedCharacter(
-                character = character,
-                names = character.names().mapNotNull(::prepareName).distinctBy { it.normalized }
-            )
-        }
-        val allNames = prepared.flatMap { it.names }
-        val effectiveCurrentText = rawCurrentInput.ifBlank { currentAction }
-        val projection = projectPresence(
-            prepared = prepared,
-            allNames = allNames,
+        val resolvedProjection = sceneProjection ?: createSceneProjection(
+            characters = characters,
             history = history,
-            currentText = effectiveCurrentText,
+            currentAction = currentAction,
+            rawCurrentInput = rawCurrentInput,
             worldEventBlocks = worldEventBlocks
         )
-        val presence = projection.presence
+        val prepared = resolvedProjection.preparedCharacters
+        val allNames = resolvedProjection.allNames
+        val presence = resolvedProjection.presenceProjection.presence
 
         val addressingText = rawCurrentInput.takeIf { it.isNotBlank() }?.let {
             Regex("""\([^()]*\)""").replace(it, " ")
@@ -523,7 +543,8 @@ internal object NarratorTurnControlContextBuilder {
         history: List<ChatMessage>,
         currentAction: String,
         rawCurrentInput: String = "",
-        worldEventBlocks: List<StoryMemoryBlock> = emptyList()
+        worldEventBlocks: List<StoryMemoryBlock> = emptyList(),
+        sceneProjection: SceneTurnProjection? = null
     ): List<String> {
         val text = rawCurrentInput.takeIf { it.isNotBlank() } ?: currentAction
         val addressingText = Regex("""\([^()]*\)""").replace(text, " ")
@@ -562,14 +583,15 @@ internal object NarratorTurnControlContextBuilder {
             history = history,
             currentAction = currentAction,
             rawCurrentInput = rawCurrentInput,
-            worldEventBlocks = worldEventBlocks
+            worldEventBlocks = worldEventBlocks,
+            sceneProjection = sceneProjection
         ).toSet()
         return addressed.map { it.character.name }.filter { it in presentOrAddressable }.distinct()
     }
 
     private data class PlayerInput(val text: String, val sequence: Long)
 
-    private data class PresenceProjection(
+    internal data class PresenceProjection(
         val presence: LinkedHashMap<String, Boolean>,
         val pendingSummons: LinkedHashSet<String>
     )
