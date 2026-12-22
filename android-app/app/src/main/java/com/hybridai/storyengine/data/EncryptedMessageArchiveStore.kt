@@ -75,6 +75,24 @@ internal class EncryptedMessageArchiveStore(
         return MessageArchiveLayout.validateChunks(manifest, chunks, pageSize)
     }
 
+    /**
+     * Checks whether the supplied in-memory history begins with the committed
+     * archive without materializing the archive as one large List. Used to keep
+     * the common append path bounded to one decoded chunk at a time.
+     */
+    fun matchesPrefix(storyId: String, candidate: List<ChatMessage>): Boolean {
+        val manifest = readManifest(storyId) ?: return false
+        if (candidate.size < manifest.messageCount) return false
+        var offset = 0
+        for (chunkId in manifest.chunkIds) {
+            val stored = readChunk(storyId, chunkId)
+            val end = offset + stored.size
+            if (end > candidate.size || candidate.subList(offset, end) != stored) return false
+            offset = end
+        }
+        return offset == manifest.messageCount
+    }
+
     fun readLatestPage(storyId: String, limit: Int = pageSize): MessageArchivePage? {
         require(limit > 0) { "Page size must be positive." }
         val manifest = readManifest(storyId) ?: return null
