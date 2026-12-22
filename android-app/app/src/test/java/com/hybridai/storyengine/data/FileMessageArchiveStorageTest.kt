@@ -30,6 +30,10 @@ class FileMessageArchiveStorageTest {
 
         val reopened = FileMessageArchiveStorage(directory)
         assertEquals("ciphertext", reopened.getString("messages_story_a"))
+        assertEquals(42L, reopened.getLong("message_sequence_counter_story"))
+        assertEquals(1, reopened.getInt("message_sequence_schema_story"))
+        assertTrue(reopened.getBoolean("memory_update_pending_story"))
+        assertEquals(99L, reopened.getLong("missing_long", 99L))
         assertEquals(
             setOf("messages_story_a"),
             reopened.keysWithPrefix("messages_story_")
@@ -79,6 +83,7 @@ class FileMessageArchiveStorageTest {
 
         val reopened = FileMessageArchiveStorage(directory)
         assertEquals("cipher:recovered", reopened.getString("messages_story"))
+        assertEquals(42L, reopened.getLong("message_sequence_counter_story"))
         assertEquals(setOf("messages_story"), reopened.keysWithPrefix("messages_"))
         assertFalse(directory.resolve("transaction.json").exists())
         assertFalse(reopened.keysWithPrefix("obsolete_key").isNotEmpty())
