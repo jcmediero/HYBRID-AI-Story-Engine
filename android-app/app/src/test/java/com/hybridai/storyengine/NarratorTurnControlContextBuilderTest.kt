@@ -1054,6 +1054,7 @@ class NarratorTurnControlContextBuilderTest {
             )
         )
         val history = listOf(
+            ChatMessage(sequence = 2L, role = "user", text = "Estamos en la sala del trono."),
             summon,
             ChatMessage(sequence = 4L, role = "assistant", text = arrivalText)
         )
@@ -1215,6 +1216,118 @@ class NarratorTurnControlContextBuilderTest {
         assertFalse(names.contains("Murray"))
     }
 
+
+    @Test
+    fun narratorArrivalAtDifferentNamedLocationCannotEnterActiveScene() {
+        val history = listOf(
+            ChatMessage(sequence = 2L, role = "user", text = "Estamos en la sala del trono."),
+            ChatMessage(sequence = 3L, role = "user", text = "Necesito que traigas a Murray.")
+        )
+        val arrival = StoryMemoryBlock(
+            id = "murray-arrived-elsewhere", category = "location", owner = "Murray",
+            title = "Llegada a otra localización",
+            content = "Murray ha llegado a la fortaleza del este.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 4L, sourceRole = "narrator", state = "arrived",
+                destination = "fortaleza del este", scenePresence = "present",
+                evidence = "Murray ha llegado a la fortaleza del este."
+            )
+        )
+        val names = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters, history = history,
+            currentAction = "Murray, informa.", worldEventBlocks = listOf(arrival)
+        )
+        assertFalse(names.contains("Murray"))
+    }
+
+    @Test
+    fun narratorArrivalAtCurrentPlayerAnchoredSceneCanResolveSummon() {
+        val history = listOf(
+            ChatMessage(sequence = 2L, role = "user", text = "Estamos en la sala del trono."),
+            ChatMessage(sequence = 3L, role = "user", text = "Necesito que traigas a Murray.")
+        )
+        val arrival = StoryMemoryBlock(
+            id = "murray-arrived-throne-room", category = "location", owner = "Murray",
+            title = "Llegada a la sala del trono",
+            content = "Murray entra en la sala del trono.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 4L, sourceRole = "narrator", state = "arrived",
+                destination = "la sala del trono", scenePresence = "present",
+                evidence = "Murray entra en la sala del trono."
+            )
+        )
+        val names = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters, history = history,
+            currentAction = "Murray, informa.", worldEventBlocks = listOf(arrival)
+        )
+        assertTrue(names.contains("Murray"))
+    }
+
+    @Test
+    fun explicitPlayerSceneChangeAllowsArrivalAtNewLocation() {
+        val history = listOf(
+            ChatMessage(sequence = 1L, role = "user", text = "Estamos en la sala del trono."),
+            ChatMessage(sequence = 3L, role = "user", text = "Ahora estamos en la sala de guerra.")
+        )
+        val arrival = StoryMemoryBlock(
+            id = "murray-arrived-war-room", category = "location", owner = "Murray",
+            title = "Llegada a la sala de guerra",
+            content = "Murray llega a la sala de guerra.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 4L, sourceRole = "narrator", state = "arrived",
+                destination = "sala de guerra", scenePresence = "present",
+                evidence = "Murray llega a la sala de guerra."
+            )
+        )
+        val names = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters, history = history,
+            currentAction = "Murray, informa.", worldEventBlocks = listOf(arrival)
+        )
+        assertTrue(names.contains("Murray"))
+    }
+
+    @Test
+    fun staleArrivalCannotOverrideSceneChangedBackByPlayer() {
+        val history = listOf(
+            ChatMessage(sequence = 1L, role = "user", text = "Estamos en la sala del trono."),
+            ChatMessage(sequence = 3L, role = "user", text = "Ahora estamos en la sala oeste."),
+            ChatMessage(sequence = 5L, role = "user", text = "Ahora estamos en la sala del trono.")
+        )
+        val staleArrival = StoryMemoryBlock(
+            id = "murray-stale-west-arrival", category = "location", owner = "Murray",
+            title = "Llegada antigua a sala oeste",
+            content = "Murray llega a la sala oeste.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 4L, sourceRole = "narrator", state = "arrived",
+                destination = "sala oeste", scenePresence = "present",
+                evidence = "Murray llega a la sala oeste."
+            )
+        )
+        val names = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters, history = history,
+            currentAction = "La reunión continúa.", worldEventBlocks = listOf(staleArrival)
+        )
+        assertFalse(names.contains("Murray"))
+    }
+
+    @Test
+    fun narratorArrivalCannotEstablishPresenceWithoutPlayerSceneAnchor() {
+        val arrival = StoryMemoryBlock(
+            id = "murray-arrival-no-anchor", category = "location", owner = "Murray",
+            title = "Llegada sin escena confirmada",
+            content = "Murray entra en la sala del trono.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 4L, sourceRole = "narrator", state = "arrived",
+                destination = "sala del trono", scenePresence = "present",
+                evidence = "Murray entra en la sala del trono."
+            )
+        )
+        val names = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters, history = emptyList(),
+            currentAction = "Murray, informa.", worldEventBlocks = listOf(arrival)
+        )
+        assertFalse(names.contains("Murray"))
+    }
 
     @Test
     fun playerMovementOrderCannotSummonAnNpcWhosePresenceIsUnknown() {
