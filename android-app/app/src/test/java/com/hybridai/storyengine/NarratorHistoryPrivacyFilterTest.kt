@@ -185,6 +185,64 @@ class NarratorHistoryPrivacyFilterTest {
     }
 
     @Test
+    fun storedPrivacyScopeFiltersPrivateTurnsWithoutReplayingHistoricalPresence() {
+        val messages = listOf(
+            ChatMessage(
+                role = "user", text = "Azazel, dime el plan al oído.",
+                privateReaders = listOf("Azazel"), sequence = 1L
+            ),
+            ChatMessage(
+                role = "assistant", text = "El ataque será al amanecer.",
+                privateReaders = listOf("Azazel"), sequence = 2L,
+                segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key,
+                speakerName = "Azazel"
+            ),
+            ChatMessage(
+                role = "user", text = "La guardia debe reforzar la muralla.",
+                privateReaders = emptyList(), sequence = 3L
+            ),
+            ChatMessage(
+                role = "assistant", text = "La muralla queda reforzada.",
+                privateReaders = emptyList(), sequence = 4L
+            )
+        )
+
+        val unauthorized = NarratorHistoryPrivacyFilter.filter(
+            messages, story, listOf("Belfish")
+        )
+        val authorized = NarratorHistoryPrivacyFilter.filter(
+            messages, story, listOf("Azazel")
+        )
+
+        assertEquals(listOf(3L, 4L), unauthorized.map { it.sequence })
+        assertEquals(listOf(1L, 2L, 3L, 4L), authorized.map { it.sequence })
+    }
+
+    @Test
+    fun recoveryProjectionUsesPersistedScopeEvenWhenLegacyInferenceWouldDiffer() {
+        val messages = listOf(
+            ChatMessage(
+                role = "user", text = "No hay intención privada explícita.",
+                privateReaders = listOf("Azazel"), sequence = 1L
+            ),
+            ChatMessage(
+                role = "assistant", text = "Contenido reservado.",
+                privateReaders = listOf("Azazel"), sequence = 2L
+            ),
+            ChatMessage(
+                role = "user", text = "Intervención pública.",
+                privateReaders = emptyList(), sequence = 3L
+            )
+        )
+
+        val projected = projectOrchestratorRecoveryMessages(messages, story)
+
+        assertEquals(listOf("Alexander", "Azazel"), projected[0].privateReaders)
+        assertEquals(listOf("Alexander", "Azazel"), projected[1].privateReaders)
+        assertTrue(projected[2].privateReaders.isEmpty())
+    }
+
+    @Test
     fun deletingPrivatePromptAlsoRemovesItsReplyButKeepsLaterPublicTurns() {
         val messages = history() + listOf(
             ChatMessage(role = "user", text = "Belfish, ¿qué opinas de la frontera?"),
