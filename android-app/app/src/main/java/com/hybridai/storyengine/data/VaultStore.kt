@@ -7,6 +7,7 @@ import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
+import java.io.File
 import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -201,6 +202,10 @@ class VaultStore(context: Context) {
         check(editor.commit()) {
             "No se pudo confirmar la eliminación duradera de la historia."
         }
+        // SharedPreferences metadata is gone first; now reclaim file-backed chunks.
+        check(messageArchive.delete(storyId)) {
+            "La historia se eliminó, pero no se pudieron limpiar todos sus bloques archivados."
+        }
     }
 
     /** Legacy boolean remains readable while generation metadata is introduced. */
@@ -382,15 +387,25 @@ class VaultStore(context: Context) {
      * Migration is idempotent: the legacy blob is retained until every encrypted
      * chunk has been read back and the manifest plus sequence metadata are committed.
      */
+    private val archiveStorage by lazy {
+        HybridMessageArchiveStorage(
+            metadata = SharedPreferencesMessageArchiveStorage(preferences),
+            chunks = FileMessageArchiveStorage(File(context.filesDir, "message_archive_chunks"))
+        )
+    }
+
     private val messageArchive by lazy {
         EncryptedMessageArchiveStore(
-            storage = SharedPreferencesMessageArchiveStorage(preferences),
+            storage = archiveStorage,
             encrypt = ::encrypt,
             decrypt = ::decrypt
         )
     }
 
     private fun ensureMessageArchiveLocked(storyId: String) {
+        check(archiveStorage.migrateChunks("messages_chunk_${storyId}_")) {
+            "No se pudieron migrar de forma segura los bloques del historial."
+        }
         messageArchive.manifest(storyId)?.let {
             // A published manifest is authoritative. Corruption must fail closed;
             // never fall back to an old blob or silently report an empty history.
