@@ -205,6 +205,7 @@ class VaultStore(context: Context) {
             .remove("activity_log_$storyId")
             .remove("memory_update_pending_$storyId")
             .remove("orchestrator_recovery_cursor_$storyId")
+            .remove("privacy_scope_migration_complete_$storyId")
             .remove("message_sequence_counter_$storyId")
             .remove("message_sequence_schema_$storyId")
             .remove("opening_suppressed_$storyId")
