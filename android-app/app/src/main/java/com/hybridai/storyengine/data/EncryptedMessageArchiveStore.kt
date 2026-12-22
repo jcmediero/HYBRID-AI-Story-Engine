@@ -106,12 +106,34 @@ internal class EncryptedMessageArchiveStore(
         require(afterSequence >= 0L) { "Recovery cursor cannot be negative." }
         require(limit > 0) { "Cursor page limit must be positive." }
         val manifest = readManifest(storyId) ?: return null
+        val chunkIds = manifest.chunkIds
+        if (chunkIds.isEmpty()) {
+            return MessageArchiveCursorPage(
+                messages = emptyList(),
+                hasMore = false,
+                totalCount = manifest.messageCount,
+                newestSequence = manifest.nextSequence
+            )
+        }
+
+        // Find the cursor boundary from the newest end. With a cursor near the
+        // archive tail, this avoids decrypting every historical chunk on every
+        // recovery batch. Once the boundary chunk is found, all earlier chunks
+        // are guaranteed to contain no later sequence because archive order is
+        // strictly monotonic.
+        var firstRelevantChunk = 0
+        for (index in chunkIds.indices.reversed()) {
+            val chunk = readChunk(storyId, chunkIds[index])
+            if (chunk.firstOrNull()?.sequence?.let { it <= afterSequence } == true) {
+                firstRelevantChunk = index
+                break
+            }
+        }
+
         val selected = mutableListOf<ChatMessage>()
         var hasMore = false
-        // Walk from oldest to newest so this returns the next pending batch,
-        // never the newest batch at the expense of unprocessed earlier messages.
-        for (chunkId in manifest.chunkIds) {
-            val chunk = readChunk(storyId, chunkId)
+        for (index in firstRelevantChunk until chunkIds.size) {
+            val chunk = readChunk(storyId, chunkIds[index])
             for (message in chunk) {
                 if (message.sequence <= afterSequence) continue
                 if (selected.size == limit) {
