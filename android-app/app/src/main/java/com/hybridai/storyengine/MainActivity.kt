@@ -353,8 +353,8 @@ class MainActivity : FragmentActivity() {
             var ownsOrchestratorSlot = false
             var continueRecoveryAfterRun = false
             try {
-                val snapshot = withContext(Dispatchers.IO) {
-                    vault.readOrchestratorRecoverySnapshot(story.id)
+                val recoveryState = withContext(Dispatchers.IO) {
+                    vault.readOrchestratorRecoveryState(story.id)
                 }
                 if (!mayStartOrchestratorWork(
                         turnIsCurrent = turnGate.isCurrent(recoveryTurnId),
@@ -365,35 +365,65 @@ class MainActivity : FragmentActivity() {
                     )
                 ) return@launch
 
-                val recoveryMessages = projectOrchestratorRecoveryMessages(snapshot.messages, story)
-                // One-time compatibility migration: classify legacy messages with
-                // the established evidence-based projection, then persist each
-                // message's exact reader set so future turns need no prefix replay.
-                if (snapshot.messages.any { it.privateReaders == null }) {
-                    val readersBySequence = recoveryMessages.associate { projected ->
-                        projected.sequence to projected.privateReaders
-                            .filterNot { it.equals(story.characterName, ignoreCase = true) }
+                // Legacy histories are classified exactly once. Subsequent recovery
+                // turns read only a cursor page and a small independent recent page.
+                if (!recoveryState.privacyScopeMigrationComplete) {
+                    val legacyHistory = withContext(Dispatchers.IO) {
+                        vault.readAllArchivedMessages(story.id)
                     }
-                    val classifiedHistory = snapshot.messages.map { message ->
-                        if (message.privateReaders != null) message
-                        else message.copy(
-                            privateReaders = readersBySequence[message.sequence].orEmpty()
-                        )
-                    }
-                    withContext(Dispatchers.IO) {
-                        messagePersistenceQueue.execute(story.id) {
-                            vault.writeArchivedMessages(story.id, classifiedHistory)
+                    if (legacyHistory.any { it.privateReaders == null }) {
+                        val projected = projectOrchestratorRecoveryMessages(legacyHistory, story)
+                        val readersBySequence = projected.associate { item ->
+                            item.sequence to item.privateReaders
+                                .filterNot { it.equals(story.characterName, ignoreCase = true) }
+                        }
+                        val classifiedHistory = legacyHistory.map { message ->
+                            if (message.privateReaders != null) message
+                            else message.copy(
+                                privateReaders = readersBySequence[message.sequence].orEmpty()
+                            )
+                        }
+                        withContext(Dispatchers.IO) {
+                            messagePersistenceQueue.execute(story.id) {
+                                vault.writeArchivedMessages(story.id, classifiedHistory)
+                            }
                         }
                     }
+                    check(withContext(Dispatchers.IO) {
+                        vault.markPrivacyScopeMigrationComplete(story.id)
+                    }) { "No se pudo confirmar la migración de privacidad del historial." }
                 }
-                if (!OrchestratorRecoveryPlanner.hasPendingRecovery(
-                        recoveryMessages, snapshot.recoveryCursor, snapshot.pendingFlag
+
+                val pendingPage = withContext(Dispatchers.IO) {
+                    vault.readMessagesAfterSequence(story.id, recoveryState.recoveryCursor, limit = 12)
+                }
+                val recentPage = withContext(Dispatchers.IO) {
+                    vault.readLatestMessagePage(story.id, limit = 6)
+                }
+                fun toRecoveryMessage(message: ChatMessage) {
+                    val storedReaders = message.privateReaders.orEmpty()
+                    return RecoveryMessage(
+                        sequence = message.sequence,
+                        role = message.role,
+                        text = message.text,
+                        isIncomplete = message.isIncomplete,
+                        segmentKind = message.segmentKind,
+                        speakerName = message.speakerName,
+                        privateReaders = if (storedReaders.isEmpty()) emptyList()
+                            else (listOf(story.characterName) + storedReaders).distinct()
                     )
+                }
+                val pendingRecoveryMessages = pendingPage.messages.map(::toRecoveryMessage)
+                val recentRecoveryMessages = recentPage.messages.map(::toRecoveryMessage)
+                if (!recoveryState.pendingFlag && pendingRecoveryMessages.none { !it.isIncomplete } &&
+                    !pendingPage.hasMore
                 ) return@launch
 
-                val plan = OrchestratorRecoveryPlanner.plan(
-                    messages = recoveryMessages,
-                    lastProcessedSequence = snapshot.recoveryCursor,
+                val plan = OrchestratorRecoveryPlanner.planBounded(
+                    pendingPage = pendingRecoveryMessages,
+                    recentContextPage = recentRecoveryMessages,
+                    lastProcessedSequence = recoveryState.recoveryCursor,
+                    pageHasMore = pendingPage.hasMore,
                     maxBatchSize = 2,
                     maxBatchChars = 1600,
                     recentContextSize = 6
