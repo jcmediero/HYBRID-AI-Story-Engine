@@ -342,7 +342,8 @@ internal class EncryptedMessageArchiveStore(
         val encoded = storage.getString(manifestKey(storyId)) ?: return null
         val decoded = MessageArchiveManifest.decode(decrypt(encoded))
         if (decoded.chunkIds.isEmpty() ||
-            decoded.chunkFirstSequences.size == decoded.chunkIds.size
+            (decoded.schemaVersion == MessageArchiveManifest.CURRENT_SCHEMA &&
+                decoded.chunkFirstSequences.size == decoded.chunkIds.size)
         ) return decoded
 
         // Schema 1 manifests have no sequence index. Build it once from the
