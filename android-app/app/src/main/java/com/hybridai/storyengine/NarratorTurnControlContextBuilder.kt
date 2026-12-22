@@ -30,6 +30,7 @@ internal object NarratorTurnControlContextBuilder {
     )
 
     private data class PresenceVerb(val pattern: Regex, val present: Boolean)
+    private data class SceneAnchor(val sequence: Long, val location: String)
 
     private val DEPARTURE_VERBS = listOf(
         "se va", "se van", "se fue", "se fueron", "se marcha", "se marcho", "se marchan",
@@ -90,6 +91,12 @@ internal object NarratorTurnControlContextBuilder {
         "\\b(?:ahora\\s+(?:tu|vosotros|vosotras|ustedes)|informadme|informame|informenme|reportadme|reportame|habladme|hablame|decidme|contadme|responde|responded|respondan|dime|dame|ataca|atacad|destruye|destruid|destruyan|defiende|defended|defiendan|protege|proteged|refuerza|reforzad|investiga|investigad|comunica|comunicad|convoca|convocad|envia|enviad|asigna|asignad|marcha|marchad|marchen|retira|retirad|guia|guiad|vigila|vigilad|cuentame|explicame|contesta|contestad)\\b"
     )
     private val NON_WORD_PATTERN = Regex("[^\\p{L}\\p{N}]+")
+    // Only player-authored, explicit first-person scene statements establish the
+    // active location. NPC whereabouts and narrator claims cannot move this anchor.
+    private val EXPLICIT_SCENE_ANCHOR_PATTERN = Regex(
+        """(?:^|[.!?]\\s+)(?:ahora\\s+)?(?:estamos|nos\\s+encontramos|nos\\+hallamos)\\s+(?:en|dentro\\s+de|dentro\\s+del|dentro\\s+de\\s+la)\\s+([^.!?;]+)"""
+    )
+    private val LEADING_LOCATION_ARTICLE_PATTERN = Regex("^(?:el|la|los|las|un|una|unos|unas)\\\\s+")
     private val DIACRITICS_PATTERN = Regex("\\p{Mn}+")
     private val WHITESPACE_PATTERN = Regex("\\s+")
 
@@ -590,6 +597,7 @@ internal object NarratorTurnControlContextBuilder {
             playerInputs += PlayerInput(currentText, nextSequence)
         }
 
+        val activeSceneAnchor = latestExplicitSceneAnchor(playerInputs)
         val presence = linkedMapOf<String, Boolean>()
         val presenceSequence = linkedMapOf<String, Long>()
         val pendingSummons = linkedSetOf<String>()
@@ -642,6 +650,9 @@ internal object NarratorTurnControlContextBuilder {
                 val target = prepared.firstOrNull { item -> item.names.any { it.normalized == owner } }
                     ?: return@forEach
                 if (event.sourceSequence < (presenceSequence[target.character.id] ?: 0L)) return@forEach
+                // Ignore location events from before the latest player-authored
+                // scene transition. A destination cannot redefine the active scene.
+                if (activeSceneAnchor != null && event.sourceSequence < activeSceneAnchor.sequence) return@forEach
                 val present = when (event.state) {
                     // Narration may explicitly establish that the NPC receives an order
                     // in this scene. A player order alone cannot summon an unknown NPC.
@@ -656,9 +667,22 @@ internal object NarratorTurnControlContextBuilder {
                         "absent" -> false
                         else -> null
                     }
-                    // A trip or arrival only counts as present in this scene when
-                    // scenePresence explicitly says so. Unknown is not a scene entry.
-                    "travelling", "arrived" -> event.scenePresence == "present"
+                    // Physical arrival is not enough: its destination must match
+                    // the latest independently established player-authored scene.
+                    "arrived" -> when {
+                        event.scenePresence == "absent" -> false
+                        event.scenePresence != "present" -> null
+                        activeSceneAnchor == null -> null
+                        sameLocation(event.destination, activeSceneAnchor.location) -> true
+                        else -> false
+                    }
+                    "travelling" -> when {
+                        event.scenePresence == "absent" -> false
+                        event.scenePresence != "present" -> null
+                        activeSceneAnchor == null -> null
+                        sameLocation(event.origin, activeSceneAnchor.location) -> true
+                        else -> false
+                    }
                     else -> null // A provisional plan alone never changes scene presence.
                 }
                 if (present != null) {
@@ -805,6 +829,32 @@ internal object NarratorTurnControlContextBuilder {
                 "\\b(?:me dirijo a|pregunto a|preguntarle a|le pregunto a|hablo con|hablar con|quiero hablar con|necesito hablar con|converso con|conversar con|le digo a|decirle a|digo a|ordeno a|pido a|pedirle a|le pido a|solicito a|le solicito a|me acerco a|me aproximo a|susurro a|susurrar a|susurrarle a|le susurro a|llamo a|hablo en privado con|hablar en privado con|hablo al oido con|hablar al oido con)\\s+$escaped(?![\\p{L}\\p{N}])"
             )
         )
+    }
+
+    private fun latestExplicitSceneAnchor(inputs: List<PlayerInput>): SceneAnchor? =
+        inputs.asSequence()
+            .sortedBy { it.sequence }
+            .mapNotNull { input ->
+                EXPLICIT_SCENE_ANCHOR_PATTERN.findAll(normalize(input.text))
+                    .lastOrNull()
+                    ?.groupValues
+                    ?.getOrNull(1)
+                    ?.let(::normalizeLocation)
+                    ?.takeIf { it.isNotBlank() && it.length <= 100 }
+                    ?.let { SceneAnchor(input.sequence, it) }
+            }
+            .lastOrNull()
+
+    private fun normalizeLocation(value: String): String =
+        LEADING_LOCATION_ARTICLE_PATTERN.replaceFirst(
+            NON_WORD_PATTERN.replace(normalize(value), " "),
+            ""
+        ).replace(WHITESPACE_PATTERN, " ").trim()
+
+    private fun sameLocation(left: String, right: String): Boolean {
+        val normalizedLeft = normalizeLocation(left)
+        val normalizedRight = normalizeLocation(right)
+        return normalizedLeft.isNotBlank() && normalizedLeft == normalizedRight
     }
 
     private fun normalize(value: String): String =
