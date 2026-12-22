@@ -93,6 +93,40 @@ internal class EncryptedMessageArchiveStore(
         return offset == manifest.messageCount
     }
 
+    /**
+     * Reads the oldest messages after a durable cursor without materializing the
+     * complete archive. Chunks are inspected from newest to oldest, then the
+     * bounded result is returned in chronological order for recovery planning.
+     */
+    fun readAfterSequence(
+        storyId: String,
+        afterSequence: Long,
+        limit: Int
+    ): MessageArchiveCursorPage? {
+        require(afterSequence >= 0L) { "Recovery cursor cannot be negative." }
+        require(limit > 0) { "Cursor page limit must be positive." }
+        val manifest = readManifest(storyId) ?: return null
+        val newestFirst = mutableListOf<ChatMessage>()
+        var hasMore = false
+        for (chunkId in manifest.chunkIds.asReversed()) {
+            val chunk = readChunk(storyId, chunkId)
+            val eligible = chunk.filter { it.sequence > afterSequence }
+            newestFirst += eligible.asReversed()
+            if (newestFirst.size > limit) {
+                hasMore = true
+                break
+            }
+            if (chunk.firstOrNull()?.sequence?.let { it <= afterSequence } == true) break
+        }
+        val selected = newestFirst.takeLast(limit).asReversed()
+        return MessageArchiveCursorPage(
+            messages = selected,
+            hasMore = hasMore,
+            totalCount = manifest.messageCount,
+            newestSequence = manifest.nextSequence
+        )
+    }
+
     fun readLatestPage(storyId: String, limit: Int = pageSize): MessageArchivePage? {
         require(limit > 0) { "Page size must be positive." }
         val manifest = readManifest(storyId) ?: return null
