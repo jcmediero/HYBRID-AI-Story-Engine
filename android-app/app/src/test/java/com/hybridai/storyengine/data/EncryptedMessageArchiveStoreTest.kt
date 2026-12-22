@@ -157,6 +157,30 @@ class EncryptedMessageArchiveStoreTest {
     }
 
     @Test
+    fun legacyManifestIsUpgradedWithVerifiedChunkSequenceRanges() {
+        val storage = MemoryStorage()
+        val archive = store(storage)
+        assertTrue(archive.replace("story", (1L..35L).map(::message)))
+
+        val manifestKey = "messages_manifest_story"
+        val current = org.json.JSONObject(storage.getString(manifestKey)!!.removePrefix("cipher:"))
+        current.put("schema", 1)
+        current.remove("chunkFirstSequences")
+        current.remove("chunkLastSequences")
+        storage.values[manifestKey] = "cipher:$current"
+
+        val page = archive.readAfterSequence("story", afterSequence = 32L, limit = 10)!!
+        val upgraded = org.json.JSONObject(storage.getString(manifestKey)!!.removePrefix("cipher:"))
+
+        assertEquals((33L..35L).toList(), page.messages.map { it.sequence })
+        assertEquals(MessageArchiveManifest.CURRENT_SCHEMA, upgraded.getInt("schema"))
+        assertEquals(2, upgraded.getJSONArray("chunkFirstSequences").length())
+        assertEquals(2, upgraded.getJSONArray("chunkLastSequences").length())
+        assertEquals(1L, upgraded.getJSONArray("chunkFirstSequences").getLong(0))
+        assertEquals(31L, upgraded.getJSONArray("chunkFirstSequences").getLong(1))
+    }
+
+    @Test
     fun appendReplacesOnlyPartialTailChunkAndPreservesPreviousPages() {
         val storage = MemoryStorage()
         val archive = store(storage)
