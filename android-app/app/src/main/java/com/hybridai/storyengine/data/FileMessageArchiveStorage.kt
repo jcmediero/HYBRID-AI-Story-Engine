@@ -37,6 +37,26 @@ internal class FileMessageArchiveStorage(
         record.getString("value")
     }
 
+    override fun getLong(key: String, defaultValue: Long): Long =
+        readTypedValue(key, "long")?.let { (it as Number).toLong() } ?: defaultValue
+
+    override fun getInt(key: String, defaultValue: Int): Int =
+        readTypedValue(key, "int")?.let { (it as Number).toInt() } ?: defaultValue
+
+    override fun getBoolean(key: String, defaultValue: Boolean): Boolean =
+        readTypedValue(key, "boolean") as? Boolean ?: defaultValue
+
+    private fun readTypedValue(key: String, expectedType: String): Any? = synchronized(lock) {
+        recoverPendingTransaction()
+        val file = valueFile(key)
+        if (!file.isFile) return@synchronized null
+        val record = JSONObject(file.readText(StandardCharsets.UTF_8))
+        check(record.getString("key") == key) { "Archive key hash collision or corrupt record." }
+        val actualType = record.getString("type")
+        check(actualType == expectedType) { "Archive value type mismatch for key '$key'." }
+        record.get("value")
+    }
+
     override fun keysWithPrefix(prefix: String): Set<String> = synchronized(lock) {
         recoverPendingTransaction()
         directory.listFiles()
@@ -79,15 +99,16 @@ internal class FileMessageArchiveStorage(
         removals.forEach(removeArray::put)
         journal.put("schema", 1).put("updates", updateArray).put("removals", removeArray)
 
+        // Once the journal is fsynced it is the durable commit point. If applying
+        // entries is interrupted, readers replay it before exposing any value.
         try {
             writeAtomically(journalFile, journal.toString())
-            applyJournal(journal)
-            if (journalFile.exists() && !journalFile.delete()) return@synchronized false
-            true
         } catch (_: Exception) {
-            // Keep the journal. A later access retries the exact same transaction.
-            false
+            return@synchronized false
         }
+        runCatching { applyJournal(journal) }
+        if (journalFile.exists()) runCatching { journalFile.delete() }
+        true
     }
 
     private fun recoverPendingTransaction() {
