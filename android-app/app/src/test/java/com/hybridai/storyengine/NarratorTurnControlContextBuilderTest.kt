@@ -889,6 +889,19 @@ class NarratorTurnControlContextBuilderTest {
     }
 
     @Test
+    fun directMissionOrderFollowedByMarchadDoesNotCompleteDeparture() {
+        val command = "Murray, destruid la resistencia fronteriza y marchad inmediatamente."
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = listOf(ChatMessage(role = "user", text = command)),
+            currentAction = command
+        )
+
+        assertFalse(context.contains("FUERA DE ESCENA"))
+        assertTrue(context.contains("INTERLOCUTORES DIRECTOS: Murray"))
+    }
+
+    @Test
     fun visualPerceptionPhrasesDoNotMarkNpcAsDeparted() {
         val descriptions = listOf(
             "Murray ve a la ventana desde su asiento.",
