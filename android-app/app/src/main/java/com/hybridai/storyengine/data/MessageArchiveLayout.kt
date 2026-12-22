@@ -44,10 +44,13 @@ internal data class MessageArchiveManifest(
         require(chunkLastSequences.zipWithNext().all { (a, b) -> a < b }) {
             "Archive chunk sequence ranges must be strictly increasing."
         }
+        require(chunkLastSequences.zip(chunkFirstSequences.drop(1)).all { (previousLast, nextFirst) ->
+            previousLast < nextFirst
+        }) { "Archive chunk sequence ranges must not overlap." }
     }
 
     companion object {
-        const val CURRENT_SCHEMA = 1
+        const val CURRENT_SCHEMA = 2
 
         fun decode(encoded: String): MessageArchiveManifest {
             val json = JSONObject(encoded)
