@@ -92,7 +92,6 @@ internal object OrchestratorRecoveryPlanner {
 
         val batchScope = batch.firstOrNull()?.let(::privacyKey).orEmpty()
         val safeRecent = recentContextPage
-            .asSequence()
             .filterNot { it.isIncomplete }
             .sortedBy { it.sequence }
             .takeLast(recentContextSize)
@@ -100,7 +99,6 @@ internal object OrchestratorRecoveryPlanner {
                 val scope = privacyKey(message)
                 scope.isEmpty() || (batchScope.isNotEmpty() && scope == batchScope)
             }
-            .toList()
         return OrchestratorRecoveryBatch(
             pendingMessages = batch,
             recentContext = safeRecent,
