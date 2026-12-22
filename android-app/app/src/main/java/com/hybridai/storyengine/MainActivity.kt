@@ -596,7 +596,7 @@ class MainActivity : FragmentActivity() {
                         recordActivity(
                             story.id,
                             "Recuperación del Orquestador completada",
-                            "Cursor ${snapshot.recoveryCursor} → ${plan.nextCursor}; quedan pendientes: ${plan.hasMorePending}. ${result.diagnostics}"
+                            "Cursor ${recoveryState.recoveryCursor} → ${plan.nextCursor}; quedan pendientes: ${plan.hasMorePending}. ${result.diagnostics}"
                         )
                         if (activeStory?.id == story.id) {
                             notice = if (plan.hasMorePending) {
@@ -617,7 +617,7 @@ class MainActivity : FragmentActivity() {
                         recordActivity(
                             story.id,
                             "Recuperación del Orquestador pendiente de persistencia",
-                            "El commit no se confirmó. El cursor permanece en ${snapshot.recoveryCursor}; no se programa otra inferencia. ${result.diagnostics}"
+                            "El commit no se confirmó. El cursor permanece en ${recoveryState.recoveryCursor}; no se programa otra inferencia. ${result.diagnostics}"
                         )
                     }
                     MemoryUpdateWriteResult.STALE -> {
