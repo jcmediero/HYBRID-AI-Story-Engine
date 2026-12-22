@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -87,6 +88,21 @@ class FileMessageArchiveStorageTest {
         assertEquals(setOf("messages_story"), reopened.keysWithPrefix("messages_"))
         assertFalse(directory.resolve("transaction.json").exists())
         assertFalse(reopened.keysWithPrefix("obsolete_key").isNotEmpty())
+    }
+
+
+    @Test
+    fun typedMetadataReadRejectsUnexpectedStoredType() {
+        val directory = temporaryFolder.newFolder("archive")
+        val storage = FileMessageArchiveStorage(directory)
+        assertTrue(storage.commit(mapOf("message_sequence_counter_story" to "42")))
+
+        try {
+            storage.getLong("message_sequence_counter_story")
+            fail("A string must not be silently accepted as a numeric sequence counter.")
+        } catch (expected: IllegalStateException) {
+            assertTrue(expected.message.orEmpty().contains("type mismatch"))
+        }
     }
 
     @Test
