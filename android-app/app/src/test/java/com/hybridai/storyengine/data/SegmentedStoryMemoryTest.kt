@@ -1406,6 +1406,55 @@ class SegmentedStoryMemoryTest {
     }
 
     @Test
+    fun durableEventOrderingDoesNotShuffleSupportingMemory() {
+        fun event(id: String, sequence: Long) : StoryMemoryBlock {
+            val evidence = "El acontecimiento $sequence cambió el reino."
+            return StoryMemoryBlock(
+                id = id,
+                category = "event",
+                title = "Acontecimiento $sequence",
+                content = evidence,
+                confidence = "confirmed",
+                worldEvent = WorldEventRecord(
+                    sourceSequence = sequence,
+                    sourceRole = "narrator",
+                    sourceOffset = 0,
+                    state = "confirmed",
+                    scenePresence = "unknown",
+                    evidence = evidence
+                )
+            )
+        }
+        val supporting = (0..500).map { index ->
+            StoryMemoryBlock(
+                id = "support-$index",
+                category = "plot",
+                title = "Apunte $index",
+                content = "Detalle auxiliar $index"
+            )
+        }
+        val mixed = listOf(
+            supporting[0], event("event-3", 3L),
+            supporting[1], event("event-1", 1L),
+            supporting[2], event("event-2", 2L)
+        ) + supporting.drop(3)
+
+        val memory = SegmentedStoryMemory(blocks = mixed).upsert(
+            StoryMemoryBlock(id = "trigger", category = "plot", title = "Disparador", content = "Nuevo detalle")
+        )
+
+        val events = memory.blocks.filter { it.category == "event" }
+        val retainedSupport = memory.blocks.filter { it.category == "plot" && it.id.startsWith("support-") }
+        assertEquals(listOf(1L, 2L, 3L), events.mapNotNull { it.worldEvent?.sourceSequence })
+        assertEquals((1..500).map { "support-$it" }, retainedSupport.map { it.id })
+        assertEquals("event-1", memory.blocks[0].id)
+        assertEquals("support-1", memory.blocks[1].id)
+        assertEquals("event-2", memory.blocks[2].id)
+        assertEquals("support-2", memory.blocks[3].id)
+        assertEquals("event-3", memory.blocks[4].id)
+    }
+
+    @Test
     fun confirmedWorldEventsSurviveAuxiliaryMemoryLimitAndReload() {
         val supporting = (1..500).map { index ->
             StoryMemoryBlock(
