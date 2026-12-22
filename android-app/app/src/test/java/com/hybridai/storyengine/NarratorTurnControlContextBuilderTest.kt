@@ -1264,6 +1264,43 @@ class NarratorTurnControlContextBuilderTest {
     }
 
     @Test
+    fun singularPlayerSceneStatementAnchorsNpcArrival() {
+        val history = listOf(
+            ChatMessage(sequence = 1L, role = "user", text = "Estoy en la sala del trono."),
+            ChatMessage(sequence = 2L, role = "user", text = "Necesito que traigas a Murray.")
+        )
+        val arrival = StoryMemoryBlock(
+            id = "murray-arrived-singular-scene", category = "location", owner = "Murray",
+            title = "Llegada a la sala del trono",
+            content = "Murray entra en la sala del trono.",
+            worldEvent = WorldEventRecord(
+                sourceSequence = 3L, sourceRole = "narrator", state = "arrived",
+                destination = "sala del trono", scenePresence = "present",
+                evidence = "Murray entra en la sala del trono."
+            )
+        )
+        val names = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters, history = history,
+            currentAction = "Murray, informa.", worldEventBlocks = listOf(arrival)
+        )
+        assertTrue(names.contains("Murray"))
+    }
+
+    @Test
+    fun changingSceneClearsPreviouslyConfirmedNpcPresence() {
+        val history = listOf(
+            ChatMessage(sequence = 1L, role = "user", text = "Murray está aquí."),
+            ChatMessage(sequence = 2L, role = "user", text = "Estamos en la sala del trono."),
+            ChatMessage(sequence = 3L, role = "user", text = "Ahora estamos en la sala oeste.")
+        )
+        val names = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters, history = history,
+            currentAction = "Murray, responde."
+        )
+        assertFalse(names.contains("Murray"))
+    }
+
+    @Test
     fun explicitPlayerSceneChangeAllowsArrivalAtNewLocation() {
         val history = listOf(
             ChatMessage(sequence = 1L, role = "user", text = "Estamos en la sala del trono."),
