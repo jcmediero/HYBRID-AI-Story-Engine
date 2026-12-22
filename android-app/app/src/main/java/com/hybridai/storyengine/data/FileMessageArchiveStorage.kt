@@ -25,7 +25,12 @@ internal class FileMessageArchiveStorage(
     private val directory: File
 ) : MessageArchiveStorage {
     private val journalFile = File(directory, "transaction.json")
-    private val lock = Any()
+    // Multiple VaultStore instances can point at the same app-private directory.
+    // Share one process-wide lock per canonical directory so they cannot race on
+    // transaction.json or the deterministic per-key temporary filenames.
+    private val lock = synchronized(directoryLocks) {
+        directoryLocks.getOrPut(directory.absoluteFile.normalize().path) { Any() }
+    }
 
     override fun getString(key: String): String? = synchronized(lock) {
         recoverPendingTransaction()
@@ -169,5 +174,9 @@ internal class FileMessageArchiveStorage(
             StandardCopyOption.ATOMIC_MOVE,
             StandardCopyOption.REPLACE_EXISTING
         )
+    }
+
+    private companion object {
+        val directoryLocks = mutableMapOf<String, Any>()
     }
 }
