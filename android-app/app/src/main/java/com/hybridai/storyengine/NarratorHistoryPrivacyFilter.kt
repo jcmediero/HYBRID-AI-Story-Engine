@@ -86,9 +86,9 @@ internal object NarratorHistoryPrivacyFilter {
     ): List<ChatMessage> {
         val deleted = messages.getOrNull(deletedMessageIndex) ?: return messages
         val privateTargets = if (deleted.role == "user") {
-            NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+            deleted.privateReaders ?: NarratorTurnControlContextBuilder.privateInteractionTargetNames(
                 characters = story.characters,
-                history = messages.take(deletedMessageIndex + 1),
+                history = messages.subList(0, deletedMessageIndex + 1),
                 currentAction = deleted.text,
                 rawCurrentInput = deleted.text
             )
