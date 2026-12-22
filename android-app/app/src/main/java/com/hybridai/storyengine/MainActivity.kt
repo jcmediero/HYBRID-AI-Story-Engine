@@ -1094,6 +1094,15 @@ class MainActivity : FragmentActivity() {
                 val sceneControlInput = rawCurrentTurnInput.ifBlank {
                     if (isContinuation) updated.lastOrNull { it.role == "user" }?.text.orEmpty() else ""
                 }
+                // Build canonical scene state once and share it across privacy,
+                // identity selection and narrator directives for this turn.
+                val sceneProjection = NarratorTurnControlContextBuilder.createSceneProjection(
+                    characters = story.characters,
+                    history = updated,
+                    currentAction = latestPlayerAction,
+                    rawCurrentInput = rawCurrentTurnInput,
+                    worldEventBlocks = memoryArchiveForTurn.blocks
+                )
                 // A manual Continue on a private scene remains inside that same recipient
                 // scope, but only if the recipient is still present in the canonical scene.
                 val historyReaderNames = if (isContinuation) {
@@ -1102,7 +1111,8 @@ class MainActivity : FragmentActivity() {
                         history = updated,
                         currentAction = latestPlayerAction,
                         rawCurrentInput = sceneControlInput,
-                        worldEventBlocks = memoryArchiveForTurn.blocks
+                        worldEventBlocks = memoryArchiveForTurn.blocks,
+                        sceneProjection = sceneProjection
                     ).ifEmpty { directlyAddressedNpcNames }
                 } else {
                     directlyAddressedNpcNames
@@ -1115,7 +1125,8 @@ class MainActivity : FragmentActivity() {
                         history = historyBeforeCurrentTurn,
                         currentAction = rawCurrentTurnInput,
                         rawCurrentInput = rawCurrentTurnInput,
-                        worldEventBlocks = memoryArchiveForTurn.blocks
+                        worldEventBlocks = memoryArchiveForTurn.blocks,
+                        sceneProjection = sceneProjection
                     )
                 } else {
                     updated.lastOrNull { it.role == "user" }?.privateReaders
@@ -1124,7 +1135,8 @@ class MainActivity : FragmentActivity() {
                             history = updated,
                             currentAction = sceneControlInput,
                             rawCurrentInput = sceneControlInput,
-                            worldEventBlocks = memoryArchiveForTurn.blocks
+                            worldEventBlocks = memoryArchiveForTurn.blocks,
+                            sceneProjection = sceneProjection
                         )
                 }
                 turnPrivateReaders = privateScopeForTurn
@@ -1161,14 +1173,16 @@ class MainActivity : FragmentActivity() {
                     history = updated,
                     currentAction = latestPlayerAction,
                     rawCurrentInput = sceneControlInput,
-                    worldEventBlocks = memoryArchiveForTurn.blocks
+                    worldEventBlocks = memoryArchiveForTurn.blocks,
+                    sceneProjection = sceneProjection
                 )
                 val privateInteractionTargets = NarratorTurnControlContextBuilder.privateInteractionTargetNames(
                     characters = story.characters,
                     history = updated,
                     currentAction = latestPlayerAction,
                     rawCurrentInput = sceneControlInput,
-                    worldEventBlocks = memoryArchiveForTurn.blocks
+                    worldEventBlocks = memoryArchiveForTurn.blocks,
+                    sceneProjection = sceneProjection
                 )
                 // A whisper gets only the recipient's private knowledge and identity.
                 // Other scene participants remain present but are not given access to
@@ -1335,7 +1349,8 @@ class MainActivity : FragmentActivity() {
                     rawCurrentInput = rawCurrentTurnInput,
                     isContinuation = isContinuation,
                     privateInteractionRecipients = privateInteractionTargets,
-                    worldEventBlocks = memoryArchiveForTurn.blocks
+                    worldEventBlocks = memoryArchiveForTurn.blocks,
+                    sceneProjection = sceneProjection
                 )
                 val followUpContext = NarratorFollowUpContextBuilder.build(
                     currentPlayerAction = latestPlayerAction,
