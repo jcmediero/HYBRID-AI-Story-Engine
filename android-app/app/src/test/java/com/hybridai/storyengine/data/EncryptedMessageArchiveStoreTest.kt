@@ -79,6 +79,20 @@ class EncryptedMessageArchiveStoreTest {
     }
 
     @Test
+    fun encryptedChunksRoundTripPublicPrivateAndLegacyPrivacyScopes() {
+        val archive = store(MemoryStorage())
+        val messages = listOf(
+            message(1L).copy(privateReaders = null),
+            message(2L).copy(privateReaders = emptyList()),
+            message(3L).copy(privateReaders = listOf("Azazel", "Alexander"))
+        )
+
+        assertTrue(archive.replace("privacy", messages))
+
+        assertEquals(messages, archive.readAll("privacy"))
+    }
+
+    @Test
     fun matchesPrefixVerifiesTheCommittedArchiveChunkByChunk() {
         val archive = store(MemoryStorage())
         val initial = (1L..65L).map(::message)
