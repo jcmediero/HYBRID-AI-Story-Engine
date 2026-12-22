@@ -35,6 +35,24 @@ class OrchestratorRecoveryPlannerTest {
     }
 
     @Test
+    fun boundedPlannerAdvancesPastIncompleteOnlyPageWithoutLosingLaterBacklog() {
+        val incomplete = (41L..52L).map {
+            RecoveryMessage(it, "assistant", "partial-$it", isIncomplete = true)
+        }
+
+        val batch = OrchestratorRecoveryPlanner.planBounded(
+            pendingPage = incomplete,
+            recentContextPage = emptyList(),
+            lastProcessedSequence = 40L,
+            pageHasMore = true
+        )
+
+        assertTrue(batch.pendingMessages.isEmpty())
+        assertEquals(52L, batch.nextCursor)
+        assertTrue(batch.hasMorePending)
+    }
+
+    @Test
     fun boundedPlannerNeverLeaksDifferentPrivateScopeFromRecentContext() {
         val pending = listOf(
             RecoveryMessage(51L, "user", "susurro", privateReaders = listOf("Alexander", "Azazel")),
