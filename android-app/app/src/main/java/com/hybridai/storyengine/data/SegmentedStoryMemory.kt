@@ -554,16 +554,32 @@ data class SegmentedStoryMemory(
          * size; bound only descriptive and auxiliary memory to protect device storage.
          */
         private fun retainDurableWorldEvents(blocks: List<StoryMemoryBlock>): List<StoryMemoryBlock> {
-            val durableEvents = blocks.filter { block ->
+            // De-duplicate before selecting the bounded supporting window so duplicate
+            // IDs cannot consume slots or cause a durable event to be inserted twice.
+            val uniqueBlocks = blocks.distinctBy { it.id }
+            fun isDurableWorldEvent(block: StoryMemoryBlock): Boolean =
                 block.category.trim().lowercase() in setOf("event", "chronology") &&
                     block.confidence.trim().lowercase() == "confirmed" &&
                     block.worldEvent?.isValidForCategory(block.category, block.confidence) == true &&
                     block.worldEvent.state in setOf("confirmed", "corrected", "cancelled")
+
+            val durableEvents = uniqueBlocks.filter(::isDurableWorldEvent)
+                .sortedWith(
+                    compareBy<StoryMemoryBlock> { it.worldEvent?.sourceSequence ?: Long.MAX_VALUE }
+                        .thenBy { it.worldEvent?.sourceOffset ?: Int.MAX_VALUE }
+                )
+            val retainedSupportingIds = uniqueBlocks.filterNot(::isDurableWorldEvent)
+                .takeLast(MAX_BLOCKS)
+                .mapTo(hashSetOf()) { it.id }
+
+            // Preserve the original slots of retained blocks. Only the durable-event
+            // values are reordered within their existing slots, giving them canonical
+            // chronology without shuffling the relative order of supporting memories.
+            val retainedSlots = uniqueBlocks.filter { isDurableWorldEvent(it) || it.id in retainedSupportingIds }
+            val orderedEvents = durableEvents.iterator()
+            return retainedSlots.map { block ->
+                if (isDurableWorldEvent(block)) orderedEvents.next() else block
             }
-            val boundedSupportingMemory = blocks.filterNot { it in durableEvents }.takeLast(MAX_BLOCKS)
-            return (boundedSupportingMemory + durableEvents)
-                .distinctBy { it.id }
-                .sortedBy { block -> block.worldEvent?.sourceSequence ?: Long.MAX_VALUE }
         }
 
         private val SPANISH_STOPWORDS = setOf(
