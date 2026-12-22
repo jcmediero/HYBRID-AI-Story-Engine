@@ -261,6 +261,30 @@ class NarratorHistoryPrivacyFilterTest {
     }
 
     @Test
+    fun deletingStoredPrivatePromptRemovesItsReplyEvenWithoutReconstructablePresence() {
+        val messages = listOf(
+            ChatMessage(
+                role = "user", text = "Azazel, aquello que te dije sigue en pie.",
+                privateReaders = listOf("Azazel"), sequence = 1L
+            ),
+            ChatMessage(
+                role = "assistant", text = "El pacto sigue oculto.",
+                privateReaders = listOf("Azazel"), sequence = 2L
+            ),
+            ChatMessage(
+                role = "user", text = "Belfish, informa sobre la frontera.",
+                privateReaders = emptyList(), sequence = 3L
+            )
+        )
+
+        val updated = NarratorHistoryPrivacyFilter.removeRepliesForDeletedUserMessage(
+            messages, deletedMessageIndex = 0, story = story
+        )
+
+        assertEquals(listOf(3L), updated.map { it.sequence })
+    }
+
+    @Test
     fun deletingPublicPromptDoesNotDeleteItsAssistantReply() {
         val messages = listOf(
             ChatMessage(role = "user", text = "Azazel, informa sobre la frontera."),
