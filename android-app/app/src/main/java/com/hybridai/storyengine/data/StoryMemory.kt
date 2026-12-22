@@ -204,7 +204,6 @@ data class StoryMemory(
                     temporalRecordValid &&
                     (!isPrivateBatch || (
                         category in setOf("relationship", "secret", "knowledge") &&
-                            knownBy != null &&
                             (0 until knownBy.length()).all {
                                 knownBy.optString(it).trim().lowercase() in authorizedPrivateReaders
                             } &&
