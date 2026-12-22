@@ -15,10 +15,12 @@ internal data class MessageArchiveManifest(
     val chunkIds: List<String>,
     val messageCount: Int,
     val nextSequence: Long,
+    val chunkFirstSequences: List<Long> = emptyList(),
+    val chunkLastSequences: List<Long> = emptyList(),
     val schemaVersion: Int = CURRENT_SCHEMA
 ) {
     init {
-        require(schemaVersion == CURRENT_SCHEMA) { "Unsupported message archive schema." }
+        require(schemaVersion in 1..CURRENT_SCHEMA) { "Unsupported message archive schema." }
         require(archiveId.isNotBlank()) { "Archive ID cannot be blank." }
         require(chunkIds.none { it.isBlank() }) { "Chunk IDs cannot be blank." }
         require(chunkIds.distinct().size == chunkIds.size) { "Chunk IDs must be unique." }
@@ -26,6 +28,21 @@ internal data class MessageArchiveManifest(
         require(nextSequence >= 0L) { "Next sequence cannot be negative." }
         require((messageCount == 0) == chunkIds.isEmpty()) {
             "Empty archives must not reference chunks, and non-empty archives must reference chunks."
+        }
+        require(chunkFirstSequences.isEmpty() == chunkLastSequences.isEmpty()) {
+            "Archive chunk range index must contain both first and last sequences."
+        }
+        require(chunkFirstSequences.isEmpty() || chunkFirstSequences.size == chunkIds.size) {
+            "Archive chunk range index does not match its chunk list."
+        }
+        require(chunkLastSequences.isEmpty() || chunkLastSequences.size == chunkIds.size) {
+            "Archive chunk range index does not match its chunk list."
+        }
+        require(chunkFirstSequences.zip(chunkLastSequences).all { (first, last) ->
+            first > 0L && last >= first
+        }) { "Archive chunk sequence ranges are invalid." }
+        require(chunkLastSequences.zipWithNext().all { (a, b) -> a < b }) {
+            "Archive chunk sequence ranges must be strictly increasing."
         }
     }
 
@@ -39,12 +56,20 @@ internal data class MessageArchiveManifest(
             val chunkIds = (0 until chunks.length()).map { index ->
                 chunks.getString(index)
             }
+            val first = json.optJSONArray("chunkFirstSequences")
+            val last = json.optJSONArray("chunkLastSequences")
             return MessageArchiveManifest(
                 schemaVersion = json.getInt("schema"),
                 archiveId = json.getString("archiveId"),
                 chunkIds = chunkIds,
                 messageCount = json.getInt("messageCount"),
-                nextSequence = json.getLong("nextSequence")
+                nextSequence = json.getLong("nextSequence"),
+                chunkFirstSequences = first?.let { values ->
+                    (0 until values.length()).map(values::getLong)
+                }.orEmpty(),
+                chunkLastSequences = last?.let { values ->
+                    (0 until values.length()).map(values::getLong)
+                }.orEmpty()
             )
         }
     }
@@ -55,6 +80,8 @@ internal data class MessageArchiveManifest(
         .put("chunks", JSONArray().also { array -> chunkIds.forEach(array::put) })
         .put("messageCount", messageCount)
         .put("nextSequence", nextSequence)
+        .put("chunkFirstSequences", JSONArray().also { array -> chunkFirstSequences.forEach(array::put) })
+        .put("chunkLastSequences", JSONArray().also { array -> chunkLastSequences.forEach(array::put) })
         .toString()
 }
 
@@ -144,6 +171,14 @@ internal object MessageArchiveLayout {
         requireChronological(flattened)
         require((flattened.lastOrNull()?.sequence ?: 0L) <= manifest.nextSequence) {
             "Archive sequence counter is behind its newest message."
+        }
+        if (manifest.chunkFirstSequences.isNotEmpty()) {
+            require(manifest.chunkFirstSequences == chunks.map { it.first().sequence }) {
+                "Archive chunk first-sequence index does not match stored messages."
+            }
+            require(manifest.chunkLastSequences == chunks.map { it.last().sequence }) {
+                "Archive chunk last-sequence index does not match stored messages."
+            }
         }
         return flattened
     }
