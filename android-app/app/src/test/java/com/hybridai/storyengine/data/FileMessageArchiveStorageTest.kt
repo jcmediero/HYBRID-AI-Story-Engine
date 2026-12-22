@@ -154,9 +154,9 @@ class FileMessageArchiveStorageTest {
             }
         }
 
-        writers.forEach(Thread::start)
+        writers.forEach { it.start() }
         start.countDown()
-        writers.forEach(Thread::join)
+        writers.forEach { it.join() }
         failure.get()?.let { throw AssertionError("Concurrent archive write failed.", it) }
 
         val reopened = FileMessageArchiveStorage(directory)
