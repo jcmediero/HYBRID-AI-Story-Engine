@@ -51,6 +51,18 @@ class EncryptedMessageArchiveStoreTest {
     )
 
     @Test
+    fun replaceRemovesLegacyFullHistoryBlobAfterManifestPublication() {
+        val storage = MemoryStorage()
+        val archive = store(storage)
+        storage.values["messages_story"] = "cipher:legacy-history"
+
+        assertTrue(archive.replace("story", (1L..4L).map(::message)))
+
+        assertNull(storage.getString("messages_story"))
+        assertEquals((1L..4L).toList(), archive.readAll("story")!!.map { it.sequence })
+    }
+
+    @Test
     fun replaceAndReadAllPreservesEveryMessage() {
         val storage = MemoryStorage()
         val archive = store(storage)
