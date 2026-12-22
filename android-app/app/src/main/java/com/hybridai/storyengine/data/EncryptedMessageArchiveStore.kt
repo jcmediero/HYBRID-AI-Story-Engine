@@ -8,6 +8,9 @@ import java.util.UUID
 /** Minimal atomic key/value contract so archive failure semantics can be JVM-tested. */
 internal interface MessageArchiveStorage {
     fun getString(key: String): String?
+    fun getLong(key: String, defaultValue: Long = 0L): Long
+    fun getInt(key: String, defaultValue: Int = 0): Int
+    fun getBoolean(key: String, defaultValue: Boolean = false): Boolean
     fun commit(updates: Map<String, Any>, removals: Set<String> = emptySet()): Boolean
     fun keysWithPrefix(prefix: String): Set<String>
 }
@@ -16,6 +19,15 @@ internal class SharedPreferencesMessageArchiveStorage(
     private val preferences: SharedPreferences
 ) : MessageArchiveStorage {
     override fun getString(key: String): String? = preferences.getString(key, null)
+
+    override fun getLong(key: String, defaultValue: Long): Long =
+        preferences.getLong(key, defaultValue)
+
+    override fun getInt(key: String, defaultValue: Int): Int =
+        preferences.getInt(key, defaultValue)
+
+    override fun getBoolean(key: String, defaultValue: Boolean): Boolean =
+        preferences.getBoolean(key, defaultValue)
 
     override fun commit(updates: Map<String, Any>, removals: Set<String>): Boolean {
         val editor = preferences.edit()
