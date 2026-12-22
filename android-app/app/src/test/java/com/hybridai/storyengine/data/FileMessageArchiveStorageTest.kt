@@ -12,6 +12,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicReference
 
 class FileMessageArchiveStorageTest {
     @get:Rule
@@ -127,6 +129,44 @@ class FileMessageArchiveStorageTest {
             fail("A string must not be silently accepted as a numeric sequence counter.")
         } catch (expected: IllegalStateException) {
             assertTrue(expected.message.orEmpty().contains("type mismatch"))
+        }
+    }
+
+
+    @Test
+    fun separateInstancesSerializeConcurrentTransactionsInTheSameDirectory() {
+        val directory = temporaryFolder.newFolder("shared-archive")
+        val first = FileMessageArchiveStorage(directory)
+        val second = FileMessageArchiveStorage(directory)
+        val start = CountDownLatch(1)
+        val failure = AtomicReference<Throwable?>(null)
+        val writers = listOf(first, second).mapIndexed { writerIndex, storage ->
+            Thread {
+                try {
+                    start.await()
+                    repeat(40) { index ->
+                        val key = "writer_${writerIndex}_$index"
+                        check(storage.commit(mapOf(key to "value-$writerIndex-$index")))
+                    }
+                } catch (error: Throwable) {
+                    failure.compareAndSet(null, error)
+                }
+            }
+        }
+
+        writers.forEach(Thread::start)
+        start.countDown()
+        writers.forEach(Thread::join)
+        failure.get()?.let { throw AssertionError("Concurrent archive write failed.", it) }
+
+        val reopened = FileMessageArchiveStorage(directory)
+        repeat(2) { writerIndex ->
+            repeat(40) { index ->
+                assertEquals(
+                    "value-$writerIndex-$index",
+                    reopened.getString("writer_${writerIndex}_$index")
+                )
+            }
         }
     }
 
