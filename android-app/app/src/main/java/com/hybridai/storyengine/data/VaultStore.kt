@@ -265,13 +265,26 @@ class VaultStore(context: Context) {
     }
 
     /** Clear pending only when this exact generation still owns the update. */
-    fun completeMemoryUpdate(ticket: MemoryUpdateTicket): Boolean = synchronized(memoryUpdateLock) {
+    fun completeMemoryUpdate(
+        ticket: MemoryUpdateTicket,
+        recoveryCursor: Long? = null,
+        pendingAfterCommit: Boolean = false
+    ): Boolean = synchronized(memoryUpdateLock) {
         val current = readMemoryUpdateState(ticket.storyId)
         if (!MemoryUpdateLedger.isCurrent(current, ticket)) return@synchronized false
-        val next = MemoryUpdateLedger.complete(current, ticket)
-        preferences.edit()
+        val previousCursor = preferences.getLong("orchestrator_recovery_cursor_${ticket.storyId}", 0L)
+        if (recoveryCursor != null) {
+            require(recoveryCursor >= previousCursor) {
+                "El cursor de recuperación no puede retroceder."
+            }
+        }
+        val next = MemoryUpdateLedger.complete(current, ticket, pendingAfterCommit)
+        val editor = preferences.edit()
             .putBoolean("memory_update_pending_${ticket.storyId}", next.pending)
-            .commit()
+        if (recoveryCursor != null) {
+            editor.putLong("orchestrator_recovery_cursor_${ticket.storyId}", recoveryCursor)
+        }
+        editor.commit()
     }
 
     /**
