@@ -94,7 +94,7 @@ internal object NarratorTurnControlContextBuilder {
     // Only player-authored, explicit first-person scene statements establish the
     // active location. NPC whereabouts and narrator claims cannot move this anchor.
     private val EXPLICIT_SCENE_ANCHOR_PATTERN = Regex(
-        """(?:^|[.!?]\s+)(?:ahora\s+)?(?:estamos|nos\s+encontramos|nos\s+hallamos)\s+(?:en|dentro\s+de|dentro\s+del|dentro\s+de\s+la)\s+([^.!?;]+)"""
+        """(?:^|[.!?]\s+)(?:ahora\s+)?(?:estoy|estamos|me\s+encuentro|nos\s+encontramos|me\s+hallo|nos\s+hallamos)\s+(?:en|dentro\s+de|dentro\s+del|dentro\s+de\s+la)\s+([^.!?;]+)"""
     )
     private val LEADING_LOCATION_ARTICLE_PATTERN = Regex("^(?:el|la|los|las|un|una|unos|unas)\\s+")
     private val DIACRITICS_PATTERN = Regex("\\p{Mn}+")
@@ -597,11 +597,28 @@ internal object NarratorTurnControlContextBuilder {
             playerInputs += PlayerInput(currentText, nextSequence)
         }
 
-        val activeSceneAnchor = latestExplicitSceneAnchor(playerInputs)
+        val orderedPlayerInputs = playerInputs.sortedBy { it.sequence }
+        val activeSceneAnchor = latestExplicitSceneAnchor(orderedPlayerInputs)
         val presence = linkedMapOf<String, Boolean>()
         val presenceSequence = linkedMapOf<String, Long>()
         val pendingSummons = linkedSetOf<String>()
-        playerInputs.forEach { input ->
+        var previousSceneLocation: String? = null
+        orderedPlayerInputs.forEach { input ->
+            val sceneLocation = explicitSceneLocation(input.text)
+            if (sceneLocation != null) {
+                val previousLocation = previousSceneLocation
+                if (previousLocation != null && !sameLocation(previousLocation, sceneLocation)) {
+                    // A confirmed player scene transition invalidates old NPC presence.
+                    // Characters can re-enter only through a new explicit statement or
+                    // a validated arrival into the new active scene.
+                    prepared.forEach { item ->
+                        presence[item.character.id] = false
+                        presenceSequence[item.character.id] = input.sequence
+                    }
+                    pendingSummons.clear()
+                }
+                previousSceneLocation = sceneLocation
+            }
             val normalized = normalize(input.text)
             val summonedIds = explicitlySummonedCharacterIds(normalized, prepared) +
                 explicitlyVocativeSummonCharacterIds(normalized, prepared)
@@ -669,13 +686,9 @@ internal object NarratorTurnControlContextBuilder {
                     }
                     // Physical arrival is not enough: its destination must match
                     // the latest independently established player-authored scene.
-                    "arrived" -> when {
-                        event.scenePresence == "absent" -> false
-                        event.scenePresence != "present" -> null
-                        activeSceneAnchor == null -> null
-                        sameLocation(event.destination, activeSceneAnchor.location) -> true
-                        else -> false
-                    }
+                    "arrived" -> event.scenePresence == "present" &&
+                        activeSceneAnchor != null &&
+                        sameLocation(event.destination, activeSceneAnchor.location)
                     "travelling" -> when {
                         event.scenePresence == "absent" -> false
                         event.scenePresence != "present" -> null
@@ -831,19 +844,18 @@ internal object NarratorTurnControlContextBuilder {
         )
     }
 
-    private fun latestExplicitSceneAnchor(inputs: List<PlayerInput>): SceneAnchor? =
-        inputs.asSequence()
-            .sortedBy { it.sequence }
-            .mapNotNull { input ->
-                EXPLICIT_SCENE_ANCHOR_PATTERN.findAll(normalize(input.text))
-                    .lastOrNull()
-                    ?.groupValues
-                    ?.getOrNull(1)
-                    ?.let(::normalizeLocation)
-                    ?.takeIf { it.isNotBlank() && it.length <= 100 }
-                    ?.let { SceneAnchor(input.sequence, it) }
-            }
+    private fun explicitSceneLocation(text: String): String? =
+        EXPLICIT_SCENE_ANCHOR_PATTERN.findAll(normalize(text))
             .lastOrNull()
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.let(::normalizeLocation)
+            ?.takeIf { it.isNotBlank() && it.length <= 100 }
+
+    private fun latestExplicitSceneAnchor(inputs: List<PlayerInput>): SceneAnchor? =
+        inputs.mapNotNull { input ->
+            explicitSceneLocation(input.text)?.let { SceneAnchor(input.sequence, it) }
+        }.lastOrNull()
 
     private fun normalizeLocation(value: String): String =
         LEADING_LOCATION_ARTICLE_PATTERN.replaceFirst(
