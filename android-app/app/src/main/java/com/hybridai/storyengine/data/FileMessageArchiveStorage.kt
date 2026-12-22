@@ -106,8 +106,14 @@ internal class FileMessageArchiveStorage(
         } catch (_: Exception) {
             return@synchronized false
         }
+        // Keep the durable journal whenever applying any entry fails. A later
+        // read/write must retry recovery before exposing archive values.
         runCatching { applyJournal(journal) }
-        if (journalFile.exists()) runCatching { journalFile.delete() }
+            .onSuccess {
+                check(!journalFile.exists() || journalFile.delete()) {
+                    "Could not clear the committed archive transaction journal."
+                }
+            }
         true
     }
 
