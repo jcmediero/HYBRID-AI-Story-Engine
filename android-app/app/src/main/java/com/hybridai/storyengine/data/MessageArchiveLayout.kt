@@ -65,6 +65,14 @@ internal data class MessageArchivePage(
     val totalCount: Int
 )
 
+/** Bounded chronological slice beginning immediately after a durable recovery cursor. */
+internal data class MessageArchiveCursorPage(
+    val messages: List<ChatMessage>,
+    val hasMore: Boolean,
+    val totalCount: Int,
+    val newestSequence: Long
+)
+
 /**
  * Pure archive layout rules shared by the encrypted VaultStore and JVM tests.
  * Storage and cryptography stay outside this class so page logic is deterministic.
