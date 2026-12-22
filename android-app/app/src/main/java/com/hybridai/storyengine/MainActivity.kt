@@ -432,9 +432,20 @@ class MainActivity : FragmentActivity() {
                     vault.beginMemoryUpdate(story.id)
                 }
                 if (plan.pendingMessages.isEmpty()) {
-                    withContext(Dispatchers.IO) { vault.completeMemoryUpdate(ticket) }
+                    val completed = withContext(Dispatchers.IO) {
+                        vault.completeMemoryUpdate(
+                            ticket = ticket,
+                            recoveryCursor = plan.nextCursor,
+                            pendingAfterCommit = plan.hasMorePending
+                        )
+                    }
+                    continueRecoveryAfterRun = completed && plan.hasMorePending
                     if (activeStory?.id == story.id) {
-                        notice = "La memoria de esta historia está sincronizada."
+                        notice = if (plan.hasMorePending) {
+                            "Omitiendo fragmentos incompletos del Narrador y continuando la recuperación…"
+                        } else {
+                            "La memoria de esta historia está sincronizada."
+                        }
                     }
                     return@launch
                 }
