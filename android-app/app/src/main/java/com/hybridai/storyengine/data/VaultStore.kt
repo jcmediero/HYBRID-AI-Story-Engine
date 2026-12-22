@@ -101,6 +101,13 @@ data class OrchestratorRecoverySnapshot(
     val pendingFlag: Boolean
 )
 
+/** Small recovery state that does not materialize the message archive. */
+data class OrchestratorRecoveryState(
+    val recoveryCursor: Long,
+    val pendingFlag: Boolean,
+    val privacyScopeMigrationComplete: Boolean
+)
+
 /** Consistent in-memory view of one story's canonical knowledge documents. */
 data class StoryKnowledgeSnapshot(
     val storyMemory: StoryMemory,
@@ -682,7 +689,27 @@ class VaultStore(context: Context) {
     fun readOrchestratorRecoveryCursor(storyId: String): Long =
         preferences.getLong("orchestrator_recovery_cursor_$storyId", 0L)
 
-    /** Read one consistent, per-story recovery snapshot for process-resume handling. */
+    /** Read only recovery metadata; message pages are fetched separately from the archive. */
+    fun readOrchestratorRecoveryState(storyId: String): OrchestratorRecoveryState =
+        synchronized(memoryUpdateLock) {
+            OrchestratorRecoveryState(
+                recoveryCursor = preferences.getLong("orchestrator_recovery_cursor_$storyId", 0L),
+                pendingFlag = readMemoryUpdateState(storyId).pending,
+                privacyScopeMigrationComplete = preferences.getBoolean(
+                    "privacy_scope_migration_complete_$storyId", false
+                )
+            )
+        }
+
+    /** Mark the one-time legacy privacy classification only after its archive write succeeds. */
+    fun markPrivacyScopeMigrationComplete(storyId: String): Boolean =
+        synchronized(memoryUpdateLock) {
+            preferences.edit()
+                .putBoolean("privacy_scope_migration_complete_$storyId", true)
+                .commit()
+        }
+
+    /** Read one consistent, per-story recovery snapshot for legacy callers. */
     fun readOrchestratorRecoverySnapshot(storyId: String): OrchestratorRecoverySnapshot =
         synchronized(memoryUpdateLock) {
             OrchestratorRecoverySnapshot(
