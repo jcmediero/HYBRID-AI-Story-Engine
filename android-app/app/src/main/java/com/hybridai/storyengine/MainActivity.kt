@@ -1045,6 +1045,28 @@ class MainActivity : FragmentActivity() {
                 }
                 // Filter private dialogue once, before both history injection and follow-up
                 // anchoring. This prevents a second context path from bypassing the filter.
+                val privateScopeForTurn = if (addUserMessage || replayExistingUserTurn) {
+                    NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+                        characters = story.characters,
+                        history = historyBeforeCurrentTurn,
+                        currentAction = rawCurrentTurnInput,
+                        rawCurrentInput = rawCurrentTurnInput,
+                        worldEventBlocks = memoryArchiveForTurn.blocks
+                    )
+                } else {
+                    updated.lastOrNull { it.role == "user" }?.privateReaders
+                        ?: NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+                            characters = story.characters,
+                            history = updated,
+                            currentAction = sceneControlInput,
+                            rawCurrentInput = sceneControlInput,
+                            worldEventBlocks = memoryArchiveForTurn.blocks
+                        )
+                }
+                if ((addUserMessage || replayExistingUserTurn) && updated.lastOrNull()?.role == "user") {
+                    updated = updated.dropLast(1) + updated.last().copy(privateReaders = privateScopeForTurn)
+                    persist(updated, story)
+                }
                 val privacyFilteredHistory = if (isOpening) emptyList() else NarratorHistoryPrivacyFilter.filter(
                     messages = historyBeforeCurrentTurn,
                     story = story,
@@ -1469,7 +1491,8 @@ class MainActivity : FragmentActivity() {
                             text = part.text,
                             segmentKind = part.kind,
                             speakerName = part.speakerName,
-                            speakerId = part.speakerId
+                            speakerId = part.speakerId,
+                            privateReaders = privateScopeForTurn
                         )
                     },
                     story
