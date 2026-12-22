@@ -1439,9 +1439,7 @@ class SegmentedStoryMemoryTest {
             supporting[2], event("event-2", 2L)
         ) + supporting.drop(3)
 
-        val memory = SegmentedStoryMemory(blocks = mixed).upsert(
-            StoryMemoryBlock(id = "trigger", category = "plot", title = "Disparador", content = "Nuevo detalle")
-        )
+        val memory = SegmentedStoryMemory(blocks = mixed).upsert(event("event-4", 4L))
 
         val events = memory.blocks.filter { it.category == "event" }
         val retainedSupport = memory.blocks.filter { it.category == "plot" && it.id.startsWith("support-") }
