@@ -366,6 +366,26 @@ class MainActivity : FragmentActivity() {
                 ) return@launch
 
                 val recoveryMessages = projectOrchestratorRecoveryMessages(snapshot.messages, story)
+                // One-time compatibility migration: classify legacy messages with
+                // the established evidence-based projection, then persist each
+                // message's exact reader set so future turns need no prefix replay.
+                if (snapshot.messages.any { it.privateReaders == null }) {
+                    val readersBySequence = recoveryMessages.associate { projected ->
+                        projected.sequence to projected.privateReaders
+                            .filterNot { it.equals(story.characterName, ignoreCase = true) }
+                    }
+                    val classifiedHistory = snapshot.messages.map { message ->
+                        if (message.privateReaders != null) message
+                        else message.copy(
+                            privateReaders = readersBySequence[message.sequence].orEmpty()
+                        )
+                    }
+                    withContext(Dispatchers.IO) {
+                        messagePersistenceQueue.execute(story.id) {
+                            vault.writeArchivedMessages(story.id, classifiedHistory)
+                        }
+                    }
+                }
                 if (!OrchestratorRecoveryPlanner.hasPendingRecovery(
                         recoveryMessages, snapshot.recoveryCursor, snapshot.pendingFlag
                     )
