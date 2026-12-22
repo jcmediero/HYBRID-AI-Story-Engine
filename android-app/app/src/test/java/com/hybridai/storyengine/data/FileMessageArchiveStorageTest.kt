@@ -10,6 +10,8 @@ import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 
 class FileMessageArchiveStorageTest {
     @get:Rule
@@ -90,6 +92,29 @@ class FileMessageArchiveStorageTest {
         assertFalse(reopened.keysWithPrefix("obsolete_key").isNotEmpty())
     }
 
+
+    @Test
+    fun failedJournalApplicationKeepsJournalForNextReadRecovery() {
+        val directory = temporaryFolder.newFolder("archive")
+        val key = "messages_chunk_story_blocked"
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(key.toByteArray(StandardCharsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val blockedTarget = directory.resolve("$digest.entry")
+        assertTrue(blockedTarget.mkdir())
+        assertTrue(blockedTarget.resolve("blocker").writeText("prevent replacement").let { true })
+
+        val storage = FileMessageArchiveStorage(directory)
+        // The journal is durable, but applying its entry fails because the target
+        // is a non-empty directory. The transaction must remain recoverable.
+        assertTrue(storage.commit(mapOf(key to "cipher:recovered")))
+        assertTrue(directory.resolve("transaction.json").isFile)
+
+        blockedTarget.deleteRecursively()
+        val reopened = FileMessageArchiveStorage(directory)
+        assertEquals("cipher:recovered", reopened.getString(key))
+        assertFalse(directory.resolve("transaction.json").exists())
+    }
 
     @Test
     fun typedMetadataReadRejectsUnexpectedStoredType() {
