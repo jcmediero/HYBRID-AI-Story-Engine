@@ -141,7 +141,7 @@ class EncryptedMessageArchiveStoreTest {
     }
 
     @Test
-    fun cursorNearArchiveTailDoesNotDecryptEarlierUnrelatedChunks() {
+    fun cursorFarBehindArchiveDoesNotDecryptUnrelatedChunks() {
         val storage = MemoryStorage()
         val archive = store(storage)
         assertTrue(archive.replace("story", (1L..305L).map(::message)))
