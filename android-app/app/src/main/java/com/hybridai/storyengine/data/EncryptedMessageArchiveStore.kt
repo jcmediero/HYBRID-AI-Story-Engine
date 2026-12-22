@@ -106,19 +106,22 @@ internal class EncryptedMessageArchiveStore(
         require(afterSequence >= 0L) { "Recovery cursor cannot be negative." }
         require(limit > 0) { "Cursor page limit must be positive." }
         val manifest = readManifest(storyId) ?: return null
-        val newestFirst = mutableListOf<ChatMessage>()
+        val selected = mutableListOf<ChatMessage>()
         var hasMore = false
-        for (chunkId in manifest.chunkIds.asReversed()) {
+        // Walk from oldest to newest so this returns the next pending batch,
+        // never the newest batch at the expense of unprocessed earlier messages.
+        for (chunkId in manifest.chunkIds) {
             val chunk = readChunk(storyId, chunkId)
-            val eligible = chunk.filter { it.sequence > afterSequence }
-            newestFirst += eligible.asReversed()
-            if (newestFirst.size > limit) {
-                hasMore = true
-                break
+            for (message in chunk) {
+                if (message.sequence <= afterSequence) continue
+                if (selected.size == limit) {
+                    hasMore = true
+                    break
+                }
+                selected += message
             }
-            if (chunk.firstOrNull()?.sequence?.let { it <= afterSequence } == true) break
+            if (hasMore) break
         }
-        val selected = newestFirst.takeLast(limit).asReversed()
         return MessageArchiveCursorPage(
             messages = selected,
             hasMore = hasMore,
