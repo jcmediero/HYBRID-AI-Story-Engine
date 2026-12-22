@@ -51,6 +51,67 @@ internal object OrchestratorRecoveryPlanner {
         return pendingFlag || messages.any { !it.isIncomplete && it.sequence > lastProcessedSequence }
     }
 
+    /**
+     * Plans from an already bounded cursor page plus an independent recent page.
+     * The two inputs must remain separate: a recent page can contain newer messages
+     * than an old pending cursor and must never displace the oldest unprocessed work.
+     */
+    fun planBounded(
+        pendingPage: List<RecoveryMessage>,
+        recentContextPage: List<RecoveryMessage>,
+        lastProcessedSequence: Long,
+        pageHasMore: Boolean,
+        maxBatchSize: Int = 2,
+        maxBatchChars: Int = 1600,
+        recentContextSize: Int = 6
+    ): OrchestratorRecoveryBatch {
+        require(lastProcessedSequence >= 0L) { "El cursor no puede ser negativo." }
+        require(maxBatchSize > 0) { "El tamaño del lote debe ser positivo." }
+        require(maxBatchChars > 0) { "El presupuesto de caracteres debe ser positivo." }
+        require(recentContextSize > 0) { "El contexto reciente debe ser positivo." }
+
+        val orderedPending = pendingPage.sortedBy { it.sequence }
+        require(orderedPending.all { it.sequence > lastProcessedSequence }) {
+            "La página pendiente contiene mensajes anteriores o iguales al cursor."
+        }
+        require(orderedPending.zipWithNext().all { (a, b) -> a.sequence < b.sequence }) {
+            "Las secuencias pendientes deben ser únicas."
+        }
+        val completePending = orderedPending.filterNot { it.isIncomplete }
+        val batch = mutableListOf<RecoveryMessage>()
+        var batchChars = 0
+        for (message in completePending) {
+            if (batch.size >= maxBatchSize) break
+            if (batch.isNotEmpty() && privacyKey(message) != privacyKey(batch.first())) break
+            val messageChars = message.toOrchestratorTranscript().length
+            if (batch.isNotEmpty() && batchChars + messageChars > maxBatchChars) break
+            batch += message
+            batchChars += messageChars
+            if (batchChars >= maxBatchChars) break
+        }
+
+        val batchScope = batch.firstOrNull()?.let(::privacyKey).orEmpty()
+        val safeRecent = recentContextPage
+            .asSequence()
+            .filterNot { it.isIncomplete }
+            .sortedBy { it.sequence }
+            .takeLast(recentContextSize)
+            .filter { message ->
+                val scope = privacyKey(message)
+                scope.isEmpty() || (batchScope.isNotEmpty() && scope == batchScope)
+            }
+            .toList()
+        return OrchestratorRecoveryBatch(
+            pendingMessages = batch,
+            recentContext = safeRecent,
+            nextCursor = batch.lastOrNull()?.sequence ?: lastProcessedSequence,
+            hasMorePending = pageHasMore || completePending.size > batch.size
+        )
+    }
+
+    private fun privacyKey(message: RecoveryMessage): Set<String> =
+        message.privateReaders.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
+
     fun plan(
         messages: List<RecoveryMessage>,
         lastProcessedSequence: Long,
