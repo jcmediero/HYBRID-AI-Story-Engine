@@ -1403,4 +1403,93 @@ class NarratorTurnControlContextBuilderTest {
         assertTrue(names.contains("Murray"))
     }
 
+
+    @Test
+    fun sharedSceneProjectionMatchesIndependentProjectionForPresencePrivacyAndDirectives() {
+        val history = listOf(
+            ChatMessage(sequence = 1L, role = "user", text = "Estamos en la sala del trono."),
+            ChatMessage(sequence = 2L, role = "user", text = "Necesito que traigas a Liana."),
+            ChatMessage(sequence = 3L, role = "assistant", text = "Liana entra en la sala del trono.")
+        )
+        val arrivalText = "Liana entra en la sala del trono."
+        val arrival = StoryMemoryBlock(
+            id = "liana-arrival-shared-projection",
+            category = "location",
+            owner = "Liana",
+            title = "Llegada de Liana",
+            content = arrivalText,
+            worldEvent = WorldEventRecord(
+                sourceSequence = 3L,
+                sourceRole = "narrator",
+                state = "arrived",
+                destination = "sala del trono",
+                scenePresence = "present",
+                evidence = arrivalText
+            )
+        )
+        val worldEvents = listOf(arrival)
+        val action = "Liana, en privado, necesito hablar contigo."
+        val projection = NarratorTurnControlContextBuilder.createSceneProjection(
+            characters = characters,
+            history = history,
+            currentAction = action,
+            rawCurrentInput = action,
+            worldEventBlocks = worldEvents
+        )
+
+        val independentSceneNames = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = history,
+            currentAction = action,
+            rawCurrentInput = action,
+            worldEventBlocks = worldEvents
+        )
+        val sharedSceneNames = NarratorTurnControlContextBuilder.sceneCharacterNames(
+            characters = characters,
+            history = history,
+            currentAction = action,
+            rawCurrentInput = action,
+            worldEventBlocks = worldEvents,
+            sceneProjection = projection
+        )
+        assertEquals(independentSceneNames, sharedSceneNames)
+
+        val independentPrivateTargets = NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+            characters = characters,
+            history = history,
+            currentAction = action,
+            rawCurrentInput = action,
+            worldEventBlocks = worldEvents
+        )
+        val sharedPrivateTargets = NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+            characters = characters,
+            history = history,
+            currentAction = action,
+            rawCurrentInput = action,
+            worldEventBlocks = worldEvents,
+            sceneProjection = projection
+        )
+        assertEquals(independentPrivateTargets, sharedPrivateTargets)
+        assertEquals(listOf("Liana"), sharedPrivateTargets)
+
+        val independentDirective = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = history,
+            currentAction = action,
+            rawCurrentInput = action,
+            privateInteractionRecipients = independentPrivateTargets,
+            worldEventBlocks = worldEvents
+        )
+        val sharedDirective = NarratorTurnControlContextBuilder.build(
+            characters = characters,
+            history = history,
+            currentAction = action,
+            rawCurrentInput = action,
+            privateInteractionRecipients = sharedPrivateTargets,
+            worldEventBlocks = worldEvents,
+            sceneProjection = projection
+        )
+        assertEquals(independentDirective, sharedDirective)
+    }
+
 }
