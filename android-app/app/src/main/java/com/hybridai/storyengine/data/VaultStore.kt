@@ -617,87 +617,15 @@ class VaultStore(context: Context) {
         invalidateMemoryUpdate: Boolean,
         durable: Boolean = false
     ): List<ChatMessage> {
-        val encoded = preferences.getString("messages_$storyId", null)
-        val existing = encoded?.let {
-            runCatching { JSONArray(decrypt(it)) }.getOrNull()
-        }
-        val knownSequences = mutableMapOf<String, Long>()
-        if (existing != null) {
-            for (index in 0 until existing.length()) {
-                val item = existing.getJSONObject(index)
-                val id = item.optString("id")
-                val sequence = item.optLong("sequence", 0L)
-                if (id.isNotBlank() && sequence > 0L) knownSequences[id] = sequence
-            }
-        }
-        var next = preferences.getLong("message_sequence_counter_$storyId", 0L)
-        next = maxOf(
-            next,
-            knownSequences.values.maxOrNull() ?: 0L,
-            messages.maxOfOrNull { it.sequence } ?: 0L
+        // All write entry points must publish through the encrypted archive. The
+        // archive transaction is synchronous and durable for both normal and
+        // explicit durable writes; keeping a separate SharedPreferences-only path
+        // would let the compatibility blob diverge from the authoritative manifest.
+        return writeArchivedMessages(
+            storyId = storyId,
+            messages = messages,
+            invalidateMemoryUpdate = invalidateMemoryUpdate
         )
-        val usedSequences = mutableSetOf<Long>()
-        val assigned = messages.map { message ->
-            // Existing UUID identity is authoritative. A restored undo message may
-            // carry its original sequence even though it is no longer in current storage.
-            val stable = knownSequences[message.id] ?: message.sequence.takeIf { it > 0L }
-            val sequence = if (stable != null && usedSequences.add(stable)) {
-                stable
-            } else {
-                check(next < Long.MAX_VALUE) { "Se agotó la secuencia de mensajes de esta historia." }
-                next += 1L
-                while (!usedSequences.add(next)) {
-                    check(next < Long.MAX_VALUE) { "Se agotó la secuencia de mensajes de esta historia." }
-                    next += 1L
-                }
-                next
-            }
-            message.copy(sequence = sequence)
-        }
-        val array = JSONArray()
-        assigned.forEach { message ->
-            array.put(JSONObject()
-                .put("id", message.id)
-                .put("role", message.role)
-                .put("text", message.text)
-                .put("timestamp", message.timestamp)
-                .put("isIncomplete", message.isIncomplete)
-                .put("segmentKind", message.segmentKind)
-                .put("speakerName", message.speakerName)
-                .put("speakerId", message.speakerId)
-                .put("sequence", message.sequence))
-        }
-        val editor = preferences.edit()
-            .putString("messages_$storyId", encrypt(array.toString()))
-            .putLong("message_sequence_counter_$storyId", maxOf(next, assigned.maxOfOrNull { it.sequence } ?: 0L))
-            .putInt("message_sequence_schema_$storyId", 1)
-        if (invalidateMemoryUpdate) {
-            val (nextState, _) = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId))
-            editor.putLong("memory_update_generation_$storyId", nextState.generation)
-                .putBoolean("memory_update_pending_$storyId", true)
-                .putLong("orchestrator_recovery_cursor_$storyId", 0L)
-            if (!editor.commit()) {
-                // Preserve retryability if the atomic disk write fails.
-                preferences.edit()
-                    .putString("messages_$storyId", encrypt(array.toString()))
-                    .putLong("message_sequence_counter_$storyId", maxOf(next, assigned.maxOfOrNull { it.sequence } ?: 0L))
-                    .putInt("message_sequence_schema_$storyId", 1)
-                    .putLong("memory_update_generation_$storyId", nextState.generation)
-                    .putBoolean("memory_update_pending_$storyId", true)
-                    .putLong("orchestrator_recovery_cursor_$storyId", 0L)
-                    .apply()
-            }
-        } else if (durable) {
-            if (!editor.commit()) {
-                // Best-effort fallback is retained, but callers are told the durable
-                // write did not complete and must not report it as confirmed.
-                editor.apply()
-                throw IllegalStateException("No se pudo confirmar en disco el historial de la historia.")
-            }
-        } else {
-            editor.apply()
-        }
-        return assigned
     }
 
     fun readOrchestratorRecoveryCursor(storyId: String): Long =
