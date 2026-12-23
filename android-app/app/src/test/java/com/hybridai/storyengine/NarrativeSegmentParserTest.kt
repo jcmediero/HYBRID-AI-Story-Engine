@@ -348,4 +348,20 @@ class NarrativeSegmentParserTest {
         assertEquals(listOf("az-id", "bel-id"), parts.map { it.speakerId })
     }
 
+
+    @Test
+    fun newSpeakerMarkerRecoversWhenPreviousDialogueMarkerWasNotClosed() {
+        val parts = splitNarrativeSegments(
+            "[[D:Liana]]La frontera sigue en pie. [[D:Murray]]He revisado cada puesto.[[/D]]"
+        )
+
+        assertEquals(2, parts.size)
+        assertEquals(ChatSegmentKind.CHARACTER_DIALOGUE.key, parts[0].kind)
+        assertEquals("Liana", parts[0].speakerName)
+        assertEquals("La frontera sigue en pie.", parts[0].text)
+        assertEquals(ChatSegmentKind.CHARACTER_DIALOGUE.key, parts[1].kind)
+        assertEquals("Murray", parts[1].speakerName)
+        assertEquals("He revisado cada puesto.", parts[1].text)
+    }
+
 }
