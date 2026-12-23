@@ -67,7 +67,7 @@ internal object StoryDeletionProjection {
         stories.filterNot { it.id == deletedStoryId }
 
     fun excludingDeleted(stories: List<Story>, deletedStoryIds: Set<String>): List<Story> =
-        if (deletedStoryIds.isEmpty()) stories else stories.filterNot { it.id in deletedStoryIds }
+        stories.filterNot { it.id in deletedStoryIds }
 }
 
 data class ChatMessage(
