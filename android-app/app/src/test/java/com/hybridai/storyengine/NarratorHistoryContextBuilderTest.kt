@@ -1,5 +1,7 @@
 package com.hybridai.storyengine
 
+import com.hybridai.storyengine.data.ChatMessage
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -45,4 +47,33 @@ class NarratorHistoryContextBuilderTest {
     fun emptyHistoryStaysEmpty() {
         assertTrue(NarratorHistoryContextBuilder.select(emptyList()).isEmpty())
     }
+    @Test
+    fun regenerationRemovesEveryAssistantSegmentAfterLatestPlayerMessage() {
+        val history = listOf(
+            ChatMessage(role = "user", text = "Primera orden"),
+            ChatMessage(role = "assistant", text = "Primera respuesta"),
+            ChatMessage(role = "assistant", text = "Segunda voz de la primera respuesta"),
+            ChatMessage(role = "user", text = "Murray, siéntate a mi lado"),
+            ChatMessage(role = "assistant", text = "Respuesta anterior de Murray"),
+            ChatMessage(role = "assistant", text = "Segundo segmento anterior")
+        )
+
+        val replayBase = NarratorHistoryContextBuilder.historyBeforeLatestPlayerTurnReplay(history)
+
+        assertEquals(4, replayBase.size)
+        assertEquals("Primera orden", replayBase[0].text)
+        assertEquals("Primera respuesta", replayBase[1].text)
+        assertEquals("Segunda voz de la primera respuesta", replayBase[2].text)
+        assertEquals("Murray, siéntate a mi lado", replayBase[3].text)
+        assertTrue(replayBase.none { it.text.contains("Respuesta anterior de Murray") })
+        assertTrue(replayBase.none { it.text.contains("Segundo segmento anterior") })
+    }
+
+    @Test
+    fun regenerationWithoutPlayerMessageLeavesHistoryUnchanged() {
+        val history = listOf(ChatMessage(role = "assistant", text = "Apertura"))
+
+        assertEquals(history, NarratorHistoryContextBuilder.historyBeforeLatestPlayerTurnReplay(history))
+    }
+
 }

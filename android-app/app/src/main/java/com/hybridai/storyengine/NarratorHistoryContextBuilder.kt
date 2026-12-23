@@ -1,5 +1,7 @@
 package com.hybridai.storyengine
 
+import com.hybridai.storyengine.data.ChatMessage
+
 /**
  * Selects a bounded, role-preserving recent history for the Narrator.
  *
@@ -41,4 +43,14 @@ internal object NarratorHistoryContextBuilder {
         val tailChars = retainedChars - headChars
         return content.take(headChars) + marker + content.takeLast(tailChars)
     }
+    /**
+     * A regeneration replaces the complete assistant response group after the
+     * latest player message. Keeping any of those segments would append a second
+     * answer to the same player turn and could replay stale dialogue as context.
+     */
+    fun historyBeforeLatestPlayerTurnReplay(messages: List<ChatMessage>): List<ChatMessage> {
+        val latestPlayerIndex = messages.indexOfLast { it.role == "user" }
+        return if (latestPlayerIndex < 0) messages else messages.take(latestPlayerIndex + 1)
+    }
+
 }
