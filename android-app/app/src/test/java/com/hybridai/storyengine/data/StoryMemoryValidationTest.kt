@@ -234,4 +234,59 @@ class StoryMemoryValidationTest {
         assertNotNull(StoryMemory.fromOrchestratorJson(ordered, listOf(source)))
     }
 
+
+    @Test
+    fun rejectsConfirmedLocationEventBackedOnlyByNpcDialogue() {
+        val evidence = "Estoy aquí, en la sala del trono."
+        val raw = completeEmptyResponse.replace(
+            "\"memory_blocks\": []",
+            "\"memory_blocks\": [{\"category\":\"location\",\"owner\":\"Liana\",\"title\":\"Llegada declarada\",\"content\":\"Liana afirma estar presente.\",\"confidence\":\"confirmed\",\"importance\":3,\"known_by\":[],\"tags\":[],\"source_sequence\":12,\"event_state\":\"arrived\",\"destination\":\"sala del trono\",\"scene_presence\":\"present\",\"evidence\":\"$evidence\"}]"
+        )
+        val source = RecoveryMessage(
+            sequence = 12L,
+            role = "assistant",
+            text = evidence,
+            segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key,
+            speakerName = "Liana"
+        )
+
+        assertNull(StoryMemory.fromOrchestratorJson(raw, listOf(source)))
+    }
+
+    @Test
+    fun rejectsConfirmedLocationEventBackedOnlyByNarratorCharacterSegment() {
+        val evidence = "Liana entra en la sala del trono."
+        val raw = completeEmptyResponse.replace(
+            "\"memory_blocks\": []",
+            "\"memory_blocks\": [{\"category\":\"location\",\"owner\":\"Liana\",\"title\":\"Entrada narrada por personaje\",\"content\":\"Liana entra.\",\"confidence\":\"confirmed\",\"importance\":3,\"known_by\":[],\"tags\":[],\"source_sequence\":13,\"event_state\":\"arrived\",\"destination\":\"sala del trono\",\"scene_presence\":\"present\",\"evidence\":\"$evidence\"}]"
+        )
+        val source = RecoveryMessage(
+            sequence = 13L,
+            role = "assistant",
+            text = evidence,
+            segmentKind = ChatSegmentKind.NARRATOR_CHARACTER.key,
+            speakerName = "El Cronista"
+        )
+
+        assertNull(StoryMemory.fromOrchestratorJson(raw, listOf(source)))
+    }
+
+    @Test
+    fun rejectsConfirmedLocationEventBackedOnlyByNarratorAside() {
+        val evidence = "Liana entra en la sala del trono."
+        val raw = completeEmptyResponse.replace(
+            "\"memory_blocks\": []",
+            "\"memory_blocks\": [{\"category\":\"location\",\"owner\":\"Liana\",\"title\":\"Entrada en comentario externo\",\"content\":\"Liana entra.\",\"confidence\":\"confirmed\",\"importance\":3,\"known_by\":[],\"tags\":[],\"source_sequence\":14,\"event_state\":\"arrived\",\"destination\":\"sala del trono\",\"scene_presence\":\"present\",\"evidence\":\"$evidence\"}]"
+        )
+        val source = RecoveryMessage(
+            sequence = 14L,
+            role = "assistant",
+            text = evidence,
+            segmentKind = ChatSegmentKind.NARRATOR_ASIDE.key,
+            speakerName = "Al jugador"
+        )
+
+        assertNull(StoryMemory.fromOrchestratorJson(raw, listOf(source)))
+    }
+
 }
