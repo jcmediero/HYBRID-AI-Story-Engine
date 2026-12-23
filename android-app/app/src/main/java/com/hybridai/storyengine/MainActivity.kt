@@ -97,6 +97,13 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        // lifecycleScope cancellation cannot interrupt a synchronous JNI call.
+        // Stop native work before the Activity-owned generation scope is torn down.
+        EngineRuntime.cancelActiveGeneration()
+        super.onDestroy()
+    }
+
     private fun authenticate() {
         val manager = BiometricManager.from(this)
         val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
