@@ -2160,7 +2160,7 @@ class MainActivity : FragmentActivity() {
                     narratorCharacterName = narratorCharacterName.trim(),
                     narratorCharacterDescription = narratorCharacterDescription.trim()
                 )
-                vault.writeStories(stories)
+                stories = vault.writeStories(stories)
                 title = ""; premise = ""; storyline = ""; protagonistName = ""; protagonistDescription = ""; protagonistBackground = ""; narratorStyleProfile = NarratorStyleProfile.BALANCED.key; narratorTone = NarratorTone.NEUTRAL.key; narratorIntensityLevel = NarratorIntensity.BALANCED.level; narratorPresenceMode = NarratorPresenceMode.INVISIBLE.key; narratorPresencePersona = NarratorPresencePersona.NEUTRAL.key; narratorFourthWall = NarratorFourthWall.NEVER.key; narratorCharacterName = ""; narratorCharacterDescription = ""
                 notice = "Historia guardada. Ábrela para comenzar a conversar."
             }
