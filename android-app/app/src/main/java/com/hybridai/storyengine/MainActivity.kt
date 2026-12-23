@@ -1791,9 +1791,8 @@ class MainActivity : FragmentActivity() {
                     val normalizedKey = NarratorStyleProfile.fromKey(selectedKey).key
                     val updatedStory = currentStory.copy(narratorStyleProfile = normalizedKey)
                     val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
-                    vault.writeStories(updatedStories)
-                    stories = updatedStories
-                    activeStory = updatedStory
+                    stories = vault.writeStories(updatedStories)
+                    activeStory = stories.firstOrNull { it.id == updatedStory.id }
                     notice = "Estilo del Narrador cambiado a ${NarratorStyleProfile.fromKey(normalizedKey).label}. Se aplicará en la próxima respuesta."
                 }
             },
@@ -1803,9 +1802,8 @@ class MainActivity : FragmentActivity() {
                     val normalizedKey = NarratorTone.fromKey(selectedKey).key
                     val updatedStory = currentStory.copy(narratorTone = normalizedKey)
                     val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
-                    vault.writeStories(updatedStories)
-                    stories = updatedStories
-                    activeStory = updatedStory
+                    stories = vault.writeStories(updatedStories)
+                    activeStory = stories.firstOrNull { it.id == updatedStory.id }
                     notice = "Tono cambiado a ${NarratorTone.fromKey(normalizedKey).label}. Se aplicará en la próxima respuesta."
                 }
             },
@@ -1814,7 +1812,7 @@ class MainActivity : FragmentActivity() {
                     val normalizedKey = NarratorIntensity.fromKey(selectedKey).key
                     val updatedStory = currentStory.copy(narratorIntensity = normalizedKey)
                     val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
-                    vault.writeStories(updatedStories); stories = updatedStories; activeStory = updatedStory
+                    stories = vault.writeStories(updatedStories); activeStory = stories.firstOrNull { it.id == updatedStory.id }
                     notice = "Intensidad cambiada a ${NarratorIntensity.fromKey(normalizedKey).label}. Se aplicará en la próxima respuesta."
                 }
             },
@@ -1822,7 +1820,7 @@ class MainActivity : FragmentActivity() {
                 if (!busy && activeStory?.id == currentStory.id) {
                     val updatedStory = currentStory.copy(narratorPresenceMode = NarratorPresenceMode.fromKey(selectedKey).key)
                     val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
-                    vault.writeStories(updatedStories); stories = updatedStories; activeStory = updatedStory
+                    stories = vault.writeStories(updatedStories); activeStory = stories.firstOrNull { it.id == updatedStory.id }
                     notice = "Presencia del Narrador actualizada. Se aplicará en la próxima respuesta."
                 }
             },
@@ -1830,7 +1828,7 @@ class MainActivity : FragmentActivity() {
                 if (!busy && activeStory?.id == currentStory.id) {
                     val updatedStory = currentStory.copy(narratorPresencePersona = NarratorPresencePersona.fromKey(selectedKey).key)
                     val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
-                    vault.writeStories(updatedStories); stories = updatedStories; activeStory = updatedStory
+                    stories = vault.writeStories(updatedStories); activeStory = stories.firstOrNull { it.id == updatedStory.id }
                     notice = "Personalidad del Narrador actualizada. Se aplicará en la próxima respuesta."
                 }
             },
@@ -1838,7 +1836,7 @@ class MainActivity : FragmentActivity() {
                 if (!busy && activeStory?.id == currentStory.id) {
                     val updatedStory = currentStory.copy(narratorFourthWall = NarratorFourthWall.fromKey(selectedKey).key)
                     val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
-                    vault.writeStories(updatedStories); stories = updatedStories; activeStory = updatedStory
+                    stories = vault.writeStories(updatedStories); activeStory = stories.firstOrNull { it.id == updatedStory.id }
                     notice = "Cuarta pared actualizada. Se aplicará en la próxima respuesta."
                 }
             },
@@ -1850,9 +1848,8 @@ class MainActivity : FragmentActivity() {
                     if (result.accepted) {
                         val updatedStory = checkNotNull(result.story)
                         val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
-                        vault.writeStories(updatedStories)
-                        stories = updatedStories
-                        activeStory = updatedStory
+                        stories = vault.writeStories(updatedStories)
+                        activeStory = stories.firstOrNull { it.id == updatedStory.id }
                         notice = "Personaje «${candidate.name.trim()}» guardado."
                         null
                     } else {
@@ -1871,9 +1868,8 @@ class MainActivity : FragmentActivity() {
                         characters = currentStory.characters.filterNot { it.id == characterId }
                     )
                     val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
-                    vault.writeStories(updatedStories)
-                    stories = updatedStories
-                    activeStory = updatedStory
+                    stories = vault.writeStories(updatedStories)
+                    activeStory = stories.firstOrNull { it.id == updatedStory.id }
                     notice = "Personaje eliminado del catálogo."
                 }
             },
@@ -1881,7 +1877,7 @@ class MainActivity : FragmentActivity() {
                 if (!busy && activeStory?.id == currentStory.id) {
                     val updatedStory = currentStory.copy(narratorCharacterName = name.trim().take(80), narratorCharacterDescription = description.trim().take(240))
                     val updatedStories = stories.map { if (it.id == currentStory.id) updatedStory else it }
-                    vault.writeStories(updatedStories); stories = updatedStories; activeStory = updatedStory
+                    stories = vault.writeStories(updatedStories); activeStory = stories.firstOrNull { it.id == updatedStory.id }
                     notice = "Identidad del Narrador guardada. Se aplicará en la próxima respuesta."
                 }
             },
@@ -2164,7 +2160,7 @@ class MainActivity : FragmentActivity() {
                     narratorCharacterName = narratorCharacterName.trim(),
                     narratorCharacterDescription = narratorCharacterDescription.trim()
                 )
-                vault.writeStories(stories)
+                stories = vault.writeStories(stories)
                 title = ""; premise = ""; storyline = ""; protagonistName = ""; protagonistDescription = ""; protagonistBackground = ""; narratorStyleProfile = NarratorStyleProfile.BALANCED.key; narratorTone = NarratorTone.NEUTRAL.key; narratorIntensityLevel = NarratorIntensity.BALANCED.level; narratorPresenceMode = NarratorPresenceMode.INVISIBLE.key; narratorPresencePersona = NarratorPresencePersona.NEUTRAL.key; narratorFourthWall = NarratorFourthWall.NEVER.key; narratorCharacterName = ""; narratorCharacterDescription = ""
                 notice = "Historia guardada. Ábrela para comenzar a conversar."
             }
@@ -2250,9 +2246,8 @@ class MainActivity : FragmentActivity() {
                             notice = "Eliminando historia y archivando su estado…"
                             scope.launch {
                                 try {
-                                    val remainingStories = StoryDeletionProjection.remaining(stories, story.id)
-                                    messagePersistenceQueue.executeAndClose(story.id) {
-                                        vault.deleteStory(story.id, remainingStories)
+                                    val remainingStories = messagePersistenceQueue.executeAndClose(story.id) {
+                                        vault.deleteStory(story.id)
                                     }
                                     stories = remainingStories
                                     messageCounts.remove(story.id)
