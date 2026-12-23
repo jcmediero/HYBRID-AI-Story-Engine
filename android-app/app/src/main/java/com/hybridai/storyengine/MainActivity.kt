@@ -2239,10 +2239,11 @@ class MainActivity : FragmentActivity() {
                             notice = "Eliminando historia y archivando su estado…"
                             scope.launch {
                                 try {
+                                    val remainingStories = stories.filterNot { it.id == story.id }
                                     messagePersistenceQueue.executeAndClose(story.id) {
-                                        vault.deleteStory(story.id)
+                                        vault.deleteStory(story.id, remainingStories)
                                     }
-                                    stories = stories.filterNot { it.id == story.id }
+                                    stories = remainingStories
                                     messageCounts.remove(story.id)
                                     storyToDelete = null
                                     notice = "Historia eliminada."
