@@ -107,6 +107,28 @@ class EncryptedMessageArchiveStoreTest {
     }
 
     @Test
+    fun failedReplacementManifestCommitKeepsPreviouslyCommittedHistoryReadable() {
+        val storage = MemoryStorage()
+        val archive = store(storage)
+        val original = (1L..35L).map(::message)
+        assertTrue(archive.replace("story", original))
+        val oldManifest = archive.manifest("story")
+        val oldChunkKeys = storage.keysWithPrefix("messages_chunk_story_")
+
+        // Replacement stages fresh chunks first, then atomically publishes its manifest.
+        storage.failOnCommitNumber = storage.commitCount + 2
+        val replacement = (1L..12L).map { sequence ->
+            message(sequence).copy(text = "replacement-$sequence")
+        }
+
+        assertFalse(archive.replace("story", replacement))
+
+        assertEquals(oldManifest, archive.manifest("story"))
+        assertEquals(original, archive.readAll("story"))
+        assertTrue(oldChunkKeys.all { it in storage.keysWithPrefix("messages_chunk_story_") })
+    }
+
+    @Test
     fun failedManifestCommitLeavesPreviouslyCommittedArchiveReadable() {
         val storage = MemoryStorage()
         val archive = store(storage)
