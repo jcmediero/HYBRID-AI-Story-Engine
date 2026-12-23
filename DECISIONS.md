@@ -207,3 +207,15 @@ Add a new ADR for decisions that materially affect architecture, data integrity,
 - **Consequences / trade-offs:** A small stable-prompt instruction and a few output tokens. Parsing adds negligible local work and no model call. Speaker attribution can still be imperfect if the model emits incorrect markers; unmarked text safely remains narration.
 - **Guardrails:** Persisted message text remains marker-free and is the canonical source for memory, recovery and diagnostics. Narrator context receives a clean plain-text projection with concise speaker attribution. Orchestrator input receives speaker labels for character dialogue and narrator-character speech, while external narrator asides are omitted entirely from canonical memory input and backstory triggers, and do not consume the Orchestrator event character budget; raw protocol markers are never forwarded. Segment metadata is encrypted with chat history. Legacy records default to player/narration based on role. Fourth-wall and narrator-character markers are accepted only when enabled by story configuration. Incomplete generations retain partial segment text and metadata.
 - **Revisit when:** Character Studio supplies stable character IDs and portraits, enabling speaker IDs/avatar lookup rather than name-only metadata; or when evaluation shows the marker protocol harms output quality.
+
+
+## ADR-018 · Stable story-scoped speaker identities
+
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Decision:** Assign deterministic UUID speaker identities to typed narrative segments and persist them with encrypted chat messages. IDs are scoped to a story and derived from segment role plus a normalized speaker key.
+- **Context:** Typed dialogue now has speaker names, but future Character Studio portraits and reusable character profiles need a stable lookup key that does not depend on UI labels or message position.
+- **Alternatives considered:** Use display names as avatar keys; allocate random IDs per message; introduce a full character registry immediately.
+- **Consequences / trade-offs:** Same normalized character name resolves to the same ID within a story; the same name in another story gets a different ID. Narrator-as-character keeps one identity if its display name changes. A character rename or two distinct characters sharing the same normalized name still needs an explicit alias/registry migration in a later Character Studio phase.
+- **Guardrails:** Legacy messages read with an empty speaker ID; no history rewrite or extra model call. IDs are local, deterministic, and never sent to either model. Narration has no speaker ID. Existing clean message text, Orchestrator projection, generation scheduling, and thermal policy remain unchanged.
+- **Revisit when:** Character Studio introduces explicit character records, aliases, portraits and user-controlled identity merges.

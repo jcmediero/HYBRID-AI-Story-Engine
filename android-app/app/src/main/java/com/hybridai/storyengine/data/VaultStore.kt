@@ -59,6 +59,8 @@ data class ChatMessage(
     /** Typed speaker metadata; text stays marker-free canonical content for storage and memory. */
     val segmentKind: String = if (role == "user") ChatSegmentKind.PLAYER.key else ChatSegmentKind.NARRATION.key,
     val speakerName: String = "",
+    /** Stable story-scoped identity used for future portrait and Character Studio lookup. */
+    val speakerId: String = "",
     /** Monotonic per-story identity used by Orchestrator recovery; zero means legacy/unassigned. */
     val sequence: Long = 0L
 )
@@ -315,6 +317,7 @@ class VaultStore(context: Context) {
                     isIncomplete = item.optBoolean("isIncomplete", false),
                     segmentKind = item.optString("segmentKind", if (item.optString("role", "assistant") == "user") ChatSegmentKind.PLAYER.key else ChatSegmentKind.NARRATION.key),
                     speakerName = item.optString("speakerName", ""),
+                    speakerId = item.optString("speakerId", ""),
                     sequence = item.optLong("sequence", 0L)
                 )
             }
@@ -340,6 +343,7 @@ class VaultStore(context: Context) {
                         .put("isIncomplete", message.isIncomplete)
                         .put("segmentKind", message.segmentKind)
                         .put("speakerName", message.speakerName)
+                        .put("speakerId", message.speakerId)
                         .put("sequence", message.sequence))
                 }
                 val editor = preferences.edit()
@@ -433,6 +437,7 @@ class VaultStore(context: Context) {
                 .put("isIncomplete", message.isIncomplete)
                 .put("segmentKind", message.segmentKind)
                 .put("speakerName", message.speakerName)
+                .put("speakerId", message.speakerId)
                 .put("sequence", message.sequence))
         }
         val editor = preferences.edit()
@@ -580,6 +585,7 @@ class VaultStore(context: Context) {
                 .put("isIncomplete", message.isIncomplete)
                 .put("segmentKind", message.segmentKind)
                 .put("speakerName", message.speakerName)
+                .put("speakerId", message.speakerId)
                 .put("sequence", message.sequence))
         }
         val generation = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId)).first.generation
