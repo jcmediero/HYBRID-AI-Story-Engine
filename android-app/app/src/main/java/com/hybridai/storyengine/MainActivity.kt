@@ -2250,9 +2250,8 @@ class MainActivity : FragmentActivity() {
                             notice = "Eliminando historia y archivando su estado…"
                             scope.launch {
                                 try {
-                                    val remainingStories = StoryDeletionProjection.remaining(stories, story.id)
-                                    messagePersistenceQueue.executeAndClose(story.id) {
-                                        vault.deleteStory(story.id, remainingStories)
+                                    val remainingStories = messagePersistenceQueue.executeAndClose(story.id) {
+                                        vault.deleteStory(story.id)
                                     }
                                     stories = remainingStories
                                     messageCounts.remove(story.id)
