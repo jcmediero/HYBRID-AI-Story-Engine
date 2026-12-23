@@ -20,4 +20,9 @@ object EngineRuntime {
             instance ?: NativeLlamaEngine(context.applicationContext).also { instance = it }
         }
     }
+
+    /** Stop an in-flight JNI generation without unloading process-scoped model handles. */
+    fun cancelActiveGeneration() {
+        instance?.cancelGeneration()
+    }
 }

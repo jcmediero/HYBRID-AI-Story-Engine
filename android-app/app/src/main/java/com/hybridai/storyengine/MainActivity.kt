@@ -97,6 +97,13 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        // Cancel lifecycleScope first so queued generation checks fail before JNI starts.
+        super.onDestroy()
+        // A synchronous JNI call still needs the native cancellation signal.
+        EngineRuntime.cancelActiveGeneration()
+    }
+
     private fun authenticate() {
         val manager = BiometricManager.from(this)
         val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
@@ -1288,6 +1295,9 @@ class MainActivity : FragmentActivity() {
                                     .replace(Regex("""(?is)<think>.*?(?:</think>|$)"""), "")
                                     .replace(Regex("""(?i)</?think>"""), "")
                             }
+                        },
+                        shouldContinue = {
+                            generationScope.coroutineContext[kotlinx.coroutines.Job]?.isActive == true
                         }
                     )
                 }
