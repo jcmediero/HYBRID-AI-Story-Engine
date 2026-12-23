@@ -114,38 +114,39 @@ class VaultStore(context: Context) {
     private val preferences = context.getSharedPreferences(VaultStorageContract.PREFERENCES_NAME, Context.MODE_PRIVATE)
     private val alias = VaultStorageContract.KEY_ALIAS
 
-    fun readStories(): List<Story> {
+    fun readStories(): List<Story> = runCatching { readStoriesStrict() }.getOrElse { emptyList() }
+
+    /** Strict variant for destructive operations: malformed storage must never look like an empty list. */
+    private fun readStoriesStrict(): List<Story> {
         val encoded = preferences.getString("stories", null) ?: return emptyList()
-        return runCatching {
-            val json = decrypt(encoded)
-            val array = JSONArray(json)
-            val migrated = (0 until array.length()).map { index ->
-                val item = array.getJSONObject(index)
-                Story(
-                    title = item.getString("title"),
-                    premise = item.optString("premise", ""),
-                    id = item.optString("id").ifBlank { UUID.randomUUID().toString() },
-                    characterName = item.optString("characterName", ""),
-                    characterDescription = item.optString("characterDescription", ""),
-                    characterBackground = item.optString("characterBackground", ""),
-                    storyline = item.optString("storyline", ""),
-                    narratorStyleProfile = item.optString("narratorStyleProfile", "balanced"),
-                    narratorTone = item.optString("narratorTone", "neutral"),
-                    narratorIntensity = item.optString("narratorIntensity", "balanced"),
-                    narratorPresenceMode = item.optString("narratorPresenceMode", "invisible"),
-                    narratorPresencePersona = item.optString("narratorPresencePersona", "neutral"),
-                    narratorFourthWall = item.optString("narratorFourthWall", "never"),
-                    narratorCharacterName = item.optString("narratorCharacterName", ""),
-                    narratorCharacterDescription = item.optString("narratorCharacterDescription", ""),
-                    characters = StoryCharacterJson.decode(item.optJSONArray("characters"))
-                )
-            }
-            if ((0 until array.length()).any { array.getJSONObject(it).optString("id").isBlank() }) {
-                writeStories(migrated)
-            }
-            val deletedIds = preferences.getStringSet("deleted_story_ids", emptySet()).orEmpty().toSet()
-            StoryDeletionProjection.excludingDeleted(migrated, deletedIds)
-        }.getOrElse { emptyList() }
+        val json = decrypt(encoded)
+        val array = JSONArray(json)
+        val migrated = (0 until array.length()).map { index ->
+            val item = array.getJSONObject(index)
+            Story(
+                title = item.getString("title"),
+                premise = item.optString("premise", ""),
+                id = item.optString("id").ifBlank { UUID.randomUUID().toString() },
+                characterName = item.optString("characterName", ""),
+                characterDescription = item.optString("characterDescription", ""),
+                characterBackground = item.optString("characterBackground", ""),
+                storyline = item.optString("storyline", ""),
+                narratorStyleProfile = item.optString("narratorStyleProfile", "balanced"),
+                narratorTone = item.optString("narratorTone", "neutral"),
+                narratorIntensity = item.optString("narratorIntensity", "balanced"),
+                narratorPresenceMode = item.optString("narratorPresenceMode", "invisible"),
+                narratorPresencePersona = item.optString("narratorPresencePersona", "neutral"),
+                narratorFourthWall = item.optString("narratorFourthWall", "never"),
+                narratorCharacterName = item.optString("narratorCharacterName", ""),
+                narratorCharacterDescription = item.optString("narratorCharacterDescription", ""),
+                characters = StoryCharacterJson.decode(item.optJSONArray("characters"))
+            )
+        }
+        if ((0 until array.length()).any { array.getJSONObject(it).optString("id").isBlank() }) {
+            writeStories(migrated)
+        }
+        val deletedIds = preferences.getStringSet("deleted_story_ids", emptySet()).orEmpty().toSet()
+        return StoryDeletionProjection.excludingDeleted(migrated, deletedIds)
     }
 
     private fun encodeStories(stories: List<Story>): String {
@@ -184,7 +185,7 @@ class VaultStore(context: Context) {
         // Read the latest persisted list inside the same lock. A list snapshot
         // captured by Compose before queued writes finish could otherwise drop
         // unrelated story edits when the delete commits.
-        val remainingStories = StoryDeletionProjection.remaining(readStories(), storyId)
+        val remainingStories = StoryDeletionProjection.remaining(readStoriesStrict(), storyId)
         // Retain a durable tombstone so any stale full-list write is filtered.
         val deletedIds = preferences.getStringSet("deleted_story_ids", emptySet()).orEmpty().toMutableSet()
         deletedIds.add(storyId)
