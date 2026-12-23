@@ -36,6 +36,33 @@ class ActivityLogLedgerTest {
     }
 
     @Test
+    fun failedDurableCommitIsReportedInsteadOfBeingSilentlyAccepted() {
+        var commitAttempts = 0
+
+        val error = runCatching {
+            ActivityLogLedger.requireDurableCommit {
+                commitAttempts += 1
+                false
+            }
+        }.exceptionOrNull()
+
+        assertTrue(error is IllegalStateException)
+        assertEquals(1, commitAttempts)
+    }
+
+    @Test
+    fun successfulDurableCommitIsAcceptedExactlyOnce() {
+        var commitAttempts = 0
+
+        ActivityLogLedger.requireDurableCommit {
+            commitAttempts += 1
+            true
+        }
+
+        assertEquals(1, commitAttempts)
+    }
+
+    @Test
     fun appendRetainsOnlyTheNewestBoundedEntries() {
         val existing = (1L..ActivityLogLedger.MAX_ENTRIES.toLong()).map {
             ActivityLogEntry(timestamp = it, event = "evento-$it")
