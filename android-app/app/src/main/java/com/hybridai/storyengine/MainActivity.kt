@@ -37,6 +37,7 @@ import com.hybridai.storyengine.data.ModelRepository
 import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.ChatSegmentKind
 import com.hybridai.storyengine.data.Story
+import com.hybridai.storyengine.data.StoryDeletionProjection
 import com.hybridai.storyengine.data.StoryCharacter
 import com.hybridai.storyengine.data.StoryCharacterCatalog
 import com.hybridai.storyengine.data.VaultStore
@@ -2239,10 +2240,11 @@ class MainActivity : FragmentActivity() {
                             notice = "Eliminando historia y archivando su estado…"
                             scope.launch {
                                 try {
+                                    val remainingStories = StoryDeletionProjection.remaining(stories, story.id)
                                     messagePersistenceQueue.executeAndClose(story.id) {
-                                        vault.deleteStory(story.id)
+                                        vault.deleteStory(story.id, remainingStories)
                                     }
-                                    stories = stories.filterNot { it.id == story.id }
+                                    stories = remainingStories
                                     messageCounts.remove(story.id)
                                     storyToDelete = null
                                     notice = "Historia eliminada."

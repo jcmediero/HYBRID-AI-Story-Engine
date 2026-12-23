@@ -62,6 +62,11 @@ data class StoryCharacter(
     val portraitRef: String = ""
 )
 
+internal object StoryDeletionProjection {
+    fun remaining(stories: List<Story>, deletedStoryId: String): List<Story> =
+        stories.filterNot { it.id == deletedStoryId }
+}
+
 data class ChatMessage(
     val id: String = UUID.randomUUID().toString(),
     val role: String,
@@ -139,7 +144,7 @@ class VaultStore(context: Context) {
         }.getOrElse { emptyList() }
     }
 
-    fun writeStories(stories: List<Story>) {
+    private fun encodeStories(stories: List<Story>): String {
         val array = JSONArray()
         stories.forEach { story ->
             array.put(JSONObject()
@@ -160,14 +165,22 @@ class VaultStore(context: Context) {
                 .put("narratorCharacterDescription", story.narratorCharacterDescription)
                 .put("characters", StoryCharacterJson.encode(story.characters)))
         }
-        preferences.edit().putString("stories", encrypt(array.toString())).apply()
+        return encrypt(array.toString())
     }
 
-    fun deleteStory(storyId: String) = synchronized(memoryUpdateLock) {
+    fun writeStories(stories: List<Story>) {
+        preferences.edit().putString("stories", encodeStories(stories)).apply()
+    }
+
+    fun deleteStory(storyId: String, remainingStories: List<Story>) = synchronized(memoryUpdateLock) {
+        require(remainingStories.none { it.id == storyId }) {
+            "Deleted story must not remain in the persisted story list."
+        }
         // Retain a monotonically increasing tombstone generation so a late task
         // from a deleted story can never match a newly created story with the same ID.
         val invalidatedGeneration = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId)).first.generation
         val editor = preferences.edit()
+            .putString("stories", encodeStories(remainingStories))
             .putLong("memory_update_generation_$storyId", invalidatedGeneration)
             .remove("messages_$storyId")
             .remove("messages_manifest_$storyId")
