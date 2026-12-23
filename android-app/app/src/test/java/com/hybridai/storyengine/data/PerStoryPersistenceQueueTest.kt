@@ -172,4 +172,49 @@ class PerStoryPersistenceQueueTest {
         assertEquals("saved", queue.execute("story-a") { "saved" })
     }
 
+
+    @Test
+    fun queuedWriteAfterDeleteBarrierCannotRunAgainstDeletedStory() = runBlocking {
+        val queue = PerStoryPersistenceQueue()
+        val events = Collections.synchronizedList(mutableListOf<String>())
+        val firstEntered = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+
+        val first = async(start = CoroutineStart.UNDISPATCHED) {
+            queue.execute("story-a") {
+                events += "write-before-delete"
+                firstEntered.complete(Unit)
+                releaseFirst.await()
+            }
+        }
+        firstEntered.await()
+
+        val deletion = async(start = CoroutineStart.UNDISPATCHED) {
+            queue.executeAndClose("story-a") {
+                events += "delete"
+            }
+        }
+        var lateWriteRan = false
+        val lateWrite = async(start = CoroutineStart.UNDISPATCHED) {
+            runCatching {
+                queue.execute("story-a") {
+                    lateWriteRan = true
+                    events += "write-after-delete"
+                }
+            }.exceptionOrNull()
+        }
+
+        assertEquals(listOf("write-before-delete"), events)
+        releaseFirst.complete(Unit)
+        withTimeout(2_000) {
+            first.await()
+            deletion.await()
+        }
+        val lateFailure = withTimeout(2_000) { lateWrite.await() }
+
+        assertEquals(listOf("write-before-delete", "delete"), events)
+        assertTrue(lateFailure is IllegalStateException)
+        assertEquals(false, lateWriteRan)
+    }
+
 }
