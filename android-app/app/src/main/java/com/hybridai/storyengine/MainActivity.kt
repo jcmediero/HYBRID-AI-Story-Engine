@@ -98,10 +98,10 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
-        // lifecycleScope cancellation cannot interrupt a synchronous JNI call.
-        // Stop native work before the Activity-owned generation scope is torn down.
-        EngineRuntime.cancelActiveGeneration()
+        // Cancel lifecycleScope first so queued generation checks fail before JNI starts.
         super.onDestroy()
+        // A synchronous JNI call still needs the native cancellation signal.
+        EngineRuntime.cancelActiveGeneration()
     }
 
     private fun authenticate() {
@@ -1295,6 +1295,9 @@ class MainActivity : FragmentActivity() {
                                     .replace(Regex("""(?is)<think>.*?(?:</think>|$)"""), "")
                                     .replace(Regex("""(?i)</?think>"""), "")
                             }
+                        },
+                        shouldContinue = {
+                            generationScope.coroutineContext[kotlinx.coroutines.Job]?.isActive == true
                         }
                     )
                 }
