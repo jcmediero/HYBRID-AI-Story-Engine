@@ -1,5 +1,7 @@
 package com.hybridai.storyengine
 
+import com.hybridai.storyengine.data.ChatMessage
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
