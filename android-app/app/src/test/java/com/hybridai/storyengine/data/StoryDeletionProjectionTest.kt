@@ -6,6 +6,28 @@ import org.junit.Test
 
 class StoryDeletionProjectionTest {
     @Test
+    fun staleStoryListCannotResurrectDeletedStory() {
+        val retained = Story(title = "Conservar", premise = "A", id = "story-a")
+        val deleted = Story(title = "Borrada", premise = "B", id = "story-b")
+        val staleSnapshot = listOf(retained, deleted)
+
+        val persisted = StoryDeletionProjection.excludingDeleted(staleSnapshot, setOf("story-b"))
+
+        assertEquals(listOf(retained), persisted)
+    }
+
+    @Test
+    fun noDeletedIdsPreservesOriginalStoryList() {
+        val first = Story(title = "Primera", premise = "A", id = "story-a")
+        val existing = listOf(first)
+
+        val persisted = StoryDeletionProjection.excludingDeleted(existing, emptySet())
+
+        assertEquals(existing, persisted)
+        assertNotSame(existing, persisted)
+    }
+
+    @Test
     fun removesOnlyRequestedStoryAndPreservesRemainingOrder() {
         val first = Story(title = "Primera", premise = "A", id = "story-a")
         val deleted = Story(title = "Eliminar", premise = "B", id = "story-b")
