@@ -865,10 +865,21 @@ class MainActivity : FragmentActivity() {
                 // The UI holds only the latest page. Every new turn reconstructs its
                 // canonical full history from the encrypted archive before mutation.
                 val fullHistory = withContext(Dispatchers.IO) { vault.readMessages(story.id) }
-                updated = if (addUserMessage) fullHistory + ChatMessage(role = "user", text = promptText) else fullHistory
-                // Persist even when the local Narrator has not been loaded yet.
-                // A failed commit aborts this turn and never reports a false save.
-                persist(updated, story)
+                val replayExistingUserTurn = isExistingPlayerTurnReplay(
+                    addUserMessage = addUserMessage,
+                    isOpening = isOpening,
+                    isContinuation = isContinuation,
+                    promptText = promptText
+                )
+                updated = when {
+                    addUserMessage -> fullHistory + ChatMessage(role = "user", text = promptText)
+                    replayExistingUserTurn -> NarratorHistoryContextBuilder.historyBeforeLatestPlayerTurnReplay(fullHistory)
+                    else -> fullHistory
+                }
+                // A replay is a replacement transaction: keep the previous answer
+                // durable until the new answer (or an intentional partial result)
+                // is ready to be committed. New player messages are persisted first.
+                if (!replayExistingUserTurn) persist(updated, story)
                 if (addUserMessage && promptText.isNotBlank()) {
                     val updatedNarrative = narrativeMemory.learnFromPlayerText(
                         promptText,
@@ -936,12 +947,6 @@ class MainActivity : FragmentActivity() {
                 // Send the current player action once, separately from prior history.
                 // Regeneration replays the existing last player message. Remove it
                 // from history and append it once as the current action, just like a new turn.
-                val replayExistingUserTurn = isExistingPlayerTurnReplay(
-                    addUserMessage = addUserMessage,
-                    isOpening = isOpening,
-                    isContinuation = isContinuation,
-                    promptText = promptText
-                )
                 val historyBeforeCurrentTurn = if ((addUserMessage || replayExistingUserTurn) && updated.isNotEmpty()) {
                     updated.dropLast(1)
                 } else {
