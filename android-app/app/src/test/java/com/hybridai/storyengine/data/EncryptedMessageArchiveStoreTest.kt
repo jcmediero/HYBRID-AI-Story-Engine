@@ -61,6 +61,28 @@ class EncryptedMessageArchiveStoreTest {
     }
 
     @Test
+    fun replacingShorterRegeneratedHistoryRemovesStaleResponseSegments() {
+        val storage = MemoryStorage()
+        val archive = store(storage)
+        val original = (1L..6L).map(::message)
+        assertTrue(archive.replace("story", original))
+        val oldChunkKeys = storage.keysWithPrefix("messages_chunk_story_")
+        assertEquals(1, oldChunkKeys.size)
+
+        val regenerated = listOf(
+            message(1L),
+            message(2L),
+            message(3L),
+            message(4L).copy(text = "respuesta regenerada")
+        )
+        assertTrue(archive.replace("story", regenerated))
+
+        assertEquals(regenerated, archive.readAll("story"))
+        assertEquals(4, archive.manifest("story")!!.messageCount)
+        assertTrue(oldChunkKeys.none { it in storage.keysWithPrefix("messages_chunk_story_") })
+    }
+
+    @Test
     fun latestAndOlderPagesReadOnlyTheRequestedTailInOrder() {
         val archive = store(MemoryStorage())
         val messages = (1L..65L).map(::message)
