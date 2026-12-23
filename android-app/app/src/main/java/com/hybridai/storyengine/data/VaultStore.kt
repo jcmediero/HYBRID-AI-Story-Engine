@@ -809,11 +809,10 @@ class VaultStore(context: Context) {
                     .put("details", item.details))
             }
             val encoded = encrypt(array.toString())
-            val persisted = preferences.edit()
-                .putString("activity_log_$storyId", encoded)
-                .commit()
-            if (!persisted) {
-                preferences.edit().putString("activity_log_$storyId", encoded).apply()
+            ActivityLogLedger.requireDurableCommit {
+                preferences.edit()
+                    .putString("activity_log_$storyId", encoded)
+                    .commit()
             }
             updated
         }

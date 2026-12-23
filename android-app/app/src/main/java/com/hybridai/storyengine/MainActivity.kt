@@ -195,9 +195,19 @@ class MainActivity : FragmentActivity() {
     fun recordActivity(storyId: String, event: String, details: String = "") {
         val entry = ActivityLogEntry(event = event, details = details.take(2500))
         activityPersistenceScope.launch {
-            val updated = vault.appendActivityEvent(storyId, entry)
-            withContext(Dispatchers.Main.immediate) {
-                if (activeStory?.id == storyId) activityLog = updated
+            try {
+                val updated = vault.appendActivityEvent(storyId, entry)
+                withContext(Dispatchers.Main.immediate) {
+                    if (activeStory?.id == storyId) activityLog = updated
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                withContext(Dispatchers.Main.immediate) {
+                    if (activeStory?.id == storyId) {
+                        notice = "No se pudo guardar el evento de actividad. ${error.message ?: "Comprueba el almacenamiento disponible."}"
+                    }
+                }
             }
         }
     }

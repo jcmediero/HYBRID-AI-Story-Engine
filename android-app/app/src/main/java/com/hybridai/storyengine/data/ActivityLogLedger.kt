@@ -14,4 +14,9 @@ object ActivityLogLedger {
         (existing + entry)
             .sortedBy { it.timestamp }
             .takeLast(MAX_ENTRIES)
+
+    /** Never report an activity event as persisted when the synchronous disk commit fails. */
+    internal fun requireDurableCommit(commit: () -> Boolean) {
+        check(commit()) { "No se pudo confirmar el guardado duradero del historial de actividad." }
+    }
 }
