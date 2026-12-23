@@ -172,4 +172,18 @@ class PerStoryPersistenceQueueTest {
         assertEquals("saved", queue.execute("story-a") { "saved" })
     }
 
+
+    @Test
+    fun cancelledDeleteDoesNotPermanentlyCloseStoryQueue() = runBlocking {
+        val queue = PerStoryPersistenceQueue()
+        val failure = runCatching {
+            queue.executeAndClose("story-a") {
+                throw kotlinx.coroutines.CancellationException("simulated delete cancellation")
+            }
+        }.exceptionOrNull()
+
+        assertTrue(failure is kotlinx.coroutines.CancellationException)
+        assertEquals("saved", queue.execute("story-a") { "saved" })
+    }
+
 }
