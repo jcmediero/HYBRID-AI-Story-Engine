@@ -65,6 +65,9 @@ data class StoryCharacter(
 internal object StoryDeletionProjection {
     fun remaining(stories: List<Story>, deletedStoryId: String): List<Story> =
         stories.filterNot { it.id == deletedStoryId }
+
+    fun excludingDeleted(stories: List<Story>, deletedStoryIds: Set<String>): List<Story> =
+        if (deletedStoryIds.isEmpty()) stories else stories.filterNot { it.id in deletedStoryIds }
 }
 
 data class ChatMessage(
@@ -140,7 +143,8 @@ class VaultStore(context: Context) {
             if ((0 until array.length()).any { array.getJSONObject(it).optString("id").isBlank() }) {
                 writeStories(migrated)
             }
-            migrated
+            val deletedIds = preferences.getStringSet("deleted_story_ids", emptySet()).orEmpty().toSet()
+            StoryDeletionProjection.excludingDeleted(migrated, deletedIds)
         }.getOrElse { emptyList() }
     }
 
@@ -168,18 +172,27 @@ class VaultStore(context: Context) {
         return encrypt(array.toString())
     }
 
-    fun writeStories(stories: List<Story>) {
-        preferences.edit().putString("stories", encodeStories(stories)).apply()
+    fun writeStories(stories: List<Story>): List<Story> = synchronized(memoryUpdateLock) {
+        // A stale UI snapshot must never resurrect a story after its deletion.
+        val deletedIds = preferences.getStringSet("deleted_story_ids", emptySet()).orEmpty().toSet()
+        val persistedStories = StoryDeletionProjection.excludingDeleted(stories, deletedIds)
+        preferences.edit().putString("stories", encodeStories(persistedStories)).apply()
+        persistedStories
     }
 
-    fun deleteStory(storyId: String, remainingStories: List<Story>) = synchronized(memoryUpdateLock) {
-        require(remainingStories.none { it.id == storyId }) {
-            "Deleted story must not remain in the persisted story list."
-        }
+    fun deleteStory(storyId: String): List<Story> = synchronized(memoryUpdateLock) {
+        // Read the latest persisted list inside the same lock. A list snapshot
+        // captured by Compose before queued writes finish could otherwise drop
+        // unrelated story edits when the delete commits.
+        val remainingStories = StoryDeletionProjection.remaining(readStories(), storyId)
+        // Retain a durable tombstone so any stale full-list write is filtered.
+        val deletedIds = preferences.getStringSet("deleted_story_ids", emptySet()).orEmpty().toMutableSet()
+        deletedIds.add(storyId)
         // Retain a monotonically increasing tombstone generation so a late task
         // from a deleted story can never match a newly created story with the same ID.
         val invalidatedGeneration = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId)).first.generation
         val editor = preferences.edit()
+            .putStringSet("deleted_story_ids", deletedIds)
             .putString("stories", encodeStories(remainingStories))
             .putLong("memory_update_generation_$storyId", invalidatedGeneration)
             .remove("messages_$storyId")
@@ -201,6 +214,7 @@ class VaultStore(context: Context) {
         check(editor.commit()) {
             "No se pudo confirmar la eliminación duradera de la historia."
         }
+        remainingStories
     }
 
     /** Legacy boolean remains readable while generation metadata is introduced. */
