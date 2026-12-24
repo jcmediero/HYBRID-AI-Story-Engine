@@ -1,0 +1,29 @@
+# Colony work board
+
+This is a manually maintained coordination register, not a live GitHub issue tracker. Verify branch heads, PR states, workflow runs and artifacts before acting on an entry.
+
+## Active work at colony bootstrap
+
+| ID | Lane | Objective | State | Notes / dependency |
+|---|---|---|---|---|
+| P-01 | Persistence | Complete strict-read and no-destructive-overwrite audit | In progress | Review current fail-closed story/memory and legacy message changes. |
+| P-02 | Persistence | Add direct tests for persisted-memory decoders | Planned | Include valid legacy-empty forms, malformed nested records, limits and no silent truncation. |
+| P-03 | Persistence | Audit diagnostic-report read/write failure semantics | Planned | Must not block chat; must not silently overwrite unreadable diagnostics. |
+| P-04 | Persistence | Verify story deletion, tombstones and stale-write ordering | In progress | Include concurrent story-list update and force-stop/relaunch scenarios. |
+| R-01 | Runtime | Verify cancellation during native prefill and token generation | Planned | Device validation required; inspect lifecycle and reset/cancel race. |
+| N-01 | Narrative | Continue world-event provenance and parser regression coverage | Planned | NPC speech alone must not confirm physical movement. |
+| Q-01 | QA | Build a persistence failure-injection matrix | Planned | Separate JVM, Android instrumentation and physical-device coverage. |
+| A-01 | Audit | Independent review of persistence branch chain and data-loss risks | Planned | Report confirmed vs potential findings; do not edit production code. |
+
+## Rules for updating
+- Add an owner role, reviewer role, branch, base SHA, acceptance criteria and due/priority when a task is actually assigned.
+- Change state only with evidence: Planned, In progress, Blocked, Review, CI, Device validation, Done.
+- A task is not Done merely because a PR exists or CI compiles.
+- Record exact commit and workflow run in the task notes.
+- Remove stale assumptions when a branch changes; never copy old CI success onto a new commit.
+
+## Current guardrails
+- `main` remains untouched by colony setup.
+- No paid API or external agent service is enabled.
+- No APK from a stale or different commit is a candidate for user testing.
+- Device acceptance remains separate from GitHub Actions success.
