@@ -7,7 +7,7 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 | ID | Lane | Objective | State | Notes / dependency |
 |---|---|---|---|---|
 | P-01 | Persistence | Complete strict-read and no-destructive-overwrite audit | In progress | Review current fail-closed story/memory and legacy message changes. |
-| P-02 | Persistence | Add direct tests for persisted-memory decoders | Planned | Include valid legacy-empty forms, malformed nested records, limits and no silent truncation. |
+| P-02 | Persistence / QA | Extract persisted-memory decoders for JVM testing and add direct regression coverage | In progress | Branch `fix/persistence-decoder-testability`, based on #144 head `48f59afb325f`. Tests cover legacy forms, malformed nested records, retention limits and no silent truncation. CI run `51652503092` pending at last check. |
 | P-03 | Persistence | Audit diagnostic-report read/write failure semantics | Planned | Must not block chat; must not silently overwrite unreadable diagnostics. |
 | P-04 | Persistence | Verify story deletion, tombstones and stale-write ordering | In progress | Include concurrent story-list update and force-stop/relaunch scenarios. |
 | R-01 | Runtime | Verify cancellation during native prefill and token generation | Planned | Device validation required; inspect lifecycle and reset/cancel race. |
@@ -27,3 +27,12 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 - No paid API or external agent service is enabled.
 - No APK from a stale or different commit is a candidate for user testing.
 - Device acceptance remains separate from GitHub Actions success.
+
+
+## Active execution evidence
+
+- **P-02 implementation branch:** `fix/persistence-decoder-testability`
+- **Base:** `fix/fail-closed-legacy-message-writes-v2` at `48f59afb325fa324b957199ff4fba0bf7ada851f`
+- **Current tested commit:** `2e24f361773c8f324e357bf364379c75f4530e62`
+- **Scope:** pure decoder extraction plus direct JVM tests; no UI, encryption format, or production behavior changes intended.
+- **CI:** push run `51652503092`; do not mark complete until the exact SHA passes.
