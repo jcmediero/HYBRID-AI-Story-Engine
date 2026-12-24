@@ -837,14 +837,29 @@ class VaultStore(context: Context) {
             updated
         }
 
-    fun readDiagnosticReport(storyId: String): String {
-        val encoded = preferences.getString("diagnostic_report_$storyId", null) ?: return ""
-        return runCatching { decrypt(encoded) }.getOrElse { "" }
+    fun readDiagnosticReport(storyId: String): DiagnosticReportRead = synchronized(memoryUpdateLock) {
+        DiagnosticReportCodec.read(
+            preferences.getString("diagnostic_report_$storyId", null),
+            ::decrypt
+        )
     }
 
-    fun writeDiagnosticReport(storyId: String, report: String) {
+    /**
+     * Diagnostic reports are auxiliary: unreadable existing data is preserved, while
+     * report write failures must never be allowed to invalidate the chat history.
+     */
+    fun writeDiagnosticReport(storyId: String, report: String) = synchronized(memoryUpdateLock) {
+        val existing = DiagnosticReportCodec.read(
+            preferences.getString("diagnostic_report_$storyId", null),
+            ::decrypt
+        )
+        check(DiagnosticReportCodec.mayReplace(existing)) {
+            "El informe diagnóstico anterior no se puede descifrar; se conserva sin modificar."
+        }
         if (report.isBlank()) {
-            preferences.edit().remove("diagnostic_report_$storyId").apply()
+            if (existing is DiagnosticReportRead.Available) {
+                preferences.edit().remove("diagnostic_report_$storyId").apply()
+            }
         } else {
             preferences.edit().putString("diagnostic_report_$storyId", encrypt(report)).apply()
         }
