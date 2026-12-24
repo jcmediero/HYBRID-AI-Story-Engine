@@ -1,0 +1,32 @@
+# Colony architecture decisions
+
+## D-001: Hybrid-first, no paid dependencies
+**Status:** Accepted for bootstrap  
+**Decision:** Start with existing repository and GitHub capabilities. Do not activate external paid model APIs, hosted agents or billable infrastructure.  
+**Reason:** The owner wants parallel work without new spend.  
+**Revisit when:** The owner approves a named provider, explicit budget ceiling, data policy and operational limits.
+
+## D-002: Coordinator retains integration authority
+**Status:** Accepted  
+**Decision:** Specialist roles may investigate and propose isolated changes; one coordinator owns cross-lane interfaces and integration. No worker merges or releases.  
+**Reason:** Prevent conflicting architecture and uncontrolled changes.
+
+## D-003: Branch isolation and no direct main edits
+**Status:** Accepted  
+**Decision:** Every code task uses a named branch. Colony documentation also lives on a separate branch. No direct main edits or merges without owner approval.  
+**Reason:** Protect the known-good line and preserve reviewability.
+
+## D-004: Data integrity before narrative expansion
+**Status:** Accepted  
+**Decision:** Prioritize encrypted storage, archives, deletion, recovery and lifecycle durability before broad feature expansion.  
+**Reason:** Narrative quality is worthless if stories or their state can be lost.
+
+## D-005: CI is necessary, not sufficient
+**Status:** Accepted  
+**Decision:** Report JVM tests, Android build, artifact identity, instrumentation and physical-device tests separately.  
+**Reason:** Build success cannot prove real persistence, native cancellation, thermal safety or narrative quality.
+
+## D-006: Role contracts are not autonomous workers
+**Status:** Accepted  
+**Decision:** Repository role files define responsibilities and constraints only. They do not imply that independent AI agents have been instantiated.  
+**Reason:** Keep capability claims honest and make later provider integration explicit.
