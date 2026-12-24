@@ -114,7 +114,7 @@ class VaultStore(context: Context) {
     private val preferences = context.getSharedPreferences(VaultStorageContract.PREFERENCES_NAME, Context.MODE_PRIVATE)
     private val alias = VaultStorageContract.KEY_ALIAS
 
-    fun readStories(): List<Story> = runCatching { readStoriesStrict() }.getOrElse { emptyList() }
+    fun readStories(): List<Story> = synchronized(memoryUpdateLock) { readStoriesStrict() }
 
     /** Strict variant for destructive operations: malformed storage must never look like an empty list. */
     private fun readStoriesStrict(): List<Story> {
@@ -143,7 +143,7 @@ class VaultStore(context: Context) {
             )
         }
         if ((0 until array.length()).any { array.getJSONObject(it).optString("id").isBlank() }) {
-            writeStories(migrated)
+            persistStories(migrated)
         }
         val deletedIds = preferences.getStringSet("deleted_story_ids", emptySet()).orEmpty().toSet()
         return StoryDeletionProjection.excludingDeleted(migrated, deletedIds)
@@ -173,12 +173,18 @@ class VaultStore(context: Context) {
         return encrypt(array.toString())
     }
 
-    fun writeStories(stories: List<Story>): List<Story> = synchronized(memoryUpdateLock) {
+    private fun persistStories(stories: List<Story>): List<Story> {
         // A stale UI snapshot must never resurrect a story after its deletion.
         val deletedIds = preferences.getStringSet("deleted_story_ids", emptySet()).orEmpty().toSet()
         val persistedStories = StoryDeletionProjection.excludingDeleted(stories, deletedIds)
         preferences.edit().putString("stories", encodeStories(persistedStories)).apply()
-        persistedStories
+        return persistedStories
+    }
+
+    fun writeStories(stories: List<Story>): List<Story> = synchronized(memoryUpdateLock) {
+        // Never replace an existing encrypted list until it has been read successfully.
+        if (preferences.contains("stories")) readStoriesStrict()
+        persistStories(stories)
     }
 
     fun deleteStory(storyId: String): List<Story> = synchronized(memoryUpdateLock) {
