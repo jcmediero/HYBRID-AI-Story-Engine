@@ -2209,21 +2209,37 @@ class MainActivity : FragmentActivity() {
                             notice = "Abriendo historial cifrado…"
                             scope.launch {
                                 try {
-                                    val latestPage = withContext(Dispatchers.IO) {
-                                        vault.readLatestMessagePage(story.id)
+                                    val loaded = withContext(Dispatchers.IO) {
+                                        val latestPage = vault.readLatestMessagePage(story.id)
+                                        val report = vault.readDiagnosticReport(story.id)
+                                        val logRead = runCatching { vault.readActivityLog(story.id) }
+                                        val suppressOpening = vault.readOpeningSuppressed(story.id)
+                                        val knowledge = vault.readStoryKnowledgeSnapshot(story)
+                                        Triple(
+                                            Pair(latestPage, report),
+                                            Pair(
+                                                Pair(logRead.getOrDefault(emptyList()), logRead.exceptionOrNull()?.message),
+                                                suppressOpening
+                                            ),
+                                            knowledge
+                                        )
                                     }
+                                    val latestPage = loaded.first.first
+                                    val knowledge = loaded.third
                                     activeStory = story
                                     messages = latestPage.messages
                                     hasOlderMessages = latestPage.hasOlder
-                                    diagnosticReport = vault.readDiagnosticReport(story.id)
+                                    diagnosticReport = loaded.first.second
                                     diagnosticPromptSnapshot = ""
-                                    activityLog = vault.readActivityLog(story.id)
+                                    activityLog = loaded.second.first.first
+                                    loaded.second.first.second?.let { logError ->
+                                        notice = "El registro de actividad no se pudo leer y se conserva sin modificar. $logError"
+                                    }
                                     undoMessages = null
                                     undoStoryMemory = null
                                     undoNarrativeMemory = null
                                     undoPersonalityMemory = null
-                                    suppressAutoOpening = vault.readOpeningSuppressed(story.id)
-                                    val knowledge = vault.readStoryKnowledgeSnapshot(story)
+                                    suppressAutoOpening = loaded.second.second
                                     storyMemory = knowledge.storyMemory
                                     if (storyMemory.protagonistBackground.isNotBlank()) {
                                         vault.writeStoryMemory(story.id, storyMemory)
