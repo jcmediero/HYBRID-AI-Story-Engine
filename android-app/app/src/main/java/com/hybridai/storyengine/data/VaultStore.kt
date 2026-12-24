@@ -901,9 +901,15 @@ class VaultStore(context: Context) {
         }
         check((0 until array.length()).all { index ->
             val item = array.optJSONObject(index) ?: return@all false
-            item.optString("title").isNotBlank() && item.optString("content").isNotBlank()
+            val tags = requireStoredArray(item, "tags")
+            val knownBy = requireStoredArray(item, "known_by")
+            item.opt("title") is String && item.opt("content") is String &&
+                item.optString("title").isNotBlank() && item.optString("content").isNotBlank() &&
+                listOfNotNull(tags, knownBy).all { values ->
+                    (0 until values.length()).all { values.opt(it) is String }
+                }
         }) {
-            "La memoria segmentada contiene bloques incompletos."
+            "La memoria segmentada contiene bloques o metadatos incompletos."
         }
         val parsed = SegmentedStoryMemory.fromJson(raw)
             ?: throw IllegalStateException("La memoria segmentada de la historia no tiene un formato válido.")
@@ -917,6 +923,14 @@ class VaultStore(context: Context) {
         val json = JSONObject(raw)
         val array = requireStoredArray(json, "characters")
             ?: throw IllegalStateException("La memoria narrativa no contiene su lista de personajes.")
+        check((0 until array.length()).all { index ->
+            val item = array.optJSONObject(index) ?: return@all false
+            val aliases = requireStoredArray(item, "aliases")
+            item.opt("name") is String && item.optString("name").isNotBlank() &&
+                (aliases == null || (0 until aliases.length()).all { aliases.opt(it) is String })
+        }) {
+            "La memoria narrativa contiene identidades o alias incompletos."
+        }
         val parsed = NarrativeMemory.fromJson(raw)
             ?: throw IllegalStateException("La memoria narrativa de la historia no tiene un formato válido.")
         check(parsed.characters.size == minOf(array.length(), 24)) {
