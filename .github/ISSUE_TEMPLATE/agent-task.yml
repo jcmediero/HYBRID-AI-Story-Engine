@@ -1,0 +1,111 @@
+name: Agent task packet
+description: Create a bounded, auditable task for the HYBRID AI agent colony.
+title: "[COLONY] "
+labels: ["agent-task"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Define one bounded outcome. Creating an issue does not authorize a merge, release, paid service, or changes outside the stated scope.
+  - type: input
+    id: task_id
+    attributes:
+      label: Task ID
+      description: Stable ID from docs/agent-colony/board.md, or proposed new ID.
+      placeholder: P-02
+    validations:
+      required: true
+  - type: dropdown
+    id: lane
+    attributes:
+      label: Work lane
+      options:
+        - Persistence
+        - Runtime / performance
+        - Narrative systems
+        - Android UX
+        - QA / reliability
+        - Independent audit
+        - Documentation
+    validations:
+      required: true
+  - type: dropdown
+    id: owner_role
+    attributes:
+      label: Owner role
+      options:
+        - Coordinator / architect
+        - Persistence engineer
+        - Narrative systems engineer
+        - Runtime / performance engineer
+        - Android UX engineer
+        - QA / reliability engineer
+        - Independent auditor
+    validations:
+      required: true
+  - type: textarea
+    id: objective
+    attributes:
+      label: Objective and expected outcome
+      description: One bounded outcome. Avoid broad instructions such as "fix persistence".
+      placeholder: Identify and test all paths that can replace an unreadable activity log.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Context and evidence
+      description: Relevant paths, symbols, exact commit SHAs, current CI URLs, confirmed facts and unknowns.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope contract
+      description: Allowed paths and operations, forbidden paths, and explicit non-goals.
+      value: |
+        Allowed paths:
+        Allowed operations:
+        Forbidden paths:
+        Non-goals: no main edits, merges, releases, secrets or paid services.
+    validations:
+      required: true
+  - type: input
+    id: base
+    attributes:
+      label: Base branch and commit SHA
+      placeholder: main @ <full SHA>
+    validations:
+      required: true
+  - type: input
+    id: branch
+    attributes:
+      label: Working branch
+      description: Confirm with the coordinator before implementation.
+      placeholder: agent/qa/activity-log-failure-tests
+    validations:
+      required: false
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Observable outcomes, including failure and recovery behavior.
+      placeholder: |
+        - [ ] ...
+        - [ ] ...
+    validations:
+      required: true
+  - type: textarea
+    id: validation
+    attributes:
+      label: Validation plan
+      description: Separate static review, JVM tests, Android instrumentation, CI and physical-device checks.
+    validations:
+      required: true
+  - type: textarea
+    id: risks
+    attributes:
+      label: Risks and rollback
+      description: Data integrity, concurrency, lifecycle, performance, thermal and security risks.
+    validations:
+      required: true
