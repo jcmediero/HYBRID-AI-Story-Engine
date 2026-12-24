@@ -247,19 +247,22 @@ class MainActivity : FragmentActivity() {
 
     fun copyHomeReport(story: Story) {
         when (val result = vault.readDiagnosticReport(story.id)) {
-            DiagnosticReportRead.Missing,
+            DiagnosticReportRead.Missing -> {
+                Toast.makeText(context, "Esta historia todavía no tiene un informe diagnóstico.", Toast.LENGTH_SHORT).show()
+                return
+            }
             is DiagnosticReportRead.Available -> {
-                val report = (result as? DiagnosticReportRead.Available)?.report.orEmpty()
-                if (report.isBlank()) {
+                if (result.report.isBlank()) {
                     Toast.makeText(context, "Esta historia todavía no tiene un informe diagnóstico.", Toast.LENGTH_SHORT).show()
                     return
                 }
                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                clipboard.setPrimaryClip(ClipData.newPlainText("Informe técnico · ${story.title}", report))
+                clipboard.setPrimaryClip(ClipData.newPlainText("Informe técnico · ${story.title}", result.report))
                 Toast.makeText(context, "Informe diagnóstico copiado.", Toast.LENGTH_SHORT).show()
             }
             DiagnosticReportRead.Unreadable -> {
                 Toast.makeText(context, "El informe diagnóstico no se puede descifrar. Se conserva sin modificar.", Toast.LENGTH_LONG).show()
+                return
             }
         }
     }
@@ -2249,11 +2252,17 @@ class MainActivity : FragmentActivity() {
                                     diagnosticReport = (loaded.first.second as? DiagnosticReportRead.Available)?.report.orEmpty()
                                     diagnosticPromptSnapshot = ""
                                     activityLog = loaded.second.first.first
-                                    loaded.second.first.second?.let { logError ->
-                                        notice = "El registro de actividad no se pudo leer y se conserva sin modificar. $logError"
+                                    val openingWarnings = buildList {
+                                        loaded.second.first.second?.let { logError ->
+                                            add("El registro de actividad no se pudo leer y se conserva sin modificar. $logError")
+                                        }
+                                        if (loaded.first.second is DiagnosticReportRead.Unreadable) {
+                                            add("El informe diagnóstico no se pudo leer y se conserva sin modificar.")
+                                        }
                                     }
-                                    if (loaded.first.second is DiagnosticReportRead.Unreadable) {
-                                        notice = "El informe diagnóstico no se pudo leer y se conserva sin modificar. El historial y la memoria se han abierto normalmente."
+                                    if (openingWarnings.isNotEmpty()) {
+                                        notice = openingWarnings.joinToString(" ") +
+                                            " El historial y la memoria se han abierto normalmente."
                                     }
                                     undoMessages = null
                                     undoStoryMemory = null
