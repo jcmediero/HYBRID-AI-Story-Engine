@@ -581,9 +581,9 @@ class VaultStore(context: Context) {
         durable: Boolean = false
     ): List<ChatMessage> {
         val encoded = preferences.getString("messages_$storyId", null)
-        val existing = encoded?.let {
-            runCatching { JSONArray(decrypt(it)) }.getOrNull()
-        }
+        // A failed legacy-history read must never be treated as an empty
+        // history, otherwise this write could replace an unreadable stored blob.
+        val existing = encoded?.let { JSONArray(decrypt(it)) }
         val knownSequences = mutableMapOf<String, Long>()
         if (existing != null) {
             for (index in 0 until existing.length()) {
