@@ -2209,21 +2209,31 @@ class MainActivity : FragmentActivity() {
                             notice = "Abriendo historial cifrado…"
                             scope.launch {
                                 try {
-                                    val latestPage = withContext(Dispatchers.IO) {
-                                        vault.readLatestMessagePage(story.id)
+                                    val loaded = withContext(Dispatchers.IO) {
+                                        val latestPage = vault.readLatestMessagePage(story.id)
+                                        val report = vault.readDiagnosticReport(story.id)
+                                        val log = vault.readActivityLog(story.id)
+                                        val suppressOpening = vault.readOpeningSuppressed(story.id)
+                                        val knowledge = vault.readStoryKnowledgeSnapshot(story)
+                                        Triple(
+                                            Pair(latestPage, report),
+                                            Pair(log, suppressOpening),
+                                            knowledge
+                                        )
                                     }
+                                    val latestPage = loaded.first.first
+                                    val knowledge = loaded.third
                                     activeStory = story
                                     messages = latestPage.messages
                                     hasOlderMessages = latestPage.hasOlder
-                                    diagnosticReport = vault.readDiagnosticReport(story.id)
+                                    diagnosticReport = loaded.first.second
                                     diagnosticPromptSnapshot = ""
-                                    activityLog = vault.readActivityLog(story.id)
+                                    activityLog = loaded.second.first
                                     undoMessages = null
                                     undoStoryMemory = null
                                     undoNarrativeMemory = null
                                     undoPersonalityMemory = null
-                                    suppressAutoOpening = vault.readOpeningSuppressed(story.id)
-                                    val knowledge = vault.readStoryKnowledgeSnapshot(story)
+                                    suppressAutoOpening = loaded.second.second
                                     storyMemory = knowledge.storyMemory
                                     if (storyMemory.protagonistBackground.isNotBlank()) {
                                         vault.writeStoryMemory(story.id, storyMemory)
