@@ -803,18 +803,17 @@ class VaultStore(context: Context) {
     /** Read the encrypted, per-story activity history. */
     fun readActivityLog(storyId: String): List<ActivityLogEntry> = synchronized(memoryUpdateLock) {
         val encoded = preferences.getString("activity_log_$storyId", null) ?: return@synchronized emptyList()
-        runCatching {
-            val array = JSONArray(decrypt(encoded))
-            (0 until array.length()).mapNotNull { index ->
-                val item = array.optJSONObject(index) ?: return@mapNotNull null
-                val event = item.optString("event").trim()
-                if (event.isBlank()) null else ActivityLogEntry(
-                    timestamp = item.optLong("timestamp", 0L),
-                    event = event,
-                    details = item.optString("details", "")
-                )
-            }
-        }.getOrElse { emptyList() }
+        val array = JSONArray(decrypt(encoded))
+        (0 until array.length()).map { index ->
+            val item = array.getJSONObject(index)
+            val event = item.optString("event").trim()
+            check(event.isNotBlank()) { "El registro de actividad contiene un evento vacío." }
+            ActivityLogEntry(
+                timestamp = item.optLong("timestamp", 0L),
+                event = event,
+                details = item.optString("details", "")
+            )
+        }
     }
 
     /** Append an event without replacing earlier diagnostics; newest 120 entries are retained. */
@@ -852,8 +851,8 @@ class VaultStore(context: Context) {
     }
     fun readStoryMemory(storyId: String): StoryMemory {
         val encoded = preferences.getString("story_memory_$storyId", null) ?: return StoryMemory()
-        return runCatching { StoryMemory.fromJson(decrypt(encoded)) ?: StoryMemory() }
-            .getOrElse { StoryMemory() }
+        return StoryMemory.fromJson(decrypt(encoded))
+            ?: throw IllegalStateException("La memoria principal de la historia no tiene un formato válido.")
     }
 
     /**
@@ -882,9 +881,8 @@ class VaultStore(context: Context) {
     fun readSegmentedStoryMemory(storyId: String): SegmentedStoryMemory {
         val encoded = preferences.getString("segmented_memory_$storyId", null)
             ?: return SegmentedStoryMemory()
-        return runCatching {
-            SegmentedStoryMemory.fromJson(decrypt(encoded)) ?: SegmentedStoryMemory()
-        }.getOrElse { SegmentedStoryMemory() }
+        return SegmentedStoryMemory.fromJson(decrypt(encoded))
+            ?: throw IllegalStateException("La memoria segmentada de la historia no tiene un formato válido.")
     }
 
     fun writeSegmentedStoryMemory(storyId: String, memory: SegmentedStoryMemory) =
@@ -896,8 +894,8 @@ class VaultStore(context: Context) {
 
     fun readNarrativeMemory(storyId: String): NarrativeMemory {
         val encoded = preferences.getString("narrative_memory_$storyId", null) ?: return NarrativeMemory()
-        return runCatching { NarrativeMemory.fromJson(decrypt(encoded)) ?: NarrativeMemory() }
-            .getOrElse { NarrativeMemory() }
+        return NarrativeMemory.fromJson(decrypt(encoded))
+            ?: throw IllegalStateException("La memoria narrativa de la historia no tiene un formato válido.")
     }
 
     fun writeNarrativeMemory(storyId: String, memory: NarrativeMemory) = synchronized(memoryUpdateLock) {
@@ -906,8 +904,8 @@ class VaultStore(context: Context) {
 
     fun readPersonalityMemory(storyId: String): CharacterPersonalityMemory {
         val encoded = preferences.getString("personality_memory_$storyId", null) ?: return CharacterPersonalityMemory()
-        return runCatching { CharacterPersonalityMemory.fromJson(decrypt(encoded)) ?: CharacterPersonalityMemory() }
-            .getOrElse { CharacterPersonalityMemory() }
+        return CharacterPersonalityMemory.fromJson(decrypt(encoded))
+            ?: throw IllegalStateException("La memoria de personalidad de la historia no tiene un formato válido.")
     }
 
     fun writePersonalityMemory(storyId: String, memory: CharacterPersonalityMemory) =
