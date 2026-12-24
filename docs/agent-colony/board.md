@@ -7,7 +7,7 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 | ID | Lane | Objective | State | Notes / dependency |
 |---|---|---|---|---|
 | P-01 | Persistence | Complete strict-read and no-destructive-overwrite audit | In progress | Review current fail-closed story/memory and legacy message changes. |
-| P-02 | Persistence / QA | Extract persisted-memory decoders for JVM testing and add direct regression coverage | In progress | Branch `fix/persistence-decoder-testability`, based on #144 head `48f59afb325f`. Tests cover legacy forms, malformed nested records, retention limits and no silent truncation. CI run `51652760284` pending at last check. |
+| P-02 | Persistence / QA | Extract persisted-memory decoders for JVM testing and add direct regression coverage | In progress | Branch `fix/persistence-decoder-testability`, based on #144 head `48f59afb325f`. Tests cover legacy forms, malformed nested records, retention limits and no silent truncation. Draft PR #145 opened against #144. Push run `51652760284` and PR run `51653094710` are both in progress; no test result is confirmed yet. |
 | P-03 | Persistence | Audit diagnostic-report read/write failure semantics | Planned | Must not block chat; must not silently overwrite unreadable diagnostics. |
 | P-04 | Persistence | Verify story deletion, tombstones and stale-write ordering | In progress | Include concurrent story-list update and force-stop/relaunch scenarios. |
 | R-01 | Runtime | Verify cancellation during native prefill and token generation | Planned | Device validation required; inspect lifecycle and reset/cancel race. |
@@ -36,3 +36,6 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 - **Current tested commit:** `1ddd46b9ba120c09cf39b7ab18cfafe870d20be0`
 - **Scope:** pure decoder extraction plus direct JVM tests; no UI, encryption format, or production behavior changes intended.
 - **CI:** push run `51652760284`; do not mark complete until the exact SHA passes.
+
+- **Review PR:** [#145](https://github.com/jcmediero/HYBRID-AI-Story-Engine/pull/145) (draft; based on #144; no merge).
+- **Latest CI check:** 2026-12-24 19:29 UTC; both exact-head workflows queued/in progress, neither passed or failed at that check.
