@@ -1,7 +1,6 @@
 name: Agent task packet
 description: Create a bounded, auditable task for the HYBRID AI agent colony.
 title: "[COLONY] "
-labels: ["agent-task"]
 body:
   - type: markdown
     attributes:
