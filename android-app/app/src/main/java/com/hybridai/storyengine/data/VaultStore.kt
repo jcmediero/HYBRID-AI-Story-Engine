@@ -896,9 +896,18 @@ class VaultStore(context: Context) {
         val array = requireStoredArray(json, "blocks")
             ?: requireStoredArray(json, "memory_blocks")
             ?: throw IllegalStateException("La memoria segmentada no contiene su lista de bloques.")
+        check(array.length() <= 500) {
+            "La memoria segmentada supera el límite admitido y no se truncará durante la lectura."
+        }
+        check((0 until array.length()).all { index ->
+            val item = array.optJSONObject(index) ?: return@all false
+            item.optString("title").isNotBlank() && item.optString("content").isNotBlank()
+        }) {
+            "La memoria segmentada contiene bloques incompletos."
+        }
         val parsed = SegmentedStoryMemory.fromJson(raw)
             ?: throw IllegalStateException("La memoria segmentada de la historia no tiene un formato válido.")
-        check(parsed.blocks.size == minOf(array.length(), 500)) {
+        check(parsed.blocks.size == array.length()) {
             "La memoria segmentada contiene bloques que no se pudieron recuperar íntegramente."
         }
         return parsed
