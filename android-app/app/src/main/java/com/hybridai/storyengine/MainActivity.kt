@@ -2212,12 +2212,15 @@ class MainActivity : FragmentActivity() {
                                     val loaded = withContext(Dispatchers.IO) {
                                         val latestPage = vault.readLatestMessagePage(story.id)
                                         val report = vault.readDiagnosticReport(story.id)
-                                        val log = vault.readActivityLog(story.id)
+                                        val logRead = runCatching { vault.readActivityLog(story.id) }
                                         val suppressOpening = vault.readOpeningSuppressed(story.id)
                                         val knowledge = vault.readStoryKnowledgeSnapshot(story)
                                         Triple(
                                             Pair(latestPage, report),
-                                            Pair(log, suppressOpening),
+                                            Pair(
+                                                Pair(logRead.getOrDefault(emptyList()), logRead.exceptionOrNull()?.message),
+                                                suppressOpening
+                                            ),
                                             knowledge
                                         )
                                     }
@@ -2228,7 +2231,10 @@ class MainActivity : FragmentActivity() {
                                     hasOlderMessages = latestPage.hasOlder
                                     diagnosticReport = loaded.first.second
                                     diagnosticPromptSnapshot = ""
-                                    activityLog = loaded.second.first
+                                    activityLog = loaded.second.first.first
+                                    loaded.second.first.second?.let { logError ->
+                                        notice = "El registro de actividad no se pudo leer y se conserva sin modificar. $logError"
+                                    }
                                     undoMessages = null
                                     undoStoryMemory = null
                                     undoNarrativeMemory = null
