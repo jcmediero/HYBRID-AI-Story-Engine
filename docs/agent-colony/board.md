@@ -7,8 +7,8 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 | ID | Lane | Objective | State | Notes / dependency |
 |---|---|---|---|---|
 | P-01 | Persistence | Complete strict-read and no-destructive-overwrite audit | In progress | Review current fail-closed story/memory and legacy message changes. |
-| P-02 | Persistence / QA | Extract persisted-memory decoders for JVM testing and add direct regression coverage | In progress | Branch `fix/persistence-decoder-testability`, based on #144 head `48f59afb325f`. Tests cover legacy forms, malformed nested records, retention limits and no silent truncation. Draft PR #145 opened against #144. Push run `51652760284` and PR run `51653094710` are both in progress; no test result is confirmed yet. |
-| P-03 | Persistence | Audit diagnostic-report read/write failure semantics | Planned | Must not block chat; must not silently overwrite unreadable diagnostics. |
+| P-02 | Persistence / QA | Extract persisted-memory decoders for JVM testing and add direct regression coverage | CI | Branch `fix/persistence-decoder-testability`, exact head `1ddd46b9ba120c09cf39b7ab18cfafe870d20be0`. Draft PR #145 against #144. Push run `51652760284` and PR run `51653094710` both passed JVM regression tests, ARM64 debug APK build and artifact upload. No physical-device validation; not Done. |
+| P-03 | Persistence | Audit diagnostic-report read/write failure semantics | In progress | Branch `fix/diagnostic-report-fail-closed`, draft PR #146 against #144, head `f6890a1fa9ddd4c69b71b4574fe0c7583e631bf0`. Added missing/readable/unreadable states, preservation guard, isolated UI handling and JVM policy tests. CI push run `51669036421` queued at last check. |
 | P-04 | Persistence | Verify story deletion, tombstones and stale-write ordering | In progress | Include concurrent story-list update and force-stop/relaunch scenarios. |
 | R-01 | Runtime | Verify cancellation during native prefill and token generation | Planned | Device validation required; inspect lifecycle and reset/cancel race. |
 | N-01 | Narrative | Continue world-event provenance and parser regression coverage | Planned | NPC speech alone must not confirm physical movement. |
@@ -38,13 +38,14 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 - **CI:** push run `51652760284`; do not mark complete until the exact SHA passes.
 
 - **Review PR:** [#145](https://github.com/jcmediero/HYBRID-AI-Story-Engine/pull/145) (draft; based on #144; no merge).
-- **Latest CI check:** 2026-12-24 19:29 UTC; both exact-head workflows queued/in progress, neither passed or failed at that check.
+- **Latest CI check:** 2026-12-24 19:34 UTC; push run `51652760284` and PR run `51653094710` both completed successfully for the exact head. Both passed JVM regression tests, built the ARM64 debug APK and uploaded an artifact. Artifact from push run: 31,480,959 bytes; SHA-256 `3fee9a824ed66ef6dde8aec661dd5de769b708af6d47bbc10301b75428ebe6a0`. No S24 Ultra test.
 
 
-### P-03 reconnaissance (2026-12-24)
-- **Status:** investigation only; no production change started.
-- `VaultStore.readDiagnosticReport` returns an empty string when decryption fails, conflating missing and unreadable data.
-- `VaultStore.writeDiagnosticReport` replaces/removes the stored value via asynchronous `apply()` without first distinguishing an absent report from an unreadable existing blob. A later write can therefore mask an unreadable prior report.
-- Call sites found in `MainActivity`: story-open path, `copyHomeReport`, and the end-of-generation diagnostic write. The generation write is on the response path, so blindly changing the read API to throw could interfere with saving a successful chat turn.
-- **Required design before implementation:** represent missing / readable / unreadable distinctly; preserve unreadable bytes on attempted replacement; make diagnostic persistence best-effort and isolated from chat/message persistence; show a useful error when copying an unreadable report; add failure-injection tests. Do not make story opening or successful chat persistence depend on diagnostic readability.
-- **Evidence status:** call-site inspection confirmed; runtime behavior under injected corruption not yet tested.
+### P-03 implementation (2026-12-24)
+- **Status:** implementation committed; CI pending; no device validation.
+- Branch `fix/diagnostic-report-fail-closed`, based on #144 head `48f59afb325fa324b957199ff4fba0bf7ada851f`; draft PR [#146](https://github.com/jcmediero/HYBRID-AI-Story-Engine/pull/146), exact head `f6890a1fa9ddd4c69b71b4574fe0c7583e631bf0`.
+- Added `DiagnosticReportRead` states (`Missing`, `Available`, `Unreadable`) and pure `DiagnosticReportCodec` with JVM tests for absent, readable, decryption-failure and blank-readable cases.
+- `VaultStore` now refuses to replace or remove an unreadable report. Diagnostic read/write operations are serialized by the existing per-process memory lock.
+- Story opening treats report corruption as an auxiliary warning, not a reason to reject the chat. Copying an unreadable report shows a clear message. The end-of-turn report write is best-effort and does not change the already-saved chat outcome.
+- Push run `51669036421` was queued at the last check. Update this entry only after exact-head CI finishes.
+- **Evidence limitation:** JVM tests cover the pure read-state policy, not Android SharedPreferences fault injection or a real corrupted AndroidKeyStore blob. Those remain to be tested.
