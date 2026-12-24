@@ -849,10 +849,92 @@ class VaultStore(context: Context) {
             preferences.edit().putString("diagnostic_report_$storyId", encrypt(report)).apply()
         }
     }
+    private fun requireStoredArray(json: JSONObject, key: String): JSONArray? {
+        if (!json.has(key)) return null
+        return json.optJSONArray(key)
+            ?: throw IllegalStateException("El campo $key de la memoria no es una lista válida.")
+    }
+
+    private fun parsePersistedStoryMemory(raw: String): StoryMemory {
+        val json = JSONObject(raw)
+        val fields = listOf(
+            "summary", "protagonist_background", "characters", "relationships",
+            "facts", "locations", "open_threads", "protagonist_background_unknowns",
+            "protagonist_background_hypotheses"
+        )
+        check(fields.any(json::has)) { "La memoria principal no contiene campos reconocibles." }
+        listOf("summary", "protagonist_background").forEach { key ->
+            if (json.has(key)) check(json.opt(key) is String) {
+                "El campo $key de la memoria no es texto válido."
+            }
+        }
+        val parsed = StoryMemory.fromJson(raw)
+            ?: throw IllegalStateException("La memoria principal de la historia no tiene un formato válido.")
+        val parsedLists = mapOf(
+            "characters" to parsed.characters,
+            "relationships" to parsed.relationships,
+            "facts" to parsed.facts,
+            "locations" to parsed.locations,
+            "open_threads" to parsed.openThreads,
+            "protagonist_background_unknowns" to parsed.protagonistBackgroundUnknowns,
+            "protagonist_background_hypotheses" to parsed.protagonistBackgroundHypotheses
+        )
+        parsedLists.forEach { (key, values) ->
+            val array = requireStoredArray(json, key) ?: return@forEach
+            check((0 until array.length()).all { array.opt(it) is String }) {
+                "La lista $key contiene datos con formato incorrecto."
+            }
+            check(values.size == minOf(array.length(), 15)) {
+                "La lista $key contiene elementos que no se pudieron recuperar."
+            }
+        }
+        return parsed
+    }
+
+    private fun parsePersistedSegmentedMemory(raw: String): SegmentedStoryMemory {
+        val json = JSONObject(raw)
+        val array = requireStoredArray(json, "blocks")
+            ?: requireStoredArray(json, "memory_blocks")
+            ?: throw IllegalStateException("La memoria segmentada no contiene su lista de bloques.")
+        val parsed = SegmentedStoryMemory.fromJson(raw)
+            ?: throw IllegalStateException("La memoria segmentada de la historia no tiene un formato válido.")
+        check(parsed.blocks.size == minOf(array.length(), 500)) {
+            "La memoria segmentada contiene bloques que no se pudieron recuperar íntegramente."
+        }
+        return parsed
+    }
+
+    private fun parsePersistedNarrativeMemory(raw: String): NarrativeMemory {
+        val json = JSONObject(raw)
+        val array = requireStoredArray(json, "characters")
+            ?: throw IllegalStateException("La memoria narrativa no contiene su lista de personajes.")
+        val parsed = NarrativeMemory.fromJson(raw)
+            ?: throw IllegalStateException("La memoria narrativa de la historia no tiene un formato válido.")
+        check(parsed.characters.size == minOf(array.length(), 24)) {
+            "La memoria narrativa contiene identidades que no se pudieron recuperar."
+        }
+        return parsed
+    }
+
+    private fun parsePersistedPersonalityMemory(raw: String): CharacterPersonalityMemory {
+        val json = JSONObject(raw)
+        val directives = requireStoredArray(json, "directives")
+        val evolutions = requireStoredArray(json, "evolution")
+        check(directives != null || evolutions != null) {
+            "La memoria de personalidad no contiene listas reconocibles."
+        }
+        val parsed = CharacterPersonalityMemory.fromJson(raw)
+            ?: throw IllegalStateException("La memoria de personalidad de la historia no tiene un formato válido.")
+        check(parsed.directives.size == minOf(directives?.length() ?: 0, 24) &&
+            parsed.evolution.size == minOf(evolutions?.length() ?: 0, 32)) {
+            "La memoria de personalidad contiene elementos que no se pudieron recuperar."
+        }
+        return parsed
+    }
+
     fun readStoryMemory(storyId: String): StoryMemory {
         val encoded = preferences.getString("story_memory_$storyId", null) ?: return StoryMemory()
-        return StoryMemory.fromJson(decrypt(encoded))
-            ?: throw IllegalStateException("La memoria principal de la historia no tiene un formato válido.")
+        return parsePersistedStoryMemory(decrypt(encoded))
     }
 
     /**
@@ -881,8 +963,7 @@ class VaultStore(context: Context) {
     fun readSegmentedStoryMemory(storyId: String): SegmentedStoryMemory {
         val encoded = preferences.getString("segmented_memory_$storyId", null)
             ?: return SegmentedStoryMemory()
-        return SegmentedStoryMemory.fromJson(decrypt(encoded))
-            ?: throw IllegalStateException("La memoria segmentada de la historia no tiene un formato válido.")
+        return parsePersistedSegmentedMemory(decrypt(encoded))
     }
 
     fun writeSegmentedStoryMemory(storyId: String, memory: SegmentedStoryMemory) =
@@ -894,8 +975,7 @@ class VaultStore(context: Context) {
 
     fun readNarrativeMemory(storyId: String): NarrativeMemory {
         val encoded = preferences.getString("narrative_memory_$storyId", null) ?: return NarrativeMemory()
-        return NarrativeMemory.fromJson(decrypt(encoded))
-            ?: throw IllegalStateException("La memoria narrativa de la historia no tiene un formato válido.")
+        return parsePersistedNarrativeMemory(decrypt(encoded))
     }
 
     fun writeNarrativeMemory(storyId: String, memory: NarrativeMemory) = synchronized(memoryUpdateLock) {
@@ -904,8 +984,7 @@ class VaultStore(context: Context) {
 
     fun readPersonalityMemory(storyId: String): CharacterPersonalityMemory {
         val encoded = preferences.getString("personality_memory_$storyId", null) ?: return CharacterPersonalityMemory()
-        return CharacterPersonalityMemory.fromJson(decrypt(encoded))
-            ?: throw IllegalStateException("La memoria de personalidad de la historia no tiene un formato válido.")
+        return parsePersistedPersonalityMemory(decrypt(encoded))
     }
 
     fun writePersonalityMemory(storyId: String, memory: CharacterPersonalityMemory) =
