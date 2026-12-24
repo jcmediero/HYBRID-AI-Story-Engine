@@ -16,6 +16,29 @@ class PersistedMemoryDecoderTest {
     }
 
     @Test
+    fun acceptsAnEmptyLegacyStoryMemoryWhenItsShapeIsRecognized() {
+        val parsed = PersistedMemoryDecoder.parseStoryMemory("""{"summary":"","facts":[]}""")
+        assertEquals("", parsed.summary)
+        assertEquals(emptyList<String>(), parsed.facts)
+    }
+
+    @Test
+    fun rejectsMalformedPersistedJson() {
+        assertThrows(Exception::class.java) {
+            PersistedMemoryDecoder.parseStoryMemory("""{"summary":""")
+        }
+        assertThrows(Exception::class.java) {
+            PersistedMemoryDecoder.parseSegmentedMemory("""{"blocks":""")
+        }
+        assertThrows(Exception::class.java) {
+            PersistedMemoryDecoder.parseNarrativeMemory("""{"characters":""")
+        }
+        assertThrows(Exception::class.java) {
+            PersistedMemoryDecoder.parsePersonalityMemory("""{"directives":""")
+        }
+    }
+
+    @Test
     fun rejectsStoryMemoryWithoutRecognizedFields() {
         assertThrows(IllegalStateException::class.java) {
             PersistedMemoryDecoder.parseStoryMemory("""{"unknown":"value"}""")
