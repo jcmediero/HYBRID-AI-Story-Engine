@@ -133,7 +133,13 @@ class MainActivity : FragmentActivity() {
     val scope = rememberCoroutineScope()
     val messagePersistenceQueue = remember(vault) { PerStoryPersistenceQueue() }
 
-    var stories by remember { mutableStateOf(vault.readStories()) }
+    val initialStoryRead = remember(vault) { runCatching { vault.readStories() } }
+    var stories by remember { mutableStateOf(initialStoryRead.getOrDefault(emptyList())) }
+    var storyListReadError by remember {
+        mutableStateOf(initialStoryRead.exceptionOrNull()?.let { error ->
+            error.message ?: "No se pudo descifrar la lista de historias."
+        })
+    }
     val messageCounts = remember { mutableStateMapOf<String, Int>() }
     var models by remember { mutableStateOf(repository.list()) }
     var title by remember { mutableStateOf("") }
@@ -224,6 +230,18 @@ class MainActivity : FragmentActivity() {
                 }
                 .onFailure { error -> notice = error.message ?: "No se pudo desconectar el motor." }
         }
+    }
+
+    fun retryStoryListRead() {
+        runCatching { vault.readStories() }
+            .onSuccess { loaded ->
+                stories = loaded
+                storyListReadError = null
+                notice = "Lista de historias leída correctamente."
+            }
+            .onFailure { error ->
+                storyListReadError = error.message ?: "No se pudo descifrar la lista de historias."
+            }
     }
 
     fun copyHomeReport(story: Story) {
@@ -2027,7 +2045,20 @@ class MainActivity : FragmentActivity() {
 
         Spacer(Modifier.height(12.dp))
         Text("Nueva historia", style = MaterialTheme.typography.titleLarge)
-        OutlinedTextField(title, { title = it }, label = { Text("Título de la historia") }, modifier = Modifier.fillMaxWidth())
+        if (storyListReadError != null) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    Text("No se puede leer la bóveda de historias", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
+                    Text(
+                        "La lista cifrada no se ha podido descifrar o validar. Por seguridad, la creación y modificación de historias queda bloqueada para evitar sobrescribir el registro existente. No desinstales la aplicación ni borres sus datos.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(storyListReadError.orEmpty(), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { retryStoryListRead() }) { Text("Reintentar lectura") }
+                }
+            }
+        }
+        OutlinedTextField(title, { title = it }, label = { Text("Título de la historia") }, modifier = Modifier.fillMaxWidth(), enabled = storyListReadError == null)
         OutlinedTextField(premise, { premise = it }, label = { Text("Idea inicial (opcional)") }, modifier = Modifier.fillMaxWidth(), minLines = 2, placeholder = { Text("Una frase basta. Puedes descubrir el resto jugando.") })
         OutlinedTextField(
             storyline, { storyline = it },
@@ -2142,8 +2173,8 @@ class MainActivity : FragmentActivity() {
             modifier = Modifier.fillMaxWidth(),
             minLines = 2
         )
-        Button(onClick = {
-            if (title.isNotBlank()) {
+        Button(enabled = storyListReadError == null && title.isNotBlank(), onClick = {
+            if (title.isNotBlank() && storyListReadError == null) {
                 stories = stories + Story(
                     title = title.trim(),
                     premise = premise.trim(),
@@ -2168,7 +2199,7 @@ class MainActivity : FragmentActivity() {
 
         Spacer(Modifier.height(8.dp))
         Text("Tus historias", style = MaterialTheme.typography.titleLarge)
-        if (stories.isEmpty()) Text("Crea tu primera historia para abrir su chat.")
+        if (stories.isEmpty() && storyListReadError == null) Text("Crea tu primera historia para abrir su chat.")
         stories.forEach { story ->
             Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Card(
