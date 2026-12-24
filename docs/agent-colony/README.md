@@ -38,6 +38,13 @@ Parallelize investigations and isolated tests freely. Parallel production edits 
 - Prefer small draft PRs. Do not stack branches unless a dependency requires it; document the dependency and keep the base current.
 - Never merge just because CI is green. Review correctness, compatibility, security, and device-only acceptance separately.
 
+## Task intake and review templates
+- `.github/ISSUE_TEMPLATE/agent-task.yml`: structured intake for bounded, auditable work.
+- `docs/agent-colony/task-template.md`: full task packet, including scope, evidence, validation and handoff.
+- `.github/pull_request_template.md`: PR review contract and exact-SHA validation record.
+
+These templates improve consistency; they do not assign work to autonomous agents or execute tasks by themselves.
+
 ## Shared artifacts
 - `AGENTS.md`: repository-wide rules.
 - `docs/agent-colony/roles.md`: role contracts and boundaries.
