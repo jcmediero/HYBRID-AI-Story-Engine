@@ -39,3 +39,12 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 
 - **Review PR:** [#145](https://github.com/jcmediero/HYBRID-AI-Story-Engine/pull/145) (draft; based on #144; no merge).
 - **Latest CI check:** 2026-12-24 19:29 UTC; both exact-head workflows queued/in progress, neither passed or failed at that check.
+
+
+### P-03 reconnaissance (2026-12-24)
+- **Status:** investigation only; no production change started.
+- `VaultStore.readDiagnosticReport` returns an empty string when decryption fails, conflating missing and unreadable data.
+- `VaultStore.writeDiagnosticReport` replaces/removes the stored value via asynchronous `apply()` without first distinguishing an absent report from an unreadable existing blob. A later write can therefore mask an unreadable prior report.
+- Call sites found in `MainActivity`: story-open path, `copyHomeReport`, and the end-of-generation diagnostic write. The generation write is on the response path, so blindly changing the read API to throw could interfere with saving a successful chat turn.
+- **Required design before implementation:** represent missing / readable / unreadable distinctly; preserve unreadable bytes on attempted replacement; make diagnostic persistence best-effort and isolated from chat/message persistence; show a useful error when copying an unreadable report; add failure-injection tests. Do not make story opening or successful chat persistence depend on diagnostic readability.
+- **Evidence status:** call-site inspection confirmed; runtime behavior under injected corruption not yet tested.
