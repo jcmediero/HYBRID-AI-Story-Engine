@@ -44,12 +44,16 @@ internal object PersistedStoryDecoder {
 
     fun decode(array: JSONArray): PersistedStoryDecodeResult {
         var requiresIdMigration = false
+        val seenIds = mutableSetOf<String>()
         val stories = (0 until array.length()).map { index ->
             val item = array.getJSONObject(index)
             val storedId = optionalString(item, "id", "", index)
             val id = storedId.ifBlank {
                 requiresIdMigration = true
                 UUID.randomUUID().toString()
+            }
+            require(seenIds.add(id)) {
+                "Identificador de historia duplicado: $id."
             }
             val characters = if (!item.has("characters") || item.isNull("characters")) {
                 emptyList()
