@@ -58,9 +58,12 @@ The report preserves source order and original array indices. A future recovery 
 - Do not expose serialized quarantined story content through ordinary logs or diagnostics.
 
 ### Stage C: explicit export
+- Detailed contract: `docs/persistence/story-index-recovery-export.md`.
 - Add a user-initiated export path with clear per-record classification.
 - Export valid records as structured data and quarantined records as normalized JSON serialization, retaining source indices and clearly labelling quarantined content as normalized JSON, not verbatim source bytes.
+- Use a user-selected Storage Access Framework destination; warn that the file contains readable private story content.
 - Do not export secrets, keystore material, or unrelated preferences.
+- Keep export separate from import and repair; the encrypted source index must remain unchanged.
 
 ### Stage D: controlled repair
 - Preserve the original encrypted value first.
