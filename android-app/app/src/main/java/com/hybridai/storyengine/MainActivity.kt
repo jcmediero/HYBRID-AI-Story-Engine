@@ -211,6 +211,8 @@ class MainActivity : FragmentActivity() {
                                     Spacer(Modifier.height(8.dp))
                                     Text("El archivo se guardará en el destino que elijas. Si seleccionas un proveedor como Drive, ese proveedor podría sincronizarlo fuera del dispositivo.")
                                     Spacer(Modifier.height(8.dp))
+                                    Text("El selector puede crear el documento antes de que empiece la escritura. Si la aplicación se interrumpe, revisa y elimina manualmente cualquier archivo vacío o incompleto.")
+                                    Spacer(Modifier.height(8.dp))
                                     Text("No desinstales la aplicación ni borres sus datos confiando en este archivo para conservar tus conversaciones.")
                                 }
                             },
@@ -228,7 +230,17 @@ class MainActivity : FragmentActivity() {
                                                 }.onSuccess { payload ->
                                                     pendingExportPayload = payload
                                                     exportInProgress = true
-                                                    createDocumentLauncher.launch("hybrid-ai-story-index-recovery.json")
+                                                    runCatching {
+                                                        createDocumentLauncher.launch("hybrid-ai-story-index-recovery.json")
+                                                    }.onFailure {
+                                                        pendingExportPayload = null
+                                                        exportInProgress = false
+                                                        Toast.makeText(
+                                                            context,
+                                                            "No se pudo abrir el selector de documentos. La bóveda no se modificó.",
+                                                            Toast.LENGTH_LONG
+                                                        ).show()
+                                                    }
                                                 }.onFailure {
                                                     exportInProgress = false
                                                     pendingExportPayload = null
