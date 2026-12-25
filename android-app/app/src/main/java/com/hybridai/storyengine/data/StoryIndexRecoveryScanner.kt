@@ -119,14 +119,25 @@ internal object StoryIndexRecoveryScanner {
         }
         val findings = linkedSetOf<StoryIndexRecordFinding>()
 
+        if (raw.objectValue == null) {
+            findings += StoryIndexRecordFinding.NON_OBJECT_VALUE
+        }
+        if (raw.hasMissingOrBlankId) {
+            findings += StoryIndexRecordFinding.MISSING_OR_BLANK_ID
+        }
+        if (hasDuplicateId) {
+            findings += StoryIndexRecordFinding.DUPLICATE_ID
+        }
+
         if (parsedJson == null) {
             findings += StoryIndexRecordFinding.UNREPRESENTABLE_VALUE
-            if (raw.objectValue == null) {
-                findings += StoryIndexRecordFinding.NON_OBJECT_VALUE
-            }
             return StoryIndexRecoveryRecord(
                 index = raw.index,
-                status = StoryIndexRecordStatus.INVALID,
+                status = if (hasDuplicateId) {
+                    StoryIndexRecordStatus.DUPLICATE_ID
+                } else {
+                    StoryIndexRecordStatus.INVALID
+                },
                 issue = "El contenido del registro no se puede serializar de forma segura.",
                 findings = findings,
                 parsedJson = null
@@ -134,7 +145,6 @@ internal object StoryIndexRecoveryScanner {
         }
 
         if (raw.objectValue == null) {
-            findings += StoryIndexRecordFinding.NON_OBJECT_VALUE
             return StoryIndexRecoveryRecord(
                 index = raw.index,
                 status = StoryIndexRecordStatus.INVALID,
@@ -143,13 +153,6 @@ internal object StoryIndexRecoveryScanner {
                 findings = findings,
                 parsedJson = parsedJson
             )
-        }
-
-        if (raw.hasMissingOrBlankId) {
-            findings += StoryIndexRecordFinding.MISSING_OR_BLANK_ID
-        }
-        if (hasDuplicateId) {
-            findings += StoryIndexRecordFinding.DUPLICATE_ID
         }
 
         return try {
