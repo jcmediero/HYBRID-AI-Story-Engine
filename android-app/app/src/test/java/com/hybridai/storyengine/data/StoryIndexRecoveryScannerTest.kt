@@ -185,6 +185,24 @@ class StoryIndexRecoveryScannerTest {
         assertEquals("valid", report.validStories.single().id)
     }
 
+
+    @Test
+    fun unrepresentableDuplicateRetainsIdentityAndContentFindings() {
+        val source = JSONArray()
+            .put(JSONObject().put("id", "same").put("title", "Cannot serialize"))
+            .put(JSONObject().put("id", "same").put("title", "Second"))
+
+        val report = StoryIndexRecoveryScanner.scan(source) { value ->
+            if ((value as? JSONObject)?.optString("title") == "Cannot serialize") null
+            else JSONArray().put(value).toString()?.let { it.substring(1, it.length - 1) }
+        }
+
+        assertEquals(2, report.duplicateIdCount)
+        assertTrue(report.records[0].findings.contains(StoryIndexRecordFinding.DUPLICATE_ID))
+        assertTrue(report.records[0].findings.contains(StoryIndexRecordFinding.UNREPRESENTABLE_VALUE))
+        assertNull(report.records[0].story)
+    }
+
     @Test
     fun scanningDoesNotMutateSourceArrayOrRewriteRecords() {
         val source = JSONArray()
