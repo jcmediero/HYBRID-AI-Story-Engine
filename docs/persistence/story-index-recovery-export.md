@@ -61,9 +61,9 @@ Example record:
 {
   "sourceIndex": 3,
   "status": "INVALID",
-  "issueCode": "STRICT_SCHEMA_VALIDATION_FAILED",
+  "findings": ["INVALID_SCHEMA"],
   "issue": "El registro no supera la validación estricta.",
-  "normalizedJson": "{\"title\":\"...\"}"
+  "record": {"title": "..."}
 }
 ```
 
@@ -102,7 +102,7 @@ The app cannot promise atomic replacement semantics for arbitrary document provi
 
 - **Ready to inspect**: user starts the operation.
 - **Scanned**: show counts by classification and a concise explanation of what will be included.
-- **Consent**: explain that valid stories are exported as readable structured data and all records as structured parsed JSON, with clear findings for quarantined records.
+- **Consent**: explain that all parsed records are exported as readable structured JSON, with clear findings for records that cannot be used directly.
 - **Destination selection**: user selects a document name and provider.
 - **Writing**: prevent duplicate submissions and allow cancellation only before the output stream is opened, unless the provider's cancellation semantics are proven safe.
 - **Completed**: report that the export file was written; source index remains unchanged.
@@ -122,9 +122,9 @@ For `Missing`, explain that there is no story index to export. For `Unreadable`,
 - Counts match actual records and classification totals.
 - Empty scanned arrays produce a valid empty export, distinct from `Missing`.
 - Unknown fields in every representable record are retained in the structured export.
-- Duplicate-ID detection is exact-string matching in the current scanner. IDs with leading/trailing whitespace are not trimmed; define whether such IDs are invalid before implementation, and never silently normalize them into a different identity.
+- Duplicate-ID detection is exact-string matching in the current scanner. IDs with leading/trailing whitespace are not trimmed or silently normalized.
 - Records may carry multiple findings (for example, duplicate identity and malformed schema) without one masking the other.
-- Duplicate JSON object keys are detected before object materialization, or the export explicitly marks this fidelity limitation.
+- Duplicate JSON object keys may already be lost during Android JSON parsing; the export must explicitly disclose this fidelity limitation.
 - A single unrepresentable value cannot silently abort the entire report or disappear without an explicit unavailable-content marker.
 - Malformed internal report data fails closed rather than silently dropping a record.
 - Export serialization does not mutate the report or source objects.
