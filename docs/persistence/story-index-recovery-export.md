@@ -44,14 +44,14 @@ Suggested top-level shape:
 }
 ```
 
-The date above is illustrative only; implementation must use the actual UTC export time. Counts must be derived from the report, never maintained independently.
+The date above is illustrative only; implementation must use the actual UTC export time. Counts must be derived from the report, never maintained independently. In this envelope, `invalidCount` counts only records classified `INVALID`; `duplicateIdCount` counts only `DUPLICATE_ID`. Do not reuse the scanner's aggregate `invalidCount` property without splitting the two statuses, or the summary will double-count duplicates.
 
 Each record must preserve its original zero-based array index and classification:
 
 - `VALID`: include the decoded story as a structured JSON object under `story`. Do not serialize a display string and call it structured data.
 - `NEEDS_ID_MIGRATION`: include `normalizedJson` as a JSON string containing the scanner's normalized serialization. Include a safe, fixed issue code/message. Do not generate an ID.
 - `INVALID`: include `normalizedJson` and a safe issue code/message.
-- `DUPLICATE_ID`: include `normalizedJson`, a safe issue code/message, and the duplicate identifier only if the product/security review confirms that exposing it is necessary. Prefer not to duplicate user content into summary metadata.
+- `DUPLICATE_ID`: include `normalizedJson` and a safe issue code/message. Do not include the duplicate identifier as separate metadata in this first version.
 
 Example record:
 
