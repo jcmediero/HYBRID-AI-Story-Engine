@@ -106,6 +106,7 @@ class MainActivity : FragmentActivity() {
                     var inspectionAttempt by remember { mutableIntStateOf(0) }
                     var recoveryGateResolved by remember { mutableStateOf(false) }
                     var exportConsentOpen by remember { mutableStateOf(false) }
+                    var migrationConsentOpen by remember { mutableStateOf(false) }
                     var exportInProgress by remember { mutableStateOf(false) }
                     var pendingExportPayload by remember { mutableStateOf<String?>(null) }
                     val documentWriter = remember(context.applicationContext) {
@@ -168,6 +169,7 @@ class MainActivity : FragmentActivity() {
                             inspection = null
                             recoveryGateResolved = false
                             exportConsentOpen = false
+                            migrationConsentOpen = false
                             exportInProgress = false
                             pendingExportPayload = null
                         }
@@ -196,13 +198,42 @@ class MainActivity : FragmentActivity() {
                                         inspection = currentInspection,
                                         exportInProgress = exportInProgress,
                                         onExport = { exportConsentOpen = true },
-                                        onContinue = { recoveryGateResolved = true },
+                                        onContinue = {
+                                            val migrationCount =
+                                                (currentInspection as? StoryIndexVaultInspection.Scanned)
+                                                    ?.report?.needsIdMigrationCount ?: 0
+                                            if (migrationCount > 0) migrationConsentOpen = true
+                                            else recoveryGateResolved = true
+                                        },
                                         onRetry = { inspectionAttempt += 1 },
                                         onLock = { unlocked = false }
                                     )
                                 }
                             }
                         }
+                    }
+
+                    if (migrationConsentOpen) {
+                        AlertDialog(
+                            onDismissRequest = { migrationConsentOpen = false },
+                            title = { Text("Confirmar migración de identificadores") },
+                            text = {
+                                Text(
+                                    "El lector normal podrá crear IDs nuevos para registros antiguos sin identificador y guardar el índice actualizado. Esto modificará la bóveda. Si también hay registros inválidos o duplicados, la lectura puede fallar sin completar la migración. La inspección no ha cambiado nada. ¿Quieres continuar?"
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(
+                                    onClick = {
+                                        migrationConsentOpen = false
+                                        recoveryGateResolved = true
+                                    }
+                                ) { Text("Migrar y continuar") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { migrationConsentOpen = false }) { Text("Cancelar") }
+                            }
+                        )
                     }
 
                     if (exportConsentOpen) {
@@ -363,7 +394,12 @@ private fun RecoveryGateScreen(
                     onClick = onContinue,
                     enabled = !exportInProgress,
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Continuar sin exportar") }
+                ) {
+                    Text(
+                        if (report.needsIdMigrationCount > 0) "Continuar y confirmar migración"
+                        else "Intentar abrir historias"
+                    )
+                }
                 Text(
                     "Al continuar, el flujo normal podrá migrar los IDs antiguos que falten. Si hay registros inválidos o duplicados, la lista normal podría no abrirse. La inspección por sí sola no ha cambiado nada.",
                     style = MaterialTheme.typography.bodySmall
