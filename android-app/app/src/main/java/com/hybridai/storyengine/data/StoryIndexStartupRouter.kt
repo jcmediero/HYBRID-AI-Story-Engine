@@ -16,6 +16,11 @@ internal object StoryIndexStartupRouter {
         recoveryGateResolved: Boolean
     ): StoryIndexStartupRoute {
         if (inspection == null) return StoryIndexStartupRoute.INSPECTING
+        // Explicit continuation only applies to scanned records. It must never bypass
+        // an unreadable encrypted index, even if stale UI state is accidentally retained.
+        if (inspection is StoryIndexVaultInspection.Unreadable) {
+            return StoryIndexStartupRoute.RECOVERY_GATE
+        }
         if (recoveryGateResolved) return StoryIndexStartupRoute.STORY_HOME
 
         return when (inspection) {
