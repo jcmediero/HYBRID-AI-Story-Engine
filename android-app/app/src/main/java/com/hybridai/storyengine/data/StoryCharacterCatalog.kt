@@ -53,6 +53,26 @@ internal object StoryCharacterCatalog {
     }
 
     /**
+     * Creates a genuinely new catalog identity. The legacy-compatible create() above
+     * remains available for adopting existing speaker identities, but UI creation must
+     * not reuse a deterministic ID that may now belong to a renamed character.
+     */
+    fun createNew(
+        name: String,
+        description: String = "",
+        background: String = ""
+    ): StoryCharacter? {
+        val cleanName = name.trim()
+        if (normalizeName(cleanName).isBlank()) return null
+        return StoryCharacter(
+            id = UUID.randomUUID().toString(),
+            name = cleanName,
+            description = description.trim(),
+            background = background.trim()
+        )
+    }
+
+    /**
      * Upsert preserves the existing ID. A renamed canonical name is retained as an alias,
      * so historical speaker references continue resolving to the same character.
      */
