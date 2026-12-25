@@ -246,4 +246,43 @@ class StoryCharacterCatalogTest {
         assertEquals("Ana", registered.characters.single().name)
     }
 
+    @Test
+    fun speakerIdentityRemainsStableWhenFormerAliasIsReleasedAndNameIsReused() {
+        val story = Story(title = "Test", premise = "")
+        val ana = StoryCharacterCatalog.create(story.id, "Ana")!!
+        val registeredAna = StoryCharacterCatalog.upsert(story, ana).story!!
+        val renamed = StoryCharacterCatalog.upsert(
+            registeredAna,
+            ana.copy(name = "Beatriz")
+        ).story!!
+        assertEquals(listOf("Ana"), renamed.characters.single().aliases)
+
+        val withoutFormerAlias = StoryCharacterCatalog.upsert(
+            renamed,
+            renamed.characters.single().copy(aliases = emptyList())
+        ).story!!
+        assertTrue(StoryCharacterCatalog.resolveId(withoutFormerAlias, "Ana") == null)
+
+        val beforeRegistration = splitNarrativeSegments(
+            "[[D:Ana]]He vuelto.[[/D]]",
+            withoutFormerAlias
+        ).single()
+        assertNotEquals(ana.id, beforeRegistration.speakerId)
+        assertEquals(
+            beforeRegistration.speakerId,
+            StoryCharacterCatalog.createNew(withoutFormerAlias, "Ana")!!.id
+        )
+
+        val newAna = StoryCharacterCatalog.createNew(withoutFormerAlias, "Ana")!!
+        val registeredNewAna = StoryCharacterCatalog.upsert(withoutFormerAlias, newAna)
+        assertTrue(registeredNewAna.accepted)
+        val afterRegistration = splitNarrativeSegments(
+            "[[D:Ana]]Esta vez me quedaré.[[/D]]",
+            registeredNewAna.story!!
+        ).single()
+        assertEquals(beforeRegistration.speakerId, afterRegistration.speakerId)
+        assertEquals("Beatriz", registeredNewAna.story!!.characters.first { it.id == ana.id }.name)
+        assertEquals(newAna.id, registeredNewAna.story!!.characters.first { it.name == "Ana" }.id)
+    }
+
 }
