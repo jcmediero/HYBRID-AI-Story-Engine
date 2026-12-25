@@ -22,9 +22,9 @@ class StoryIndexRecoveryScannerTest {
         assertEquals(2, report.validCount)
         assertEquals(1, report.invalidCount)
         assertEquals(listOf("one", "three"), report.validStories.map { it.id })
-        assertNull(report.records[0].rawJson)
+        assertNull(report.records[0].serializedJson)
         assertEquals(StoryIndexRecordStatus.INVALID, report.records[1].status)
-        assertTrue(report.records[1].rawJson.contains("\"title\":42"))
+        assertTrue(report.records[1].serializedJson.contains("\"title\":42"))
     }
 
     @Test
@@ -66,7 +66,7 @@ class StoryIndexRecoveryScannerTest {
         assertEquals(1, report.validCount)
         assertEquals(1, report.invalidCount)
         assertEquals(StoryIndexRecordStatus.INVALID, report.records[1].status)
-        assertEquals("\"not-an-object\"", report.records[1].rawJson)
+        assertEquals("\"not-an-object\"", report.records[1].serializedJson)
     }
 
     @Test
@@ -94,7 +94,7 @@ class StoryIndexRecoveryScannerTest {
 
         assertEquals(1, report.invalidCount)
         assertEquals(StoryIndexRecordStatus.INVALID, report.records.single().status)
-        assertTrue(report.records.single().rawJson.contains("\"characters\""))
+        assertTrue(report.records.single().serializedJson.contains("\"characters\""))
         assertTrue(report.validStories.isEmpty())
     }
 }
