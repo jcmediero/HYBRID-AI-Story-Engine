@@ -135,15 +135,14 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 
 ### Colony provider roster update (2026-12-25)
 - Added `provider-integration.md` and `providers.example.yaml` on `docs/hybrid-agent-colony-foundation`.
-- Proposed roster: current ChatGPT/GPT-6 session as coordinator; Claude as independent read-only code reviewer; Gemini as broad-context analyst; workstation-local Qwen as offline auxiliary analyst.
-- Only the current coordinator session is available. Claude, Gemini and workstation Qwen remain planned/unconnected. Registry explicitly disables all external calls and sets a zero spend ceiling. No API credentials, cloud workers, Vercel eve runtime or paid services added.
+- Historical roster note from initial setup; superseded by the 2026-12-25 update below. At that point, only the coordinator session was available and all external providers were disabled.
 - Development-time colony remains separate from Android Narrator/Orchestrator runtime.
 
 
 ### Free-only colony policy (2026-12-25)
 - Owner confirmed: “Solo gratuitos”. Standing hard spend ceiling is USD 0.
 - D-008 in `decisions.md` records that only genuinely free services or local open-weight models may be used. Exclude paid APIs, paid tiers, usage billing, trials that can convert, billing-required free tiers and billable infrastructure.
-- Claude/Gemini remain disconnected until a genuinely free path is verified. Free web UI access must not be confused with free API access. Qwen local is the preferred additional worker once a development workstation runtime is available.
+- Claude remains disconnected unless a genuinely free, no-billing-risk path is verified. Gemini API remains disabled; the separately documented free mobile app manual-review workflow is available through the owner. Free web/app access must not be confused with free API access. Qwen local remains planned until a development workstation runtime is available.
 
 
 ### P-01 strict story-record audit follow-up (2026-12-25)
@@ -157,3 +156,11 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 - D-009 adds a user-mediated manual review workflow: coordinator prepares a narrow review packet, owner pastes approved non-sensitive excerpts into Gemini, then returns its findings for code-level verification.
 - This is not an API integration, repository connection, background worker or autonomous parallel agent. `providers.example.yaml` keeps automated Gemini disabled.
 - Do not send secrets, signing material, private story data, personal data, model files or unredacted crash dumps. Free app availability is confirmed by owner; API availability is not assumed.
+
+
+### Provider roster correction (2026-12-25)
+- GPT-6 is the coordinator available in this ChatGPT session.
+- Gemini free mobile app is available as a user-mediated manual reviewer only. The owner copies approved, non-sensitive excerpts into the app and returns the findings. It has no repository access, API connection, automation or background execution.
+- Claude is **not incorporated**: it remains a planned reviewer, disabled and disconnected. Investigate only if a genuinely free path with no billing exposure can be verified.
+- Workstation-local Qwen remains planned and is distinct from the Android app's Orchestrator.
+- The provider registry keeps `external_calls_enabled: false`, Gemini API disabled and `hard_budget_usd: 0`.
