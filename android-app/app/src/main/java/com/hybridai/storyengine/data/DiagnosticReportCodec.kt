@@ -1,7 +1,7 @@
 package com.hybridai.storyengine.data
 
 /** Result of reading the optional per-story diagnostic report. */
-internal sealed interface DiagnosticReportRead {
+sealed interface DiagnosticReportRead {
     data object Missing : DiagnosticReportRead
     data class Available(val report: String) : DiagnosticReportRead
     data object Unreadable : DiagnosticReportRead
