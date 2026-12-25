@@ -13,8 +13,9 @@ internal enum class StoryIndexRecordStatus {
 /**
  * A non-mutating inspection result for one element of a decrypted story index.
  *
- * rawJson is kept only in memory so a future explicit export flow can preserve damaged
- * records verbatim. Callers must not log it or persist it as a repair automatically.
+ * rawJson is populated only for quarantined records and kept in memory for a future explicit
+ * export flow. Valid records use the decoded Story instead, avoiding a second JSON copy.
+ * Callers must not log rawJson or persist it as a repair automatically.
  */
 internal data class StoryIndexRecoveryRecord(
     val index: Int,
