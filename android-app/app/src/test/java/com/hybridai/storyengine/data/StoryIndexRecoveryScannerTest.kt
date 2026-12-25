@@ -54,6 +54,7 @@ class StoryIndexRecoveryScannerTest {
 
         assertEquals(2, report.duplicateIdCount)
         assertEquals(0, report.invalidCount)
+        assertEquals(1, report.schemaInvalidCount)
         assertTrue(report.records[0].findings.contains(StoryIndexRecordFinding.DUPLICATE_ID))
         assertTrue(report.records[0].findings.contains(StoryIndexRecordFinding.INVALID_SCHEMA))
         assertNull(report.records[0].story)
@@ -66,6 +67,7 @@ class StoryIndexRecoveryScannerTest {
         val report = StoryIndexRecoveryScanner.scan(source)
 
         assertEquals(1, report.invalidCount)
+        assertEquals(1, report.schemaInvalidCount)
         assertTrue(report.records.single().findings.contains(StoryIndexRecordFinding.MISSING_OR_BLANK_ID))
         assertTrue(report.records.single().findings.contains(StoryIndexRecordFinding.INVALID_SCHEMA))
         assertEquals(StoryIndexRecordStatus.INVALID, report.records.single().status)
@@ -186,6 +188,7 @@ class StoryIndexRecoveryScannerTest {
         val report = StoryIndexRecoveryScanner.scan(source)
 
         assertEquals(1, report.invalidCount)
+        assertEquals(1, report.schemaInvalidCount)
         assertEquals(StoryIndexRecordStatus.INVALID, report.records.single().status)
         assertTrue(report.records.single().serializedJson.orEmpty().contains("\"characters\""))
         assertTrue(report.validStories.isEmpty())
