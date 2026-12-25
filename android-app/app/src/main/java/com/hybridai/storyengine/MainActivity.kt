@@ -41,6 +41,7 @@ import com.hybridai.storyengine.data.StoryDeletionProjection
 import com.hybridai.storyengine.data.StoryCharacter
 import com.hybridai.storyengine.data.StoryCharacterCatalog
 import com.hybridai.storyengine.data.VaultStore
+import com.hybridai.storyengine.data.DiagnosticReportRead
 import com.hybridai.storyengine.data.PerStoryPersistenceQueue
 import com.hybridai.storyengine.data.MessageArchiveLayout
 import com.hybridai.storyengine.data.ActivityLogEntry
@@ -245,14 +246,25 @@ class MainActivity : FragmentActivity() {
     }
 
     fun copyHomeReport(story: Story) {
-        val report = vault.readDiagnosticReport(story.id)
-        if (report.isBlank()) {
-            Toast.makeText(context, "Esta historia todavía no tiene un informe diagnóstico.", Toast.LENGTH_SHORT).show()
-            return
+        when (val result = vault.readDiagnosticReport(story.id)) {
+            DiagnosticReportRead.Missing -> {
+                Toast.makeText(context, "Esta historia todavía no tiene un informe diagnóstico.", Toast.LENGTH_SHORT).show()
+                return
+            }
+            is DiagnosticReportRead.Available -> {
+                if (result.report.isBlank()) {
+                    Toast.makeText(context, "Esta historia todavía no tiene un informe diagnóstico.", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("Informe técnico · ${story.title}", result.report))
+                Toast.makeText(context, "Informe diagnóstico copiado.", Toast.LENGTH_SHORT).show()
+            }
+            DiagnosticReportRead.Unreadable -> {
+                Toast.makeText(context, "El informe diagnóstico no se puede descifrar. Se conserva sin modificar.", Toast.LENGTH_LONG).show()
+                return
+            }
         }
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("Informe técnico · ${story.title}", report))
-        Toast.makeText(context, "Informe diagnóstico copiado.", Toast.LENGTH_SHORT).show()
     }
 
     LaunchedEffect(stories) {
@@ -1674,9 +1686,16 @@ class MainActivity : FragmentActivity() {
                         orchestratorDiagnostics +
                         memoryUpdateNotice +
                         "\n\n" + promptAudit
-                    vault.writeDiagnosticReport(story.id, diagnosticReport)
+                    val diagnosticWrite = runCatching {
+                        vault.writeDiagnosticReport(story.id, diagnosticReport)
+                    }
                     recordActivity(story.id, "Turno guardado", diagnosticReport)
-                    notice = diagnosticReport
+                    notice = if (diagnosticWrite.isSuccess) {
+                        diagnosticReport
+                    } else {
+                        "Turno guardado. No se pudo actualizar el informe diagnóstico y el anterior se conserva sin modificar. " +
+                            (diagnosticWrite.exceptionOrNull()?.message ?: "")
+                    }
                 }
             } catch (error: CancellationException) {
                 recordActivity(story.id, "Generación cancelada por cierre de Activity", error.message.orEmpty())
@@ -2211,7 +2230,8 @@ class MainActivity : FragmentActivity() {
                                 try {
                                     val loaded = withContext(Dispatchers.IO) {
                                         val latestPage = vault.readLatestMessagePage(story.id)
-                                        val report = vault.readDiagnosticReport(story.id)
+                                        val report = runCatching { vault.readDiagnosticReport(story.id) }
+                                            .getOrElse { DiagnosticReportRead.Unreadable }
                                         val logRead = runCatching { vault.readActivityLog(story.id) }
                                         val suppressOpening = vault.readOpeningSuppressed(story.id)
                                         val knowledge = vault.readStoryKnowledgeSnapshot(story)
@@ -2229,11 +2249,20 @@ class MainActivity : FragmentActivity() {
                                     activeStory = story
                                     messages = latestPage.messages
                                     hasOlderMessages = latestPage.hasOlder
-                                    diagnosticReport = loaded.first.second
+                                    diagnosticReport = (loaded.first.second as? DiagnosticReportRead.Available)?.report.orEmpty()
                                     diagnosticPromptSnapshot = ""
                                     activityLog = loaded.second.first.first
-                                    loaded.second.first.second?.let { logError ->
-                                        notice = "El registro de actividad no se pudo leer y se conserva sin modificar. $logError"
+                                    val openingWarnings = buildList {
+                                        loaded.second.first.second?.let { logError ->
+                                            add("El registro de actividad no se pudo leer y se conserva sin modificar. $logError")
+                                        }
+                                        if (loaded.first.second is DiagnosticReportRead.Unreadable) {
+                                            add("El informe diagnóstico no se pudo leer y se conserva sin modificar.")
+                                        }
+                                    }
+                                    if (openingWarnings.isNotEmpty()) {
+                                        notice = openingWarnings.joinToString(" ") +
+                                            " El historial y la memoria se han abierto normalmente."
                                     }
                                     undoMessages = null
                                     undoStoryMemory = null
