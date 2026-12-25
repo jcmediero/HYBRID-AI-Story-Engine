@@ -1,7 +1,7 @@
 # HYBRID AI Story Engine: hybrid agent colony
 
 ## Purpose
-Create a low-cost, auditable way to parallelize engineering work without multiplying regressions. The colony is a coordination architecture and a set of role contracts. It does **not** imply that independent autonomous model instances are currently connected or running.
+Create a zero-cost, auditable way to parallelize engineering work without multiplying regressions. The colony is a coordination architecture and a set of role contracts. It does **not** imply that independent autonomous model instances are currently connected or running.
 
 ## Operating mode
 Start with the tools and GitHub workflow already available. The coordinator can dispatch bounded investigations, run independent repository operations, and review outputs. Separate AI workers may be added later only when a real execution provider is connected and its cost, permissions, and data handling are approved by the owner.
