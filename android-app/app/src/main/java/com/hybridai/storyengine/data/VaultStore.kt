@@ -5,7 +5,9 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 import javax.crypto.Cipher
@@ -178,7 +180,12 @@ class VaultStore internal constructor(
         }
 
         val array = try {
-            JSONArray(plaintext)
+            val tokener = JSONTokener(plaintext)
+            val parsed = tokener.nextValue()
+            if (parsed !is JSONArray || tokener.nextClean() != '\u0000') {
+                throw JSONException("El documento JSON contiene datos adicionales o una raíz inválida.")
+            }
+            parsed
         } catch (_: Exception) {
             return@synchronized StoryIndexVaultInspection.Unreadable(
                 StoryIndexVaultInspection.UnreadableReason.JSON_DOCUMENT
