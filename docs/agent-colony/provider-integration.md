@@ -1,0 +1,82 @@
+# Provider integration plan
+
+## Scope and separation
+
+This is a **development-time engineering colony**, not part of the Android app's Narrator/Orchestrator runtime. It must never add latency, network dependencies, API keys, or cloud calls to story generation.
+
+The provider registry is configuration and routing policy. It does not instantiate agents by itself. A provider becomes active only after its adapter, credentials, permissions, budget policy, data policy, and execution environment are deliberately configured and tested.
+
+## Proposed roster
+
+| Agent ID | Model/provider | Responsibility | Default permissions | Initial state |
+|---|---|---|---|---|
+| `coordinator` | ChatGPT / GPT-6 session | Architecture, task decomposition, integration decisions, user reporting | Read repository; create isolated branches/PRs; no merge/release | Available as the current coordinator; not a separate API worker |
+| `claude-reviewer` | Anthropic Claude (model selected at activation time) | Adversarial code review, edge cases, API compatibility, security/data-loss review | Read-only repository snapshot and proposed diff; may submit review report only | Planned, not connected |
+| `gemini-analyst` | Google Gemini (model selected at activation time) | Broad-context audit, cross-file consistency, documentation and test-plan review | Read-only repository snapshot; may submit findings and test proposals | Planned, not connected |
+| `qwen-local` | Qwen GGUF through an explicitly configured local runtime | Low-risk local analysis, log classification, test-case drafting, offline assistance | Local read-only workspace by default; no commits or shell/network access | Planned for development workstation; not the Android 1.7B Orchestrator |
+| `qa-verifier` | Initially coordinator-run tests; later independent model | Reproduce findings, challenge evidence, inspect exact-head CI and test coverage | Read-only plus isolated test branch when explicitly assigned | Process role exists; no independent worker |
+
+Do not hard-code a Claude or Gemini model version in this policy. Record the exact model identifier, API version and date in each run manifest when a provider is activated.
+
+## Routing policy
+
+1. Persistence, encryption, deletion, migration, and recovery changes: implementation owner plus an independent read-only reviewer. Require two distinct reasoning passes before integration review.
+2. Native inference, JNI, cancellation, memory and thermal changes: runtime owner plus independent reviewer; require device evidence before claiming completion.
+3. Narrative provenance, protagonist sovereignty, world state and memory: narrative owner plus a reviewer instructed to challenge source attribution and continuity.
+4. UI-only changes: Android UX owner plus QA review.
+5. Documentation: one author and one reviewer when the document defines a contract or release gate.
+
+Claude is the default *proposed* independent code reviewer; Gemini is the default *proposed* broad-context analyst. They are not mandatory if unavailable. Never fabricate a second opinion: if only one model actually reviewed a change, label it single-review.
+
+## Provider adapter contract
+
+Each provider adapter must implement the same conceptual request/response contract:
+
+- `agent_id`, `provider_id`, exact `model_id`, adapter version.
+- Task packet, allowed files, base commit SHA, output schema and deadline.
+- Explicit input classification: public code, internal code, logs, or secrets. Secrets are prohibited from model prompts.
+- Structured result: summary, findings, severity, evidence paths/line ranges, confidence, counterargument, suggested tests, and unresolved questions.
+- Token/usage metadata where provider exposes it, latency, retry count and estimated/actual cost.
+- Run ID, timestamp, repository SHA and prompt/policy version.
+
+Provider-specific APIs must stay behind adapters. Do not scatter provider SDK calls throughout the coordinator. Validate all model output as untrusted input; model output never directly executes shell commands, changes repository permissions, merges PRs, deploys, or accesses secrets.
+
+## Security and data handling
+
+- Never commit API keys, OAuth tokens, local model paths containing private user data, or credentials.
+- Use environment variables or an approved secret manager only after explicit setup.
+- External model calls receive the smallest necessary repository snapshot. Exclude keystores, signing material, local model files, user story databases, crash dumps with personal data, and all secrets.
+- Default external agents to read-only. Any code-writing agent gets a disposable branch and a narrow allowlist.
+- No external agent may merge, publish an APK, release, or change billing/provider settings.
+- Require explicit owner approval before activating a provider, transferring private code/logs, or incurring any cost.
+- Enforce per-provider request, token, retry, concurrency and spend ceilings before enabling billable calls.
+- If a provider is unavailable, fail closed to a manual review; do not silently substitute a different model.
+
+## Activation checklist
+
+A provider is not active until all items are complete:
+
+1. Owner chooses the provider and exact model.
+2. Owner approves whether code/logs may leave the current environment.
+3. Owner sets a hard budget ceiling (zero means no billable requests).
+4. Credentials are configured outside Git.
+5. Adapter passes authentication, timeout, malformed-output, retry and cancellation tests.
+6. Read-only permission boundary is verified.
+7. A sample task is run against a non-sensitive test branch.
+8. The result records exact model, run ID, usage/cost and evidence.
+9. Owner explicitly approves ongoing activation.
+
+## Phased implementation
+
+- **Phase 0, current:** contracts, registry and routing rules only. No external providers called and no paid services enabled.
+- **Phase 1:** provider-neutral task runner and run manifest, local dry-run mode, schema validation and audit log.
+- **Phase 2:** opt-in Claude and Gemini adapters, one at a time, read-only by default and behind explicit budget/data approval.
+- **Phase 3:** local Qwen development adapter, initially read-only; verify workstation resource budget independently of the S24 Ultra.
+- **Phase 4:** bounded code-writing in disposable branches, independent review, test evidence and coordinator-controlled integration.
+
+## Non-goals
+
+- Do not use Vercel eve, hosted databases, cloud sandboxes, scheduled workers or other billable infrastructure in Phase 0.
+- Do not embed development-agent providers into the Android app's runtime.
+- Do not represent prompt templates or role documents as autonomous agents.
+- Do not claim parallel model execution unless independent provider run IDs prove it.
