@@ -253,17 +253,15 @@ class VaultStore(context: Context) {
     fun beginMemoryUpdate(storyId: String): MemoryUpdateTicket = synchronized(memoryUpdateLock) {
         ensureStoryNotDeletedLocked(storyId)
         val (next, generation) = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId))
-        val saved = preferences.edit()
-            .putLong("memory_update_generation_$storyId", next.generation)
-            .putBoolean("memory_update_pending_$storyId", true)
-            .commit()
-        if (!saved) {
-            // Keep the in-memory pending marker and retry persistence asynchronously.
-            preferences.edit()
-                .putLong("memory_update_generation_$storyId", next.generation)
-                .putBoolean("memory_update_pending_$storyId", true)
-                .apply()
-        }
+        DurablePreferencesCommit.requireCommitted(
+            commit = {
+                preferences.edit()
+                    .putLong("memory_update_generation_$storyId", next.generation)
+                    .putBoolean("memory_update_pending_$storyId", true)
+                    .commit()
+            },
+            failureMessage = "No se pudo confirmar el ticket de memoria antes de iniciar el análisis."
+        )
         MemoryUpdateTicket(storyId, generation)
     }
 
@@ -664,17 +662,10 @@ class VaultStore(context: Context) {
             editor.putLong("memory_update_generation_$storyId", nextState.generation)
                 .putBoolean("memory_update_pending_$storyId", true)
                 .putLong("orchestrator_recovery_cursor_$storyId", 0L)
-            if (!editor.commit()) {
-                // Preserve retryability if the atomic disk write fails.
-                preferences.edit()
-                    .putString("messages_$storyId", encrypt(array.toString()))
-                    .putLong("message_sequence_counter_$storyId", maxOf(next, assigned.maxOfOrNull { it.sequence } ?: 0L))
-                    .putInt("message_sequence_schema_$storyId", 1)
-                    .putLong("memory_update_generation_$storyId", nextState.generation)
-                    .putBoolean("memory_update_pending_$storyId", true)
-                    .putLong("orchestrator_recovery_cursor_$storyId", 0L)
-                    .apply()
-            }
+            DurablePreferencesCommit.requireCommitted(
+                commit = editor::commit,
+                failureMessage = "No se pudo confirmar el historial y su invalidación de memoria."
+            )
         } else if (durable) {
             if (!editor.commit()) {
                 // Best-effort fallback is retained, but callers are told the durable
@@ -737,13 +728,10 @@ class VaultStore(context: Context) {
             .putLong("memory_update_generation_$storyId", next.generation)
             .putBoolean("memory_update_pending_$storyId", true)
             .putLong("orchestrator_recovery_cursor_$storyId", 0L)
-        if (!editor.commit()) {
-            preferences.edit()
-                .putLong("memory_update_generation_$storyId", next.generation)
-                .putBoolean("memory_update_pending_$storyId", true)
-                .putLong("orchestrator_recovery_cursor_$storyId", 0L)
-                .apply()
-        }
+        DurablePreferencesCommit.requireCommitted(
+            commit = editor::commit,
+            failureMessage = "No se pudo confirmar la invalidación de memoria del historial."
+        )
     }
 
     /**
