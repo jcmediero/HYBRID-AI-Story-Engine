@@ -35,7 +35,7 @@ Findings are independent and may coexist:
 - `NON_OBJECT_VALUE`
 - `UNREPRESENTABLE_VALUE`
 
-A duplicate record with a malformed schema retains both `DUPLICATE_ID` and `INVALID_SCHEMA`; a missing-ID record with a malformed schema retains both `MISSING_OR_BLANK_ID` and `INVALID_SCHEMA`. If a parsed value cannot be serialized safely (for example, an overflowing non-finite number), the scanner marks that record `INVALID` with `UNREPRESENTABLE_VALUE` and continues scanning its neighbours. The export emits `record: null` plus `recordUnavailable: true` for that record. The primary status is only a summary and must not be treated as the complete diagnosis. IDs are compared exactly as stored; leading/trailing whitespace is not silently trimmed. The report preserves source order and original array indices. `invalidCount` counts primary `INVALID` records only; `duplicateIdCount` counts primary `DUPLICATE_ID` records only. `schemaInvalidCount` separately counts all records with `INVALID_SCHEMA`, `NON_OBJECT_VALUE`, or `UNREPRESENTABLE_VALUE`, including records whose primary status is `DUPLICATE_ID`. A recovery UI must show classification counts and per-record findings without logging story content.
+A duplicate record with a malformed schema retains both `DUPLICATE_ID` and `INVALID_SCHEMA`; a missing-ID record with a malformed schema retains both `MISSING_OR_BLANK_ID` and `INVALID_SCHEMA`. If a value has been materialized in the parsed array but cannot be serialized safely, the scanner marks that record `INVALID` with `UNREPRESENTABLE_VALUE` and continues scanning its neighbours. If Android rejects a value such as an overflowing numeric literal before array materialization, the whole document is classified `JSON_DOCUMENT` and the encrypted source remains untouched. The export emits `record: null` plus `recordUnavailable: true` for that record. The primary status is only a summary and must not be treated as the complete diagnosis. IDs are compared exactly as stored; leading/trailing whitespace is not silently trimmed. The report preserves source order and original array indices. `invalidCount` counts primary `INVALID` records only; `duplicateIdCount` counts primary `DUPLICATE_ID` records only. `schemaInvalidCount` separately counts all records with `INVALID_SCHEMA`, `NON_OBJECT_VALUE`, or `UNREPRESENTABLE_VALUE`, including records whose primary status is `DUPLICATE_ID`. A recovery UI must show classification counts and per-record findings without logging story content.
 
 ## Non-negotiable safety rules
 
@@ -63,7 +63,7 @@ A duplicate record with a malformed schema retains both `DUPLICATE_ID` and `INVA
 - Inspection never triggers legacy ID migration, writes preferences, or changes the encrypted source value.
 - Added Robolectric tests for missing index, wrong preference type, and unavailable Keystore key with stored-value preservation.
 - Added Android JSON boundary tests for trailing document content, duplicate object keys, malformed record syntax, and non-finite numeric values.
-- No UI integration, export, or repair is included.
+- Stage B itself has no UI; the startup gate is implemented in Stage C. No repair is included.
 - Do not expose serialized quarantined story content through ordinary logs or diagnostics.
 
 ### Stage C: explicit export
@@ -73,7 +73,12 @@ A duplicate record with a malformed schema retains both `DUPLICATE_ID` and `INVA
 - The codec validates timestamps, report consistency, source indices, structured JSON values, and summary counts before returning the serialized document.
 - The codec explicitly excludes chats, message chunks, all separate memory documents, activity logs, and diagnostics; it is not a full backup.
 - Added Robolectric writer tests for exact UTF-8 output, flush/close, null streams, write/flush/close failures, read-back mismatch, and providers that cannot read back.
-- Add a user-initiated export path with clear per-record classification.
+- Added `StoryIndexStartupRouter` and integrated it in `MainActivity` after authentication but before `StoryHome`; the normal `readStories()` path cannot run until inspection has completed.
+- Missing or fully valid indexes proceed normally. Findings show a recovery gate. Unreadable indexes remain blocked from the normal reader and offer retry/lock only.
+- The user may explicitly choose to continue after findings; only that choice permits the legacy story reader. If missing IDs are present, a second confirmation explains that the normal reader may generate IDs and write the updated index. If other malformed/duplicate records prevent decoding, the read may fail without completing migration.
+- Added a confirmation dialog, fresh biometric/device-credential authentication, and `ACTION_CREATE_DOCUMENT` flow with a generic filename before plaintext export.
+- The destination URI is written on an I/O dispatcher; cancel clears the in-memory payload. Failed writes warn that the provider may have left an empty or partial document.
+- Added unit tests for startup routing so null/unreadable/anomalous inspection cannot silently enter `StoryHome`.
 - Export every parsed record as structured JSON values, retaining unknown fields that survive parsing, source indices, primary status, and every independent finding. The export is not byte-exact and may not preserve duplicate object-key syntax.
 - Use a user-selected Storage Access Framework destination; warn that the file contains readable private story metadata/character data, but excludes chats and separate memory documents. Never call it a complete backup. Account for Drive-like providers that may sync externally and for the fact that the picker can create an empty document before writing.
 - Do not export secrets, keystore material, or unrelated preferences.
@@ -93,7 +98,7 @@ Pure JVM tests establish scanner classification only. Robolectric tests establis
 
 ## Source fidelity note
 
-The scanner receives an already parsed `JSONArray`. Its `parsedJson` field is produced by serializing each parsed value. This preserves a usable JSON representation of all parsed records, including unknown fields that survive parsing, but it does **not** preserve original whitespace, byte encoding, or duplicate-key syntax. `serializedJson` remains a compatibility field for quarantined records. The versioned export codec serializes `parsedJson` as a structured JSON value, not as a quoted JSON string, and includes an explicit non-byte-exact fidelity disclosure. It must not be described as a byte-for-byte backup. The encrypted SharedPreferences value is the byte-exact source and must remain untouched for any future forensic/export workflow.
+The encrypted document is first preflighted with strict Android `JsonReader` through `END_DOCUMENT`, then materialized as a `JSONArray`; trailing content and comments are rejected rather than silently ignored. The scanner then receives an already parsed `JSONArray`. Its `parsedJson` field is produced by serializing each parsed value. This preserves a usable JSON representation of all parsed records, including unknown fields that survive parsing, but it does **not** preserve original whitespace, byte encoding, or duplicate-key syntax. `serializedJson` remains a compatibility field for quarantined records. The versioned export codec serializes `parsedJson` as a structured JSON value, not as a quoted JSON string, and includes an explicit non-byte-exact fidelity disclosure. It must not be described as a byte-for-byte backup. The encrypted SharedPreferences value is the byte-exact source and must remain untouched for any future forensic/export workflow.
 
 
 ### Stage B non-mutation guarantee
