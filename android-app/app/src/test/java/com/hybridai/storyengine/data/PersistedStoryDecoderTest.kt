@@ -130,4 +130,15 @@ class PersistedStoryDecoderTest {
             PersistedStoryDecoder.decode(array)
         }
     }
+    @Test
+    fun rejectsDuplicatePersistedStoryIds() {
+        val array = JSONArray()
+            .put(JSONObject().put("title", "First").put("id", "shared-id"))
+            .put(JSONObject().put("title", "Second").put("id", "shared-id"))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            PersistedStoryDecoder.decode(array)
+        }
+    }
+
 }
