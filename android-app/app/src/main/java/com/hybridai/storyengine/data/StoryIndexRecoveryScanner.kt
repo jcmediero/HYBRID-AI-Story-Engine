@@ -19,7 +19,7 @@ internal enum class StoryIndexRecordStatus {
 internal data class StoryIndexRecoveryRecord(
     val index: Int,
     val status: StoryIndexRecordStatus,
-    val rawJson: String,
+    val rawJson: String? = null,
     val story: Story? = null,
     val issue: String? = null
 )
@@ -60,7 +60,7 @@ internal object StoryIndexRecoveryScanner {
                 ?.get("id")
                 ?.let { it as? String }
                 ?.takeIf { it.isNotBlank() }
-            RawRecord(index, value.toString(), objectValue, id)
+            RawRecord(index, value, objectValue, id)
         }
 
         val duplicateIds = rawValues
@@ -74,14 +74,14 @@ internal object StoryIndexRecoveryScanner {
                 raw.objectValue == null -> StoryIndexRecoveryRecord(
                     index = raw.index,
                     status = StoryIndexRecordStatus.INVALID,
-                    rawJson = raw.rawJson,
+                    rawJson = raw.value.toString(),
                     issue = "La entrada no es un objeto JSON."
                 )
 
                 raw.id != null && raw.id in duplicateIds -> StoryIndexRecoveryRecord(
                     index = raw.index,
                     status = StoryIndexRecordStatus.DUPLICATE_ID,
-                    rawJson = raw.rawJson,
+                    rawJson = raw.value.toString(),
                     issue = "El identificador de historia está duplicado; no se elige ningún registro."
                 )
 
@@ -101,14 +101,14 @@ internal object StoryIndexRecoveryScanner {
                 StoryIndexRecoveryRecord(
                     index = raw.index,
                     status = StoryIndexRecordStatus.NEEDS_ID_MIGRATION,
-                    rawJson = raw.rawJson,
+                    rawJson = raw.value.toString(),
                     issue = "El registro necesita un identificador estable antes de poder recuperarse."
                 )
             } else {
                 StoryIndexRecoveryRecord(
                     index = raw.index,
                     status = StoryIndexRecordStatus.VALID,
-                    rawJson = raw.rawJson,
+                    rawJson = raw.value.toString(),
                     story = decoded.stories.single()
                 )
             }
@@ -124,7 +124,7 @@ internal object StoryIndexRecoveryScanner {
 
     private data class RawRecord(
         val index: Int,
-        val rawJson: String,
+        val value: Any?,
         val objectValue: JSONObject?,
         val id: String?
     )
