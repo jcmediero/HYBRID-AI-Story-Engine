@@ -121,28 +121,9 @@ class VaultStore(context: Context) {
         val encoded = preferences.getString("stories", null) ?: return emptyList()
         val json = decrypt(encoded)
         val array = JSONArray(json)
-        val migrated = (0 until array.length()).map { index ->
-            val item = array.getJSONObject(index)
-            Story(
-                title = item.getString("title"),
-                premise = item.optString("premise", ""),
-                id = item.optString("id").ifBlank { UUID.randomUUID().toString() },
-                characterName = item.optString("characterName", ""),
-                characterDescription = item.optString("characterDescription", ""),
-                characterBackground = item.optString("characterBackground", ""),
-                storyline = item.optString("storyline", ""),
-                narratorStyleProfile = item.optString("narratorStyleProfile", "balanced"),
-                narratorTone = item.optString("narratorTone", "neutral"),
-                narratorIntensity = item.optString("narratorIntensity", "balanced"),
-                narratorPresenceMode = item.optString("narratorPresenceMode", "invisible"),
-                narratorPresencePersona = item.optString("narratorPresencePersona", "neutral"),
-                narratorFourthWall = item.optString("narratorFourthWall", "never"),
-                narratorCharacterName = item.optString("narratorCharacterName", ""),
-                narratorCharacterDescription = item.optString("narratorCharacterDescription", ""),
-                characters = if (!item.has("characters") || item.isNull("characters")) emptyList() else StoryCharacterJson.decodeStrict(item.getJSONArray("characters"))
-            )
-        }
-        if ((0 until array.length()).any { array.getJSONObject(it).optString("id").isBlank() }) {
+        val decoded = PersistedStoryDecoder.decode(array)
+        val migrated = decoded.stories
+        if (decoded.requiresIdMigration) {
             persistStories(migrated)
         }
         val deletedIds = preferences.getStringSet("deleted_story_ids", emptySet()).orEmpty().toSet()
