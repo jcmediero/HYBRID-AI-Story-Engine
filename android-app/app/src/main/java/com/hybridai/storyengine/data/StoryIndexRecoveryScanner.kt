@@ -108,7 +108,6 @@ internal object StoryIndexRecoveryScanner {
                 StoryIndexRecoveryRecord(
                     index = raw.index,
                     status = StoryIndexRecordStatus.VALID,
-                    rawJson = raw.value.toString(),
                     story = decoded.stories.single()
                 )
             }
@@ -116,7 +115,7 @@ internal object StoryIndexRecoveryScanner {
             StoryIndexRecoveryRecord(
                 index = raw.index,
                 status = StoryIndexRecordStatus.INVALID,
-                rawJson = raw.rawJson,
+                rawJson = raw.value.toString(),
                 issue = exception.message ?: "El registro no supera la validación estricta."
             )
         }
