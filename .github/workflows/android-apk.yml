@@ -95,3 +95,12 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
+
+      - name: Upload Android instrumentation APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: HYBRID-AI-Story-Engine-androidTest-arm64
+          path: android-app/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
