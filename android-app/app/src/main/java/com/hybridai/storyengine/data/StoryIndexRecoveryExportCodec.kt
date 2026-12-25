@@ -119,9 +119,16 @@ internal object StoryIndexRecoveryExportCodec {
                 StoryIndexRecordFinding.UNREPRESENTABLE_VALUE in record.findings
             if (isUnrepresentable) {
                 require(
-                    record.status == StoryIndexRecordStatus.INVALID &&
-                        record.story == null &&
-                        record.parsedJson == null
+                    record.story == null &&
+                        record.parsedJson == null &&
+                        (
+                            record.status == StoryIndexRecordStatus.INVALID ||
+                                record.status == StoryIndexRecordStatus.DUPLICATE_ID
+                            ) &&
+                        (
+                            record.status != StoryIndexRecordStatus.DUPLICATE_ID ||
+                                StoryIndexRecordFinding.DUPLICATE_ID in record.findings
+                            )
                 ) {
                     "El informe contiene un marcador de contenido no representable incoherente."
                 }
