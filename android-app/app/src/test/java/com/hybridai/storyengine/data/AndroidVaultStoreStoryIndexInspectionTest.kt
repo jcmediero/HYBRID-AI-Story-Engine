@@ -175,6 +175,28 @@ class AndroidVaultStoreStoryIndexInspectionTest {
         assertEquals(encoded, preferences.getString("stories", null))
     }
 
+
+    @Test
+    fun nonFiniteUnknownNumberDoesNotAbortNeighbouringRecordInspection() {
+        val key = SecretKeySpec(ByteArray(32) { (it + 13).toByte() }, "AES")
+        val plaintext = """[{"id":"overflow","title":"Overflow","future":1e999},{"id":"valid","title":"Valid"}]"""
+        val encoded = encryptForTest(plaintext, key)
+        preferences.edit().putString("stories", encoded).commit()
+        val before = preferences.all.toMap()
+
+        val result = VaultStore(context).inspectStoryIndexForRecovery { key }
+
+        assertTrue(result is StoryIndexVaultInspection.Scanned)
+        val report = (result as StoryIndexVaultInspection.Scanned).report
+        assertEquals(2, report.records.size)
+        assertEquals(1, report.invalidCount)
+        assertEquals(1, report.validCount)
+        assertTrue(report.records.first().findings.contains(StoryIndexRecordFinding.UNREPRESENTABLE_VALUE))
+        assertEquals("valid", report.validStories.single().id)
+        assertEquals(before, preferences.all)
+        assertEquals(encoded, preferences.getString("stories", null))
+    }
+
     @Test
     fun androidJsonParserDuplicateObjectKeysAreNormalizedAndNotByteExact() {
         val key = SecretKeySpec(ByteArray(32) { (it + 9).toByte() }, "AES")
