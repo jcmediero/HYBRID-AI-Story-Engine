@@ -3,12 +3,12 @@ package com.hybridai.storyengine.data
 import android.net.Uri
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.OutputStream
@@ -20,25 +20,42 @@ class StoryIndexRecoveryDocumentWriterTest {
     private val destination = Uri.parse("content://test-provider/recovery.json")
 
     @Test
-    fun writesExactUtf8PayloadFlushesAndClosesStream() {
+    fun writesExactUtf8PayloadFlushesClosesAndVerifiesReadBack() {
         val output = TrackingOutputStream()
-        val writer = StoryIndexRecoveryDocumentWriter { uri ->
-            assertEquals(destination, uri)
-            output
-        }
+        val writer = StoryIndexRecoveryDocumentWriter(
+            openOutputStream = { uri ->
+                assertEquals(destination, uri)
+                output
+            },
+            openInputStream = { uri ->
+                assertEquals(destination, uri)
+                ByteArrayInputStream(output.bytes())
+            }
+        )
         val payload = """{"title":"Historia","text":"áéí 🐈"}"""
 
         val result = writer.write(destination, payload)
 
-        assertEquals(StoryIndexRecoveryDocumentWriter.Result.Written, result)
+        assertEquals(StoryIndexRecoveryDocumentWriter.Result.Verified, result)
         assertArrayEquals(payload.toByteArray(StandardCharsets.UTF_8), output.bytes())
         assertTrue(output.flushed)
         assertTrue(output.closed)
     }
 
     @Test
+    fun providerWithoutReadBackReturnsAcceptedUnverified() {
+        val output = TrackingOutputStream()
+        val writer = StoryIndexRecoveryDocumentWriter(openOutputStream = { output })
+
+        assertEquals(
+            StoryIndexRecoveryDocumentWriter.Result.AcceptedUnverified,
+            writer.write(destination, "{}")
+        )
+    }
+
+    @Test
     fun nullProviderStreamFailsWithoutClaimingSuccess() {
-        val writer = StoryIndexRecoveryDocumentWriter { null }
+        val writer = StoryIndexRecoveryDocumentWriter(openOutputStream = { null })
 
         assertEquals(
             StoryIndexRecoveryDocumentWriter.Result.Failed,
@@ -53,7 +70,7 @@ class StoryIndexRecoveryDocumentWriterTest {
                 throw IOException("sensitive provider detail")
             }
         }
-        val writer = StoryIndexRecoveryDocumentWriter { output }
+        val writer = StoryIndexRecoveryDocumentWriter(openOutputStream = { output })
 
         assertEquals(
             StoryIndexRecoveryDocumentWriter.Result.Failed,
@@ -69,7 +86,7 @@ class StoryIndexRecoveryDocumentWriterTest {
                 throw IOException("provider flush detail")
             }
         }
-        val writer = StoryIndexRecoveryDocumentWriter { output }
+        val writer = StoryIndexRecoveryDocumentWriter(openOutputStream = { output })
 
         assertEquals(
             StoryIndexRecoveryDocumentWriter.Result.Failed,
@@ -86,13 +103,55 @@ class StoryIndexRecoveryDocumentWriterTest {
                 throw IOException("provider close detail")
             }
         }
-        val writer = StoryIndexRecoveryDocumentWriter { output }
+        val writer = StoryIndexRecoveryDocumentWriter(openOutputStream = { output })
 
         assertEquals(
             StoryIndexRecoveryDocumentWriter.Result.Failed,
             writer.write(destination, "{}")
         )
         assertTrue(output.closed)
+    }
+
+    @Test
+    fun readBackMismatchIsNotReportedAsVerified() {
+        val output = TrackingOutputStream()
+        val writer = StoryIndexRecoveryDocumentWriter(
+            openOutputStream = { output },
+            openInputStream = { ByteArrayInputStream("different".toByteArray(StandardCharsets.UTF_8)) }
+        )
+
+        assertEquals(
+            StoryIndexRecoveryDocumentWriter.Result.Failed,
+            writer.write(destination, "expected")
+        )
+    }
+
+    @Test
+    fun providerReadBackFailureLeavesWriteAsAcceptedButUnverified() {
+        val output = TrackingOutputStream()
+        val writer = StoryIndexRecoveryDocumentWriter(
+            openOutputStream = { output },
+            openInputStream = { throw IOException("read-back not supported") }
+        )
+
+        assertEquals(
+            StoryIndexRecoveryDocumentWriter.Result.AcceptedUnverified,
+            writer.write(destination, "accepted")
+        )
+    }
+
+    @Test
+    fun nullReadBackStreamLeavesWriteAsAcceptedButUnverified() {
+        val output = TrackingOutputStream()
+        val writer = StoryIndexRecoveryDocumentWriter(
+            openOutputStream = { output },
+            openInputStream = { null }
+        )
+
+        assertEquals(
+            StoryIndexRecoveryDocumentWriter.Result.AcceptedUnverified,
+            writer.write(destination, "accepted")
+        )
     }
 
     private open class TrackingOutputStream : OutputStream() {
