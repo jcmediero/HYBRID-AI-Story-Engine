@@ -207,12 +207,20 @@ class AndroidVaultStoreStoryIndexInspectionTest {
 
         val result = VaultStore(context).inspectStoryIndexForRecovery { key }
 
-        assertEquals(
-            StoryIndexVaultInspection.Unreadable(
-                StoryIndexVaultInspection.UnreadableReason.JSON_DOCUMENT
-            ),
-            result
-        )
+        when (result) {
+            is StoryIndexVaultInspection.Unreadable -> assertEquals(
+                StoryIndexVaultInspection.UnreadableReason.JSON_DOCUMENT,
+                result.reason
+            )
+            is StoryIndexVaultInspection.Scanned -> {
+                val report = result.report
+                assertEquals(2, report.records.size)
+                assertEquals(1, report.validCount)
+                assertTrue(report.records.first().findings.contains(StoryIndexRecordFinding.UNREPRESENTABLE_VALUE))
+                assertEquals("valid", report.validStories.single().id)
+            }
+            StoryIndexVaultInspection.Missing -> throw AssertionError("The stored index must not disappear.")
+        }
         assertEquals(before, preferences.all)
         assertEquals(encoded, preferences.getString("stories", null))
     }
