@@ -158,6 +158,7 @@ internal fun CharacterStudioDialog(
                         description = description.trim(),
                         background = background.trim()
                     ) ?: StoryCharacterCatalog.createNew(
+                        story = story,
                         name = cleanName,
                         description = description,
                         background = background
