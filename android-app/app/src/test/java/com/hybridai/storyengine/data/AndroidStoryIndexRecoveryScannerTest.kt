@@ -36,7 +36,8 @@ class AndroidStoryIndexRecoveryScannerTest {
         val report = StoryIndexRecoveryScanner.scan(source)
 
         assertEquals(0, report.validCount)
-        assertEquals(2, report.invalidCount)
+        assertEquals(0, report.invalidCount)
+        assertEquals(2, report.duplicateIdCount)
         assertTrue(report.records.all { it.status == StoryIndexRecordStatus.DUPLICATE_ID })
     }
 }
