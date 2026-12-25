@@ -42,7 +42,10 @@ internal object PersistedStoryDecoder {
         return value
     }
 
-    fun decode(array: JSONArray): PersistedStoryDecodeResult {
+    fun decode(
+        array: JSONArray,
+        generateMissingIds: Boolean = true
+    ): PersistedStoryDecodeResult {
         var requiresIdMigration = false
         val seenIds = mutableSetOf<String>()
         val stories = (0 until array.length()).map { index ->
@@ -50,7 +53,7 @@ internal object PersistedStoryDecoder {
             val storedId = optionalString(item, "id", "", index)
             val id = storedId.ifBlank {
                 requiresIdMigration = true
-                UUID.randomUUID().toString()
+                if (generateMissingIds) UUID.randomUUID().toString() else ""
             }
             require(seenIds.add(id)) {
                 "Identificador de historia duplicado: $id."
