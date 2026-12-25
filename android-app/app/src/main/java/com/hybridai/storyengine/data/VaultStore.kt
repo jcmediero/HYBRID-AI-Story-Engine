@@ -143,7 +143,7 @@ class VaultStore(context: Context) {
             }
 
             val plaintext = try {
-                decrypt(encoded)
+                decryptForInspection(encoded)
             } catch (_: Exception) {
                 return@synchronized StoryIndexVaultInspection.Unreadable(
                     StoryIndexVaultInspection.UnreadableReason.ENCRYPTED_BLOB
@@ -1151,19 +1151,37 @@ class VaultStore(context: Context) {
         return Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
     }
 
-    private fun decrypt(encoded: String): String {
+    private fun decrypt(encoded: String): String =
+        decryptWithKey(encoded, getOrCreateKey())
+
+    /**
+     * Recovery inspection must never create or replace a missing Android Keystore key.
+     * A missing key makes the existing ciphertext unreadable; it must remain untouched.
+     */
+    private fun decryptForInspection(encoded: String): String {
+        val key = getExistingKey()
+            ?: throw IllegalStateException("No existe la clave original del almacén.")
+        return decryptWithKey(encoded, key)
+    }
+
+    private fun decryptWithKey(encoded: String, key: SecretKey): String {
         val packed = Base64.decode(encoded, Base64.NO_WRAP)
         require(packed.size > 12) { "Datos cifrados incompletos." }
         val iv = packed.copyOfRange(0, 12)
         val encrypted = packed.copyOfRange(12, packed.size)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
         return String(cipher.doFinal(encrypted), StandardCharsets.UTF_8)
     }
 
-    private fun getOrCreateKey(): SecretKey {
+    private fun getExistingKey(): SecretKey? {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(alias, null) as? SecretKey)?.let { return it }
+        return store.getKey(alias, null) as? SecretKey
+    }
+
+    private fun getOrCreateKey(): SecretKey {
+        getExistingKey()?.let { return it }
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(
             KeyGenParameterSpec.Builder(
