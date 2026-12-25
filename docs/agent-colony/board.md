@@ -164,3 +164,11 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 - Claude is **not incorporated**: it remains a planned reviewer, disabled and disconnected. Investigate only if a genuinely free path with no billing exposure can be verified.
 - Workstation-local Qwen remains planned and is distinct from the Android app's Orchestrator.
 - The provider registry keeps `external_calls_enabled: false`, Gemini API disabled and `hard_budget_usd: 0`.
+
+
+### Persistence strict scalar decoder (2026-12-25)
+- **P-05 / PR #152:** strict decoding of persisted story scalar fields. Branch `fix/persistence-strict-story-scalar-fields`, stacked on PR #151.
+- Replaces `optString()` coercion in the strict story-index read path with explicit JSON string-type validation. Missing/null optional fields preserve legacy defaults; missing/blank IDs retain migration behavior.
+- Adds direct JVM tests for legacy defaults, nulls, valid values, ID migration, malformed title/optional scalar/id, wrong characters container and non-object records.
+- Exact HEAD: `76d288860d4da861a9902c9a5c326e4d7740c36c`. Push and PR CI runs `51774357727` and `51774379586` are running; do not mark complete until both pass.
+- No SharedPreferences fault injection or S24 Ultra validation.
