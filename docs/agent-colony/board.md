@@ -8,8 +8,8 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 |---|---|---|---|---|
 | P-01 | Persistence | Complete strict-read and no-destructive-overwrite audit | In progress | Review current fail-closed story/memory and legacy message changes. |
 | P-02 | Persistence / QA | Extract persisted-memory decoders for JVM testing and add direct regression coverage | CI | Branch `fix/persistence-decoder-testability`, exact head `1ddd46b9ba120c09cf39b7ab18cfafe870d20be0`. Draft PR #145 against #144. Push run `51652760284` and PR run `51653094710` both passed JVM regression tests, ARM64 debug APK build and artifact upload. No physical-device validation; not Done. |
-| P-03 | Persistence | Audit diagnostic-report read/write failure semantics | In progress | Branch `fix/diagnostic-report-fail-closed`, draft PR #146 against #144, head `2a1dd50e8ed7c4c4d2ccbe61eabd361676de8816`. Added missing/readable/unreadable states, preservation guard, isolated UI handling, combined warnings and JVM policy tests. Previous head failed compilation because the public read API exposed an internal type; current head fixes visibility. Push run `51699818214` queued; no validation result yet. |
-| P-04 | Persistence | Verify story deletion, tombstones and stale-write ordering | In progress | Include concurrent story-list update and force-stop/relaunch scenarios. |
+| P-03 | Persistence | Audit diagnostic-report read/write failure semantics | CI | Branch `fix/diagnostic-report-fail-closed`, draft PR #146 against #144, exact head `2a1dd50e8ed7c4c4d2ccbe61eabd361676de8816`. Push run `51699818214` and PR run `51699825620` both passed JVM regression tests, ARM64 debug APK build and artifact upload. Artifact ZIP 31,498,443 bytes, SHA-256 `dbb2f1208ec5ec48a4f93f28e8f86a0d5782a03bb441a6c7c6d02045d2f2d6e1`. No device validation; not Done. |
+| P-04 | Persistence | Verify story deletion, tombstones and stale-write ordering | In progress | Audit confirms per-story queue + terminal `executeAndClose`, atomic tombstone/data-removal commit and stale-list filtering. Added draft PR #147 (`test/story-deletion-terminal-barrier`, head `ed783b7d2560f4de7f98fa72df546f6b88d8d4ba`) for active/queued/delete/late-write ordering. Push run `51702539367` queued. Crash/power-loss and Android SharedPreferences recovery still untested. |
 | R-01 | Runtime | Verify cancellation during native prefill and token generation | Planned | Device validation required; inspect lifecycle and reset/cancel race. |
 | N-01 | Narrative | Continue world-event provenance and parser regression coverage | Planned | NPC speech alone must not confirm physical movement. |
 | Q-01 | QA | Build a persistence failure-injection matrix | Planned | Separate JVM, Android instrumentation and physical-device coverage. |
@@ -41,11 +41,22 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 - **Latest CI check:** 2026-12-24 19:34 UTC; push run `51652760284` and PR run `51653094710` both completed successfully for the exact head. Both passed JVM regression tests, built the ARM64 debug APK and uploaded an artifact. Artifact from push run: 31,480,959 bytes; SHA-256 `3fee9a824ed66ef6dde8aec661dd5de769b708af6d47bbc10301b75428ebe6a0`. No S24 Ultra test.
 
 
-### P-03 implementation (2026-12-24)
-- **Status:** implementation committed; CI pending; no device validation.
+### P-03 implementation (2026-12-25)
+- **Status:** exact-head CI passed; no physical-device validation.
 - Branch `fix/diagnostic-report-fail-closed`, based on #144 head `48f59afb325fa324b957199ff4fba0bf7ada851f`; draft PR [#146](https://github.com/jcmediero/HYBRID-AI-Story-Engine/pull/146), exact head `2a1dd50e8ed7c4c4d2ccbe61eabd361676de8816`.
 - Added `DiagnosticReportRead` states (`Missing`, `Available`, `Unreadable`) and pure `DiagnosticReportCodec` with JVM tests for absent, readable, decryption-failure and blank-readable cases.
-- `VaultStore` now refuses to replace or remove an unreadable report. Diagnostic read/write operations are serialized by the existing per-process memory lock.
+- `VaultStore` refuses to replace or remove an unreadable report. Diagnostic read/write operations are serialized by the existing per-process memory lock.
 - Story opening treats report corruption as an auxiliary warning, not a reason to reject the chat. Copying an unreadable report shows a clear message. The end-of-turn report write is best-effort and does not change the already-saved chat outcome.
-- The previous exact head failed Kotlin compilation because `VaultStore.readDiagnosticReport` publicly exposed the internal `DiagnosticReportRead` type. Fixed by marking the method `internal`. Current push run `51699818214` is queued; wait for its JVM tests before acceptance. No PR run or device test is confirmed.
-- **Evidence limitation:** JVM tests cover the pure read-state policy, not Android SharedPreferences fault injection or a real corrupted AndroidKeyStore blob. Those remain to be tested.
+- The previous exact head failed Kotlin compilation because `VaultStore.readDiagnosticReport` publicly exposed the internal `DiagnosticReportRead` type. Fixed by marking the method `internal`.
+- **CI:** push run `51699818214` and PR run `51699825620` both completed successfully for the exact head. JVM regression tests, ARM64 debug APK build and artifact upload passed. Artifact ZIP: 31,498,443 bytes; SHA-256 `dbb2f1208ec5ec48a4f93f28e8f86a0d5782a03bb441a6c7c6d02045d2f2d6e1`.
+- **Evidence limitation:** JVM tests cover the pure read-state policy, not Android SharedPreferences fault injection or a real corrupted AndroidKeyStore blob. No S24 Ultra test.
+
+### P-04 deletion audit (2026-12-25)
+- **Status:** implementation audit positive; added race regression test awaiting CI.
+- `MainActivity.persist` routes message archive writes through `PerStoryPersistenceQueue.execute(storyId)`.
+- Story deletion routes through `executeAndClose(storyId)`: it waits behind earlier per-story writes, runs the delete, then closes that story's queue against later writes. If deletion throws, the queue remains writable.
+- `VaultStore.deleteStory` runs under `memoryUpdateLock` and commits the deleted-story tombstone, updated encrypted story list, invalidated memory generation, and removal of legacy history, manifest, chunks, memory, activity and diagnostic keys in one `SharedPreferences.commit()`.
+- Stale story-list snapshots are filtered against persisted tombstones by `persistStories` and `readStoriesStrict`.
+- Added draft PR [#147](https://github.com/jcmediero/HYBRID-AI-Story-Engine/pull/147), branch `test/story-deletion-terminal-barrier`, exact head `ed783b7d2560f4de7f98fa72df546f6b88d8d4ba`. New deterministic test covers active write -> queued write -> terminal delete -> rejected late write.
+- Push workflow `51702539367` queued at last check; no passing result yet.
+- **Evidence limitation:** queue test covers in-process ordering only. Android SharedPreferences crash/power-loss recovery and force-stop/relaunch behavior remain untested. No production code change was made because the audit found the existing queue/transaction protections coherent.
