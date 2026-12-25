@@ -110,9 +110,12 @@ internal object VaultStorageContract {
     const val KEY_ALIAS = "hybrid_story_vault_key"
 }
 
-class VaultStore(context: Context) {
-    private val preferences = context.getSharedPreferences(VaultStorageContract.PREFERENCES_NAME, Context.MODE_PRIVATE)
-    private val alias = VaultStorageContract.KEY_ALIAS
+class VaultStore(
+    context: Context,
+    preferencesName: String = VaultStorageContract.PREFERENCES_NAME,
+    private val alias: String = VaultStorageContract.KEY_ALIAS
+) {
+    private val preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
 
     fun readStories(): List<Story> = synchronized(memoryUpdateLock) { readStoriesStrict() }
 
