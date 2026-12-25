@@ -56,7 +56,7 @@ Each record must preserve its original zero-based array index, a primary status,
 
 - `VALID`: include `parsedJson` as a structured JSON object under `record`, preserving unknown fields that remain in the parsed object. A decoded `Story` may be included only as a derived convenience view, never as the authoritative export payload. The current Android JSON parse has already normalized the source and may have discarded duplicate object keys; this output is not byte-exact.
 - `NEEDS_ID_MIGRATION`: include the parsed object under `record`, with a `MISSING_OR_BLANK_ID` finding. Do not generate an ID.
-- `INVALID`: include the parsed value under `record` plus all findings and a safe issue message.
+- `INVALID`: include the parsed value under `record` plus all findings and a safe issue message. If Android JSON cannot serialize one parsed value (for example, a non-finite numeric value), set `record` to JSON `null`, set `recordUnavailable: true`, and include the `UNREPRESENTABLE_VALUE` finding. Keep scanning neighbouring records.
 - `DUPLICATE_ID`: include the parsed object under `record` plus all findings and a safe issue message. Do not include the duplicate identifier as separate metadata in this first version.
 
 Example record:
@@ -121,15 +121,15 @@ For `Missing`, explain that there is no story index to export. For `Unreadable`,
 - All four scanner classifications map to the correct export representation.
 - Source indices and input order are preserved, including gaps in valid records.
 - Valid records are structured objects, not JSON strings.
-- Every record is exported as a structured JSON object when its parsed value is an object; non-object values retain their JSON value type.
+- Every representable record is exported as a structured JSON value, not a quoted JSON string. Non-object values retain their JSON value type. A value that cannot be safely represented is retained as an explicit `recordUnavailable: true` marker rather than aborting or silently disappearing.
 - No IDs are generated for `NEEDS_ID_MIGRATION`.
 - Counts match actual records and classification totals.
 - Empty scanned arrays produce a valid empty export, distinct from `Missing`.
 - Unknown fields in every representable record are retained in the structured export.
 - Duplicate-ID detection is exact-string matching in the current scanner. IDs with leading/trailing whitespace are not trimmed or silently normalized.
-- Records may carry multiple findings (for example, duplicate identity and malformed schema) without one masking the other.
+- Records may carry multiple findings (for example, duplicate identity and malformed schema) without one masking the other. `UNREPRESENTABLE_VALUE` is an explicit content-fidelity finding; it prevents a record from being exported as a usable JSON value.
 - Duplicate JSON object keys may already be lost during Android JSON parsing; the export must explicitly disclose this fidelity limitation.
-- A single unrepresentable value cannot silently abort the entire report or disappear without an explicit unavailable-content marker.
+- A single unrepresentable value cannot abort the entire scan or disappear without `UNREPRESENTABLE_VALUE` and `recordUnavailable: true`; neighbouring records remain independently classified.
 - Malformed internal report data fails closed rather than silently dropping a record.
 - The source-fidelity disclosure explicitly marks the export as non-byte-exact and warns about duplicate object-key loss.
 - Export serialization does not mutate the report or source objects.
