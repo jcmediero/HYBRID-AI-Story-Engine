@@ -220,10 +220,33 @@ class StoryCharacterCatalogTest {
     }
 
     @Test
-    fun createNewUsesDistinctIdentityForRepeatedNames() {
-        val first = StoryCharacterCatalog.createNew("Ana")!!
-        val second = StoryCharacterCatalog.createNew("Ana")!!
+    fun registeringPreviouslyUncataloguedSpeakerPreservesItsStableId() {
+        val story = Story(title = "Test", premise = "")
+        val historicalId = NarrativeSpeakerIdentity.stableId(
+            story.id,
+            "character_dialogue",
+            "Ana"
+        )
+
+        val candidate = StoryCharacterCatalog.createNew(story, "Ana")!!
+        assertEquals(historicalId, candidate.id)
+
+        val registered = StoryCharacterCatalog.upsert(story, candidate).story!!
+        val newLine = splitNarrativeSegments("[[D:Ana]]Aquí estoy.[[/D]]", registered).single()
+        assertEquals(historicalId, newLine.speakerId)
+    }
+
+    @Test
+    fun createNewUsesFreshIdentityOnlyWhenLegacyIdentityIsAlreadyOwned() {
+        val story = Story(title = "Test", premise = "")
+        val first = StoryCharacterCatalog.createNew(story, "Ana")!!
+        val registered = StoryCharacterCatalog.upsert(story, first).story!!
+
+        val second = StoryCharacterCatalog.createNew(registered, "Ana")!!
         assertFalse(first.id == second.id)
+        val result = StoryCharacterCatalog.upsert(registered, second)
+        assertFalse(result.accepted)
+        assertEquals("Ana", registered.characters.single().name)
     }
 
 }
