@@ -14,7 +14,7 @@ The export is a user-controlled plaintext recovery package. It can contain priva
 2. The app runs `VaultStore.inspectStoryIndexForRecovery()` and receives `Scanned`.
 3. `Missing` and `Unreadable` are distinct outcomes. Neither may be represented as an empty successful export.
 4. The inspection report is held only for the current operation. Do not cache it in preferences, logs, analytics, crash reports, or routine diagnostics.
-5. The user chooses the destination through Android's Storage Access Framework (for example, `ACTION_CREATE_DOCUMENT`). Do not request broad storage permission and do not write to an app-chosen public path. `ACTION_CREATE_DOCUMENT` may create an empty destination document as part of returning the URI, before the app writes any bytes.
+5. After the user confirms the plaintext warning and completes fresh app authentication, the user chooses the destination through Android's Storage Access Framework (for example, `ACTION_CREATE_DOCUMENT`). Do not request broad storage permission and do not write to an app-chosen public path. `ACTION_CREATE_DOCUMENT` may create an empty destination document as part of returning the URI, before the app writes any bytes.
 
 ## Export format
 
@@ -82,6 +82,7 @@ The envelope includes a `sourceFidelity` disclosure stating that the export is n
 ## Privacy and security requirements
 
 - Show a clear confirmation immediately before export: the file contains readable story metadata and character data, but does not contain conversations or narrative-memory documents. The chosen destination may be outside the app's private storage. Require fresh app authentication immediately before exporting plaintext if the app's existing unlock session is not sufficiently recent.
+- The recovery gate must run after app authentication and before `StoryHome` invokes the normal `readStories()` path. Missing or fully valid indexes may proceed normally; anomalous indexes require an explicit choice to export or continue; unreadable indexes must not automatically enter the normal reader.
 - The app itself must not upload or transmit export data and must not invoke a cloud API, analytics, telemetry, or external export service. However, the user may select a document provider such as Drive whose own app/service synchronizes the chosen document. Warn that destination-provider behavior is outside the app's control; do not promise that selecting a destination is offline.
 - Do not include API keys, model configuration secrets, Keystore material, unrelated preferences, activity logs, or diagnostic reports.
 - Do not log serialized story content, output JSON, destination URI, or exception messages that may contain user data.
@@ -107,7 +108,7 @@ The app cannot promise atomic replacement semantics for arbitrary document provi
 - **Ready to inspect**: user starts the operation.
 - **Scanned**: show counts by classification and a concise explanation of what will be included.
 - **Consent**: explain that all parsed records are exported as readable structured JSON, with clear findings for records that cannot be used directly.
-- **Destination selection**: user selects a document name and provider.
+- **Destination selection**: after fresh authentication, the user selects a document name and provider through `ACTION_CREATE_DOCUMENT`.
 - **Writing**: prevent duplicate submissions and allow cancellation only before the output stream is opened, unless the provider's cancellation semantics are proven safe.
 - **Completed**: report that the export file was written; source index remains unchanged.
 - **Failed/cancelled**: report no source mutation and avoid asserting that a partial destination document was deleted.
