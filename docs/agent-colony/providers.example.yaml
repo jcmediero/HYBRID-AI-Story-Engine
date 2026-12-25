@@ -1,0 +1,51 @@
+# Example only. No provider is enabled by this file.
+# Copy to a local, untracked config only after owner approval.
+version: 1
+mode: dry-run
+defaults:
+  external_calls_enabled: false
+  max_concurrent_agents: 1
+  max_retries: 0
+  hard_budget_usd: 0
+  redact_secrets: true
+  exclude_paths:
+    - "**/*.jks"
+    - "**/*.keystore"
+    - "**/local.properties"
+    - "**/.env*"
+    - "**/user-data/**"
+    - "**/models/**"
+    - "**/crash-dumps/**"
+agents:
+  coordinator:
+    provider: chatgpt-session
+    model: GPT-6
+    state: current-session-only
+    permissions: [repository-read, isolated-branch-write, draft-pr]
+    may_merge: false
+    may_release: false
+  claude-reviewer:
+    provider: anthropic
+    model: null # Choose exact model at activation time.
+    state: planned
+    enabled: false
+    permissions: [read-only-snapshot, review-report]
+    may_merge: false
+    may_release: false
+  gemini-analyst:
+    provider: google
+    model: null # Choose exact model at activation time.
+    state: planned
+    enabled: false
+    permissions: [read-only-snapshot, analysis-report]
+    may_merge: false
+    may_release: false
+  qwen-local:
+    provider: local-gguf
+    model: null # Development workstation model, not the phone's Orchestrator.
+    endpoint: null
+    state: planned
+    enabled: false
+    permissions: [read-only-workspace, analysis-report]
+    may_merge: false
+    may_release: false
