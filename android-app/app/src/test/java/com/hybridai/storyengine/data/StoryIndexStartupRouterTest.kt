@@ -68,6 +68,18 @@ class StoryIndexStartupRouterTest {
         )
     }
 
+
+    @Test
+    fun unreadableIndexCannotBeBypassedByStaleContinueState() {
+        val unreadable = StoryIndexVaultInspection.Unreadable(
+            StoryIndexVaultInspection.UnreadableReason.JSON_DOCUMENT
+        )
+        assertEquals(
+            StoryIndexStartupRoute.RECOVERY_GATE,
+            StoryIndexStartupRouter.decide(unreadable, recoveryGateResolved = true)
+        )
+    }
+
     @Test
     fun explicitUserChoiceCanContinueToNormalReaderAfterFindings() {
         val report = StoryIndexRecoveryScanner.scan(
