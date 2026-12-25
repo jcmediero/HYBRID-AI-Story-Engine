@@ -53,9 +53,33 @@ internal object StoryCharacterCatalog {
     }
 
     /**
-     * Creates a genuinely new catalog identity. The legacy-compatible create() above
-     * remains available for adopting existing speaker identities, but UI creation must
-     * not reuse a deterministic ID that may now belong to a renamed character.
+     * Resolves the stable identity for a speaker that is not currently in the catalog.
+     * Keep the legacy name-derived ID whenever it is unclaimed. If a character still
+     * owns that ID after a rename, derive a separate deterministic ID for the new
+     * unclaimed speaker. This same resolver is used by parsing and catalog registration
+     * so registering the speaker never changes the identity already used in chat.
+     */
+    fun unregisteredSpeakerId(story: Story, name: String): String {
+        val key = normalizeName(name)
+        require(key.isNotBlank()) { "El nombre del personaje no puede estar vacío." }
+        val legacyId = initialId(story.id, name)
+        val occupiedIds = story.characters.mapTo(mutableSetOf()) { it.id }
+        if (legacyId !in occupiedIds) return legacyId
+
+        var suffix = 0
+        while (true) {
+            val identityKey = if (suffix == 0) key else "$key:$suffix"
+            val candidate = UUID.nameUUIDFromBytes(
+                (story.id + "|character-unregistered:" + identityKey).toByteArray(StandardCharsets.UTF_8)
+            ).toString()
+            if (candidate !in occupiedIds) return candidate
+            suffix++
+        }
+    }
+
+    /**
+     * Creates a new catalog entry using exactly the same identity resolver as dialogue
+     * parsing. Name/alias ownership is still validated by upsert before persistence.
      */
     fun createNew(
         story: Story,
@@ -65,19 +89,8 @@ internal object StoryCharacterCatalog {
     ): StoryCharacter? {
         val cleanName = name.trim()
         if (normalizeName(cleanName).isBlank()) return null
-
-        // Adopt the legacy deterministic speaker ID when it is still free, so
-        // dialogue written before catalog registration keeps the same identity.
-        // If that ID is already owned (for example by a renamed character), use
-        // a fresh ID; upsert will then reject any still-claimed name/alias.
-        val legacyId = initialId(story.id, cleanName)
-        val id = if (story.characters.any { it.id == legacyId }) {
-            UUID.randomUUID().toString()
-        } else {
-            legacyId
-        }
         return StoryCharacter(
-            id = id,
+            id = unregisteredSpeakerId(story, cleanName),
             name = cleanName,
             description = description.trim(),
             background = background.trim()
