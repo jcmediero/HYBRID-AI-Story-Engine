@@ -97,7 +97,8 @@ internal object StoryIndexRecoveryScanner {
     private fun decodeRecord(raw: RawRecord): StoryIndexRecoveryRecord {
         return try {
             val decoded = PersistedStoryDecoder.decode(
-                JSONArray().put(raw.objectValue)
+                JSONArray().put(raw.objectValue),
+                generateMissingIds = false
             )
             if (decoded.requiresIdMigration) {
                 StoryIndexRecoveryRecord(
