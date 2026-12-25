@@ -118,7 +118,9 @@ internal object StoryIndexRecoveryScanner {
                 index = raw.index,
                 status = StoryIndexRecordStatus.INVALID,
                 serializedJson = raw.value.toString(),
-                issue = exception.message ?: "El registro no supera la validación estricta."
+                // Exception messages from platform JSON parsers can embed user-controlled
+                // values. Keep the report safe to display without leaking story content.
+                issue = "El registro no supera la validación estricta."
             )
         }
     }
