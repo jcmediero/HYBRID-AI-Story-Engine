@@ -30,3 +30,10 @@
 **Status:** Accepted  
 **Decision:** Repository role files define responsibilities and constraints only. They do not imply that independent AI agents have been instantiated.  
 **Reason:** Keep capability claims honest and make later provider integration explicit.
+
+
+## D-007: Provider-neutral, opt-in multi-model colony
+**Status:** Accepted for design; provider activation not approved  
+**Decision:** Define GPT-6 as the current-session coordinator, Claude as proposed independent code reviewer, Gemini as proposed broad-context analyst, and workstation-local Qwen as proposed offline auxiliary analyst. Keep provider adapters behind a provider-neutral contract and keep all external providers disabled by default.  
+**Reason:** The colony should gain genuinely independent review without coupling the Android runtime to cloud providers or introducing surprise cost/data transfer.  
+**Activation gate:** The owner must approve the exact provider/model, data-transfer policy, credentials, permissions and hard budget ceiling before any external provider is called. No Vercel eve, hosted sandbox, scheduled cloud worker or paid service in Phase 0.
