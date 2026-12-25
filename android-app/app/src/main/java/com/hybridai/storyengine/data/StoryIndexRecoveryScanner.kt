@@ -13,14 +13,15 @@ internal enum class StoryIndexRecordStatus {
 /**
  * A non-mutating inspection result for one element of a decrypted story index.
  *
- * rawJson is populated only for quarantined records and kept in memory for a future explicit
- * export flow. Valid records use the decoded Story instead, avoiding a second JSON copy.
- * Callers must not log rawJson or persist it as a repair automatically.
+ * serializedJson is a normalized re-serialization of the parsed JSON value, populated only for
+ * quarantined records. It is not byte-for-byte source recovery: parsing has already discarded
+ * original whitespace and may normalize representation. Valid records use the decoded Story.
+ * Callers must not log serializedJson or persist it as a repair automatically.
  */
 internal data class StoryIndexRecoveryRecord(
     val index: Int,
     val status: StoryIndexRecordStatus,
-    val rawJson: String? = null,
+    val serializedJson: String? = null,
     val story: Story? = null,
     val issue: String? = null
 )
@@ -75,14 +76,14 @@ internal object StoryIndexRecoveryScanner {
                 raw.objectValue == null -> StoryIndexRecoveryRecord(
                     index = raw.index,
                     status = StoryIndexRecordStatus.INVALID,
-                    rawJson = raw.value.toString(),
+                    serializedJson = raw.value.toString(),
                     issue = "La entrada no es un objeto JSON."
                 )
 
                 raw.id != null && raw.id in duplicateIds -> StoryIndexRecoveryRecord(
                     index = raw.index,
                     status = StoryIndexRecordStatus.DUPLICATE_ID,
-                    rawJson = raw.value.toString(),
+                    serializedJson = raw.value.toString(),
                     issue = "El identificador de historia está duplicado; no se elige ningún registro."
                 )
 
@@ -102,7 +103,7 @@ internal object StoryIndexRecoveryScanner {
                 StoryIndexRecoveryRecord(
                     index = raw.index,
                     status = StoryIndexRecordStatus.NEEDS_ID_MIGRATION,
-                    rawJson = raw.value.toString(),
+                    serializedJson = raw.value.toString(),
                     issue = "El registro necesita un identificador estable antes de poder recuperarse."
                 )
             } else {
@@ -116,7 +117,7 @@ internal object StoryIndexRecoveryScanner {
             StoryIndexRecoveryRecord(
                 index = raw.index,
                 status = StoryIndexRecordStatus.INVALID,
-                rawJson = raw.value.toString(),
+                serializedJson = raw.value.toString(),
                 issue = exception.message ?: "El registro no supera la validación estricta."
             )
         }
