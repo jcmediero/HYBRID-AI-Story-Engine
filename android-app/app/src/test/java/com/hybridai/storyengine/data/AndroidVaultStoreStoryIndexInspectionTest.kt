@@ -152,6 +152,67 @@ class AndroidVaultStoreStoryIndexInspectionTest {
         assertTrue(preferences.all.isEmpty())
     }
 
+
+    @Test
+    fun androidJsonParserRejectsTrailingDocumentContentWithoutMutation() {
+        val key = SecretKeySpec(ByteArray(32) { (it + 7).toByte() }, "AES")
+        val plaintext = """[{"id":"story-1","title":"Valid"}] trailing"""
+        val encoded = encryptForTest(plaintext, key)
+        preferences.edit().putString("stories", encoded).commit()
+        val before = preferences.all.toMap()
+
+        val result = VaultStore(context).inspectStoryIndexForRecovery { key }
+
+        assertEquals(
+            StoryIndexVaultInspection.Unreadable(
+                StoryIndexVaultInspection.UnreadableReason.JSON_DOCUMENT
+            ),
+            result
+        )
+        assertEquals(before, preferences.all)
+        assertEquals(encoded, preferences.getString("stories", null))
+    }
+
+    @Test
+    fun androidJsonParserDuplicateObjectKeysAreNormalizedAndNotByteExact() {
+        val key = SecretKeySpec(ByteArray(32) { (it + 9).toByte() }, "AES")
+        val plaintext = """[{"id":"story-1","title":"First title","title":"Last title","future":"kept"}]"""
+        val encoded = encryptForTest(plaintext, key)
+        preferences.edit().putString("stories", encoded).commit()
+        val before = preferences.all.toMap()
+
+        val result = VaultStore(context).inspectStoryIndexForRecovery { key }
+
+        assertTrue(result is StoryIndexVaultInspection.Scanned)
+        val report = (result as StoryIndexVaultInspection.Scanned).report
+        assertEquals(1, report.validCount)
+        val normalized = JSONObject(report.records.single().parsedJson!!)
+        assertEquals("Last title", normalized.getString("title"))
+        assertEquals("kept", normalized.getString("future"))
+        assertFalse(normalized.toString().contains("First title"))
+        assertEquals(before, preferences.all)
+        assertEquals(encoded, preferences.getString("stories", null))
+    }
+
+    @Test
+    fun malformedJsonRecordSyntaxIsRejectedAtWholeDocumentBoundary() {
+        val key = SecretKeySpec(ByteArray(32) { (it + 11).toByte() }, "AES")
+        val plaintext = """[{"id":"story-1","title":"Valid"}, {"id":"broken","title": ]"""
+        val encoded = encryptForTest(plaintext, key)
+        preferences.edit().putString("stories", encoded).commit()
+        val before = preferences.all.toMap()
+
+        val result = VaultStore(context).inspectStoryIndexForRecovery { key }
+
+        assertEquals(
+            StoryIndexVaultInspection.Unreadable(
+                StoryIndexVaultInspection.UnreadableReason.JSON_DOCUMENT
+            ),
+            result
+        )
+        assertEquals(before, preferences.all)
+    }
+
     private fun encryptForTest(plaintext: String, key: SecretKeySpec): String {
         val iv = ByteArray(12).also(SecureRandom()::nextBytes)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
