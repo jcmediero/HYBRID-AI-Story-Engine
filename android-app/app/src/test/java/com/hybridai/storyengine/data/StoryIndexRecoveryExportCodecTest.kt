@@ -124,6 +124,27 @@ class StoryIndexRecoveryExportCodecTest {
         assertEquals(0, root.getJSONObject("summary").getInt("recordCount"))
     }
 
+
+    @Test
+    fun explicitlyMarksUnrepresentableRecordInsteadOfDroppingIt() {
+        val report = StoryIndexRecoveryScanner.scan(
+            JSONArray()
+                .put(Double.POSITIVE_INFINITY)
+                .put(JSONObject().put("id", "valid").put("title", "Valid"))
+        )
+
+        val records = JSONObject(StoryIndexRecoveryExportCodec.encode(report, timestamp))
+            .getJSONArray("records")
+        val unavailable = records.getJSONObject(0)
+
+        assertEquals(JSONObject.NULL, unavailable.get("record"))
+        assertTrue(unavailable.getBoolean("recordUnavailable"))
+        val findings = unavailable.getJSONArray("findings")
+        assertTrue((0 until findings.length()).map { findings.getString(it) }
+            .contains(StoryIndexRecordFinding.UNREPRESENTABLE_VALUE.name))
+        assertEquals("VALID", records.getJSONObject(1).getString("status"))
+    }
+
     @Test
     fun malformedInternalReportFailsClosedInsteadOfDroppingRecord() {
         val scanned = StoryIndexRecoveryScanner.scan(
