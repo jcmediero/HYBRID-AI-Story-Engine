@@ -79,7 +79,14 @@ internal data class StoryIndexRecoveryReport(
  * scanner is called; this class cannot recover plaintext from an unauthenticated blob.
  */
 internal object StoryIndexRecoveryScanner {
-    fun scan(array: JSONArray): StoryIndexRecoveryReport {
+    fun scan(array: JSONArray): StoryIndexRecoveryReport =
+        scan(array, ::serializeJsonValue)
+
+    /** Test seam for exercising values the platform serializer cannot represent. */
+    internal fun scan(
+        array: JSONArray,
+        serializeValue: (Any?) -> String?
+    ): StoryIndexRecoveryReport {
         val rawValues = (0 until array.length()).map { index ->
             val value = array.get(index)
             val objectValue = value as? JSONObject
@@ -102,7 +109,7 @@ internal object StoryIndexRecoveryScanner {
             .keys
 
         val records = rawValues.map { raw ->
-            inspectRecord(raw, raw.id != null && raw.id in duplicateIds)
+            inspectRecord(raw, raw.id != null && raw.id in duplicateIds, serializeValue)
         }
 
         return StoryIndexRecoveryReport(records)
@@ -110,10 +117,11 @@ internal object StoryIndexRecoveryScanner {
 
     private fun inspectRecord(
         raw: RawRecord,
-        hasDuplicateId: Boolean
+        hasDuplicateId: Boolean,
+        serializeValue: (Any?) -> String?
     ): StoryIndexRecoveryRecord {
         val parsedJson = try {
-            serializeJsonValue(raw.value)
+            serializeValue(raw.value)
         } catch (_: Exception) {
             null
         }
