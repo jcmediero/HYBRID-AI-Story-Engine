@@ -56,6 +56,21 @@ class StoryIndexRecoveryScannerTest {
     }
 
     @Test
+    fun marksBlankIdsForMigrationButRejectsWronglyTypedIds() {
+        val source = JSONArray()
+            .put(JSONObject().put("id", "   ").put("title", "Legacy"))
+            .put(JSONObject().put("id", 42).put("title", "Malformed"))
+
+        val report = StoryIndexRecoveryScanner.scan(source)
+
+        assertEquals(1, report.needsIdMigrationCount)
+        assertEquals(StoryIndexRecordStatus.NEEDS_ID_MIGRATION, report.records[0].status)
+        assertEquals(StoryIndexRecordStatus.INVALID, report.records[1].status)
+        assertNull(report.records[0].story)
+        assertNull(report.records[1].story)
+    }
+
+    @Test
     fun rejectsNonObjectEntriesIndividually() {
         val source = JSONArray()
             .put(JSONObject().put("id", "valid").put("title", "Valid"))
