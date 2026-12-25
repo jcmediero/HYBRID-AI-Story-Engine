@@ -206,7 +206,7 @@ class StoryCharacterCatalogTest {
             original.copy(name = "Beatriz")
         ).story!!
 
-        val newAna = StoryCharacterCatalog.createNew("Ana")!!
+        val newAna = StoryCharacterCatalog.createNew(renamed, "Ana")!!
         assertFalse(newAna.id == original.id)
         val result = StoryCharacterCatalog.upsert(renamed, newAna)
 
