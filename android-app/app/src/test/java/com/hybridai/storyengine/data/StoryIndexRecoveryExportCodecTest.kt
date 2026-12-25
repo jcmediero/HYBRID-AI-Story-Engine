@@ -129,7 +129,7 @@ class StoryIndexRecoveryExportCodecTest {
     fun explicitlyMarksUnrepresentableRecordInsteadOfDroppingIt() {
         val report = StoryIndexRecoveryScanner.scan(
             JSONArray()
-                .put(Double.POSITIVE_INFINITY)
+                .put(Double.POSITIVE_INFINITY as Any)
                 .put(JSONObject().put("id", "valid").put("title", "Valid"))
         )
 
