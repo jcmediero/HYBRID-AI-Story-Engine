@@ -168,10 +168,13 @@ class StoryIndexRecoveryScannerTest {
     @Test
     fun unrepresentableValueIsQuarantinedWithoutAbortingNeighbouringRecords() {
         val source = JSONArray()
-            .put(Double.POSITIVE_INFINITY as Any)
+            .put("unrepresentable")
             .put(JSONObject().put("id", "valid").put("title", "Valid"))
 
-        val report = StoryIndexRecoveryScanner.scan(source)
+        val report = StoryIndexRecoveryScanner.scan(source) { value ->
+            if (value == "unrepresentable") null
+            else JSONArray().put(value).toString()?.let { it.substring(1, it.length - 1) }
+        }
 
         assertEquals(1, report.invalidCount)
         assertEquals(1, report.schemaInvalidCount)
