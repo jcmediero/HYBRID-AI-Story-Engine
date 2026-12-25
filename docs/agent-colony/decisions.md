@@ -37,3 +37,10 @@
 **Decision:** Define GPT-6 as the current-session coordinator, Claude as proposed independent code reviewer, Gemini as proposed broad-context analyst, and workstation-local Qwen as proposed offline auxiliary analyst. Keep provider adapters behind a provider-neutral contract and keep all external providers disabled by default.  
 **Reason:** The colony should gain genuinely independent review without coupling the Android runtime to cloud providers or introducing surprise cost/data transfer.  
 **Activation gate:** The owner must approve the exact provider/model, data-transfer policy, credentials, permissions and hard budget ceiling before any external provider is called. No Vercel eve, hosted sandbox, scheduled cloud worker or paid service in Phase 0.
+
+
+## D-008: Free-only provider and infrastructure policy
+**Status:** Accepted; standing owner constraint  
+**Decision:** Use only genuinely free services, free model access with no billing exposure, or local open-weight models. The hard spend ceiling is USD 0. Exclude paid APIs, paid tiers, usage-based billing, paid trials that may convert, billing-required free tiers, paid fallbacks and billable infrastructure. If zero-cost status or terms cannot be verified, keep the provider disabled.  
+**Reason:** The owner explicitly chose “Solo gratuitos”. No cost may be incurred without a future explicit change to this policy.  
+**Operational consequence:** Claude and Gemini remain proposed only until a genuinely free, policy-compliant integration path is verified. Free web access does not imply free API access.
