@@ -150,3 +150,10 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 - Additional review of `VaultStore.readStoriesStrict()` found story-level optional scalar fields (`premise`, character description/background, storyline and narrator profile fields) still use `optString`, which can coerce malformed JSON values rather than rejecting them. This is a separate follow-up from the nested character catalog hardening; do not silently broaden #151 while its exact-head CI is running.
 - Proposed next task: extract/test a strict story-record decoder that preserves documented legacy defaults for missing/null fields but rejects present values of the wrong JSON type. Include missing-ID migration behavior and avoid changing the encrypted storage format.
 - Evidence: direct inspection of `VaultStore.kt` on branch `fix/persistence-strict-story-character-read`, exact source head `88c67a6d5f4a4801fa1b5a9aa74ca7cec437e245`. This is a confirmed permissive-decoding behavior; impact on any existing user's data is unknown.
+
+
+### Gemini manual reviewer available (2026-12-25)
+- Owner confirmed access to the free Gemini mobile app.
+- D-009 adds a user-mediated manual review workflow: coordinator prepares a narrow review packet, owner pastes approved non-sensitive excerpts into Gemini, then returns its findings for code-level verification.
+- This is not an API integration, repository connection, background worker or autonomous parallel agent. `providers.example.yaml` keeps automated Gemini disabled.
+- Do not send secrets, signing material, private story data, personal data, model files or unredacted crash dumps. Free app availability is confirmed by owner; API availability is not assumed.
