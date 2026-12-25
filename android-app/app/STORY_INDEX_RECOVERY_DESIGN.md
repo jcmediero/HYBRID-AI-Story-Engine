@@ -7,7 +7,7 @@ This design covers the encrypted `stories` index stored by `VaultStore`. The cur
 The first implementation is deliberately read-only:
 - `StoryIndexRecoveryScanner` inspects an already decrypted `JSONArray`.
 - It validates each object independently through `PersistedStoryDecoder`.
-- It retains quarantined source elements' JSON text in memory for a future explicit export flow; valid records are held as decoded stories to avoid duplicating large JSON payloads.
+- It retains a normalized JSON serialization of quarantined parsed values in memory for a future explicit export flow; this is not byte-for-byte source recovery because parsing has already normalized representation. Valid records are held as decoded stories.
 - It does not write preferences, migrate IDs, discard records, or repair anything.
 
 ## Cryptographic boundary
@@ -16,7 +16,7 @@ There are three materially different failure classes:
 
 1. **AES-GCM authentication/decryption failure.** The whole encrypted value is one authenticated blob. No story-level JSON recovery is possible from that value. Preserve the exact encrypted preference value, report the index as unreadable, and do not replace it with an empty list or a newly encoded array.
 2. **Decryption succeeds, but the JSON array cannot be parsed.** The scanner cannot safely identify record boundaries. Preserve the original encrypted value and do not attempt regex/string-splitting repairs.
-3. **The JSON array parses, but individual records fail schema validation.** Records can be classified independently. Valid records may be offered for explicit export; invalid records remain represented by their original JSON text in the in-memory report.
+3. **The JSON array parses, but individual records fail schema validation.** Records can be classified independently. Valid records may be offered for explicit export; invalid records remain represented by their normalized JSON serialization text in the in-memory report.
 
 The scanner must never be called with unauthenticated or partially decrypted bytes.
 
@@ -36,7 +36,7 @@ The report preserves source order and original array indices. A future recovery 
 3. Never automatically drop invalid or duplicate records.
 4. Never silently select one of several records with the same ID.
 5. Never generate or persist replacement IDs during inspection.
-6. Keep raw record JSON in memory only. It may contain private story content and must not enter logs, analytics, crash reports, or routine diagnostic reports.
+6. Keep normalized JSON serialization in memory only. It may contain private story content and must not enter logs, analytics, crash reports, or routine diagnostic reports.
 7. Any future export must require an explicit user action, identify whether the output is valid structured story data or raw quarantined JSON, and preserve the original source index.
 8. Any future repair must first preserve an exact copy of the original encrypted preference value and require an explicit confirmation. Repair must write to a new version/key first, verify read-back, and only then offer a controlled replacement. The original must remain available until verification succeeds.
 9. AES-GCM authentication failure is not repairable by parsing. The app should preserve the original blob and offer export of the encrypted source only if a safe user-controlled path is implemented; it must not claim plaintext recovery.
@@ -56,7 +56,7 @@ The report preserves source order and original array indices. A future recovery 
 
 ### Stage C: explicit export
 - Add a user-initiated export path with clear per-record classification.
-- Export valid records as structured data and quarantined records as raw JSON, retaining source indices.
+- Export valid records as structured data and quarantined records as normalized JSON serialization, retaining source indices and clearly labelling quarantined content as normalized JSON, not verbatim source bytes.
 - Do not export secrets, keystore material, or unrelated preferences.
 
 ### Stage D: controlled repair
@@ -69,3 +69,8 @@ The report preserves source order and original array indices. A future recovery 
 ## Validation boundary
 
 Pure JVM tests establish scanner classification only. Robolectric tests establish selected Android runtime behavior. Neither proves SharedPreferences crash durability, keystore behavior, process-death recovery, or physical-device correctness. Those require Android instrumentation and later S24 Ultra acceptance tests.
+
+
+## Source fidelity note
+
+The scanner receives an already parsed `JSONArray`. Its `serializedJson` field is produced by calling `toString()` on each parsed value. This preserves a usable JSON representation of the quarantined value, but it does **not** preserve original whitespace, byte encoding, or necessarily duplicate-key syntax. It must not be described as a byte-for-byte backup. The encrypted SharedPreferences value is the byte-exact source and must remain untouched for any future forensic/export workflow.
