@@ -1,4 +1,5 @@
 # Example only. No provider is enabled by this file.
+# Free-only policy: USD 0 hard ceiling; no paid trials, billing-required tiers or paid fallback.
 # Copy to a local, untracked config only after owner approval.
 version: 1
 mode: dry-run
@@ -7,6 +8,9 @@ defaults:
   max_concurrent_agents: 1
   max_retries: 0
   hard_budget_usd: 0
+  allow_paid_trials: false
+  allow_billing_required_free_tiers: false
+  allow_paid_fallbacks: false
   redact_secrets: true
   exclude_paths:
     - "**/*.jks"
@@ -27,7 +31,7 @@ agents:
   claude-reviewer:
     provider: anthropic
     model: null # Choose exact model at activation time.
-    state: planned
+    state: planned-free-only-verification-required
     enabled: false
     permissions: [read-only-snapshot, review-report]
     may_merge: false
