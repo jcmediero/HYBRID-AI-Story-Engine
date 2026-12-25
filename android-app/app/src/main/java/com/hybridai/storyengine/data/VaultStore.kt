@@ -139,7 +139,7 @@ class VaultStore(context: Context) {
                 narratorFourthWall = item.optString("narratorFourthWall", "never"),
                 narratorCharacterName = item.optString("narratorCharacterName", ""),
                 narratorCharacterDescription = item.optString("narratorCharacterDescription", ""),
-                characters = StoryCharacterJson.decode(item.optJSONArray("characters"))
+                characters = if (!item.has("characters") || item.isNull("characters")) emptyList() else StoryCharacterJson.decodeStrict(item.getJSONArray("characters"))
             )
         }
         if ((0 until array.length()).any { array.getJSONObject(it).optString("id").isBlank() }) {
