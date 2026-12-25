@@ -144,3 +144,9 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 - Owner confirmed: “Solo gratuitos”. Standing hard spend ceiling is USD 0.
 - D-008 in `decisions.md` records that only genuinely free services or local open-weight models may be used. Exclude paid APIs, paid tiers, usage billing, trials that can convert, billing-required free tiers and billable infrastructure.
 - Claude/Gemini remain disconnected until a genuinely free path is verified. Free web UI access must not be confused with free API access. Qwen local is the preferred additional worker once a development workstation runtime is available.
+
+
+### P-01 strict story-record audit follow-up (2026-12-25)
+- Additional review of `VaultStore.readStoriesStrict()` found story-level optional scalar fields (`premise`, character description/background, storyline and narrator profile fields) still use `optString`, which can coerce malformed JSON values rather than rejecting them. This is a separate follow-up from the nested character catalog hardening; do not silently broaden #151 while its exact-head CI is running.
+- Proposed next task: extract/test a strict story-record decoder that preserves documented legacy defaults for missing/null fields but rejects present values of the wrong JSON type. Include missing-ID migration behavior and avoid changing the encrypted storage format.
+- Evidence: direct inspection of `VaultStore.kt` on branch `fix/persistence-strict-story-character-read`, exact source head `88c67a6d5f4a4801fa1b5a9aa74ca7cec437e245`. This is a confirmed permissive-decoding behavior; impact on any existing user's data is unknown.
