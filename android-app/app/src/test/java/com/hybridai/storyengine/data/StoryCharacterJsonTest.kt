@@ -67,6 +67,30 @@ class StoryCharacterJsonTest {
     }
 
     @Test
+    fun strictDecoderRejectsNonStringOptionalFields() {
+        val array = JSONArray().put(
+            JSONObject().put("id", "murray").put("name", "Murray")
+                .put("description", JSONObject().put("unexpected", true))
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            StoryCharacterJson.decodeStrict(array)
+        }
+    }
+
+    @Test
+    fun strictDecoderRejectsDuplicateAliasesAfterNormalization() {
+        val array = JSONArray().put(
+            JSONObject().put("id", "murray").put("name", "Murray")
+                .put("aliases", JSONArray().put("The General").put(" the   general "))
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            StoryCharacterJson.decodeStrict(array)
+        }
+    }
+
+    @Test
     fun tolerantDecoderRemainsAvailableForNonPersistenceCallers() {
         val array = JSONArray().put("legacy-noise")
         assertEquals(emptyList<StoryCharacter>(), StoryCharacterJson.decode(array))
