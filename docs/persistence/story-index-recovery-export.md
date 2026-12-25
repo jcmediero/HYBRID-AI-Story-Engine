@@ -31,7 +31,9 @@ Suggested top-level shape:
   "source": {
     "kind": "encrypted-vault-story-index",
     "wasModified": false,
-    "originalEncryptedValueIncluded": false,\n    "includedData": ["story-index-metadata", "story-character-catalog"],\n    "excludedData": ["chat-messages", "message-chunks", "story-memory", "segmented-memory", "narrative-memory", "personality-memory", "activity-log", "diagnostics"]
+    "originalEncryptedValueIncluded": false,
+    "includedData": ["story-index-metadata", "story-character-catalog"],
+    "excludedData": ["chat-messages", "message-chunks", "story-memory", "segmented-memory", "narrative-memory", "personality-memory", "activity-log", "diagnostics"]
   },
   "summary": {
     "recordCount": 0,
@@ -49,9 +51,9 @@ The date above is illustrative only; implementation must use the actual UTC expo
 Each record must preserve its original zero-based array index, a primary status, and every applicable finding. `status` is a compact summary, not a complete diagnosis. `findings` is authoritative for combined problems: a duplicate record with a malformed schema has `DUPLICATE_ID` status plus both `DUPLICATE_ID` and `INVALID_SCHEMA` findings; a record with a missing ID and malformed schema has `INVALID` status plus `MISSING_OR_BLANK_ID` and `INVALID_SCHEMA`. Do not let one finding mask another. `invalidCount` counts only records whose primary status is `INVALID`; `duplicateIdCount` counts records whose primary status is `DUPLICATE_ID`.
 
 - `VALID`: include `parsedJson` as a structured JSON object under `record`, preserving unknown fields that remain in the parsed object. A decoded `Story` may be included only as a derived convenience view, never as the authoritative export payload. The current Android JSON parse has already normalized the source and may have discarded duplicate object keys; this output is not byte-exact.
-- `NEEDS_ID_MIGRATION`: include `parsedJson` as a structured object, with a `MISSING_OR_BLANK_ID` finding. Do not generate an ID.
-- `INVALID`: include `parsedJson` as a structured object plus all findings and a safe issue message.
-- `DUPLICATE_ID`: include `parsedJson` as a structured object plus all findings and a safe issue message. Do not include the duplicate identifier as separate metadata in this first version.
+- `NEEDS_ID_MIGRATION`: include the parsed object under `record`, with a `MISSING_OR_BLANK_ID` finding. Do not generate an ID.
+- `INVALID`: include the parsed value under `record` plus all findings and a safe issue message.
+- `DUPLICATE_ID`: include the parsed object under `record` plus all findings and a safe issue message. Do not include the duplicate identifier as separate metadata in this first version.
 
 Example record:
 
@@ -100,7 +102,7 @@ The app cannot promise atomic replacement semantics for arbitrary document provi
 
 - **Ready to inspect**: user starts the operation.
 - **Scanned**: show counts by classification and a concise explanation of what will be included.
-- **Consent**: explain that valid stories are exported as readable structured data and quarantined records as normalized JSON strings.
+- **Consent**: explain that valid stories are exported as readable structured data and all records as structured parsed JSON, with clear findings for quarantined records.
 - **Destination selection**: user selects a document name and provider.
 - **Writing**: prevent duplicate submissions and allow cancellation only before the output stream is opened, unless the provider's cancellation semantics are proven safe.
 - **Completed**: report that the export file was written; source index remains unchanged.
@@ -115,10 +117,15 @@ For `Missing`, explain that there is no story index to export. For `Unreadable`,
 - All four scanner classifications map to the correct export representation.
 - Source indices and input order are preserved, including gaps in valid records.
 - Valid records are structured objects, not JSON strings.
-- Quarantined values are encoded as JSON strings and remain parseable as JSON when decoded once.
+- Every record is exported as a structured JSON object when its parsed value is an object; non-object values retain their JSON value type.
 - No IDs are generated for `NEEDS_ID_MIGRATION`.
 - Counts match actual records and classification totals.
-- Empty scanned arrays produce a valid empty export, distinct from `Missing`.\n- Unknown fields in every representable record are retained in the structured export.\n- Duplicate-ID detection is exact-string matching in the current scanner. IDs with leading/trailing whitespace are not trimmed; define whether such IDs are invalid before implementation, and never silently normalize them into a different identity.\n- Records may carry multiple findings (for example, duplicate identity and malformed schema) without one masking the other.\n- Duplicate JSON object keys are detected before object materialization, or the export explicitly marks this fidelity limitation.\n- A single unrepresentable value cannot silently abort the entire report or disappear without an explicit unavailable-content marker.
+- Empty scanned arrays produce a valid empty export, distinct from `Missing`.
+- Unknown fields in every representable record are retained in the structured export.
+- Duplicate-ID detection is exact-string matching in the current scanner. IDs with leading/trailing whitespace are not trimmed; define whether such IDs are invalid before implementation, and never silently normalize them into a different identity.
+- Records may carry multiple findings (for example, duplicate identity and malformed schema) without one masking the other.
+- Duplicate JSON object keys are detected before object materialization, or the export explicitly marks this fidelity limitation.
+- A single unrepresentable value cannot silently abort the entire report or disappear without an explicit unavailable-content marker.
 - Malformed internal report data fails closed rather than silently dropping a record.
 - Export serialization does not mutate the report or source objects.
 
@@ -138,7 +145,8 @@ For `Missing`, explain that there is no story index to export. For `Unreadable`,
 
 ## Explicit non-goals
 
-- Importing an export.\n- Claiming this metadata export preserves chat messages or narrative-memory documents.
+- Importing an export.
+- Claiming this metadata export preserves chat messages or narrative-memory documents.
 - Generating replacement IDs.
 - Resolving duplicate IDs.
 - Automatically discarding invalid records.
