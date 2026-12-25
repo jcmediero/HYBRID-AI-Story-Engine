@@ -149,6 +149,20 @@ class VaultStore(context: Context) {
         return StoryDeletionProjection.excludingDeleted(migrated, deletedIds)
     }
 
+    /** Must be called while holding memoryUpdateLock, shared with deleteStory. */
+    private fun isStoryDeletedLocked(storyId: String): Boolean =
+        StoryDeletionWriteGuard.isDeleted(
+            storyId,
+            preferences.getStringSet("deleted_story_ids", emptySet()).orEmpty().toSet()
+        )
+
+    /** Reject every late mutation after the durable tombstone has been committed. */
+    private fun ensureStoryNotDeletedLocked(storyId: String) {
+        check(!isStoryDeletedLocked(storyId)) {
+            "La historia '$storyId' ha sido eliminada; se rechaza la escritura tardía."
+        }
+    }
+
     private fun encodeStories(stories: List<Story>): String {
         val array = JSONArray()
         stories.forEach { story ->
