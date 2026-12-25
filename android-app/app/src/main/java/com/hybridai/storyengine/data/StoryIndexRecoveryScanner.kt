@@ -19,7 +19,8 @@ internal enum class StoryIndexRecordFinding {
     MISSING_OR_BLANK_ID,
     DUPLICATE_ID,
     INVALID_SCHEMA,
-    NON_OBJECT_VALUE
+    NON_OBJECT_VALUE,
+    UNREPRESENTABLE_VALUE
 }
 
 /**
@@ -62,7 +63,8 @@ internal data class StoryIndexRecoveryReport(
     val schemaInvalidCount: Int
         get() = records.count {
             StoryIndexRecordFinding.INVALID_SCHEMA in it.findings ||
-                StoryIndexRecordFinding.NON_OBJECT_VALUE in it.findings
+                StoryIndexRecordFinding.NON_OBJECT_VALUE in it.findings ||
+                StoryIndexRecordFinding.UNREPRESENTABLE_VALUE in it.findings
         }
 
     val duplicateIdCount: Int
@@ -77,7 +79,14 @@ internal data class StoryIndexRecoveryReport(
  * scanner is called; this class cannot recover plaintext from an unauthenticated blob.
  */
 internal object StoryIndexRecoveryScanner {
-    fun scan(array: JSONArray): StoryIndexRecoveryReport {
+    fun scan(array: JSONArray): StoryIndexRecoveryReport =
+        scan(array, ::serializeJsonValue)
+
+    /** Test seam for exercising values the platform serializer cannot represent. */
+    internal fun scan(
+        array: JSONArray,
+        serializeValue: (Any?) -> String?
+    ): StoryIndexRecoveryReport {
         val rawValues = (0 until array.length()).map { index ->
             val value = array.get(index)
             val objectValue = value as? JSONObject
@@ -100,7 +109,7 @@ internal object StoryIndexRecoveryScanner {
             .keys
 
         val records = rawValues.map { raw ->
-            inspectRecord(raw, raw.id != null && raw.id in duplicateIds)
+            inspectRecord(raw, raw.id != null && raw.id in duplicateIds, serializeValue)
         }
 
         return StoryIndexRecoveryReport(records)
@@ -108,13 +117,42 @@ internal object StoryIndexRecoveryScanner {
 
     private fun inspectRecord(
         raw: RawRecord,
-        hasDuplicateId: Boolean
+        hasDuplicateId: Boolean,
+        serializeValue: (Any?) -> String?
     ): StoryIndexRecoveryRecord {
-        val parsedJson = serializeJsonValue(raw.value)
+        val parsedJson = try {
+            serializeValue(raw.value)
+        } catch (_: Exception) {
+            null
+        }
         val findings = linkedSetOf<StoryIndexRecordFinding>()
 
         if (raw.objectValue == null) {
             findings += StoryIndexRecordFinding.NON_OBJECT_VALUE
+        }
+        if (raw.hasMissingOrBlankId) {
+            findings += StoryIndexRecordFinding.MISSING_OR_BLANK_ID
+        }
+        if (hasDuplicateId) {
+            findings += StoryIndexRecordFinding.DUPLICATE_ID
+        }
+
+        if (parsedJson == null) {
+            findings += StoryIndexRecordFinding.UNREPRESENTABLE_VALUE
+            return StoryIndexRecoveryRecord(
+                index = raw.index,
+                status = if (hasDuplicateId) {
+                    StoryIndexRecordStatus.DUPLICATE_ID
+                } else {
+                    StoryIndexRecordStatus.INVALID
+                },
+                issue = "El contenido del registro no se puede serializar de forma segura.",
+                findings = findings,
+                parsedJson = null
+            )
+        }
+
+        if (raw.objectValue == null) {
             return StoryIndexRecoveryRecord(
                 index = raw.index,
                 status = StoryIndexRecordStatus.INVALID,
@@ -123,13 +161,6 @@ internal object StoryIndexRecoveryScanner {
                 findings = findings,
                 parsedJson = parsedJson
             )
-        }
-
-        if (raw.hasMissingOrBlankId) {
-            findings += StoryIndexRecordFinding.MISSING_OR_BLANK_ID
-        }
-        if (hasDuplicateId) {
-            findings += StoryIndexRecordFinding.DUPLICATE_ID
         }
 
         return try {
@@ -181,8 +212,9 @@ internal object StoryIndexRecoveryScanner {
      * Serialize a single parsed JSON value as JSON. Kotlin String.toString() would
      * return unquoted text, which is not valid JSON for primitive string entries.
      */
-    private fun serializeJsonValue(value: Any?): String {
-        val wrapped = JSONArray().put(value).toString()
+    private fun serializeJsonValue(value: Any?): String? {
+        val wrapped = JSONArray().put(value).toString() ?: return null
+        if (wrapped.length < 2 || wrapped.first() != '[' || wrapped.last() != ']') return null
         return wrapped.substring(1, wrapped.length - 1)
     }
 

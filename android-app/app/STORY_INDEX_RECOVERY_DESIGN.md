@@ -7,7 +7,7 @@ This design covers the encrypted `stories` index stored by `VaultStore`. The cur
 The first implementation is deliberately read-only:
 - `StoryIndexRecoveryScanner` inspects an already decrypted `JSONArray`.
 - It validates each object independently through `PersistedStoryDecoder`.
-- It retains a normalized JSON serialization of every parsed record in memory for a future explicit export flow; this preserves unknown fields that survive parsing but is not byte-for-byte source recovery. Valid records are also held as decoded stories for runtime convenience.
+- It retains a normalized JSON serialization of every parsed record in memory for explicit export; this preserves unknown fields that survive parsing but is not byte-for-byte source recovery. Valid records are also held as decoded stories for runtime convenience.
 - It does not write preferences, migrate IDs, discard records, or repair anything.
 
 ## Cryptographic boundary
@@ -16,7 +16,7 @@ There are three materially different failure classes:
 
 1. **AES-GCM authentication/decryption failure.** The whole encrypted value is one authenticated blob. No story-level JSON recovery is possible from that value. Preserve the exact encrypted preference value, report the index as unreadable, and do not replace it with an empty list or a newly encoded array.
 2. **Decryption succeeds, but the JSON array cannot be parsed.** The scanner cannot safely identify record boundaries. Preserve the original encrypted value and do not attempt regex/string-splitting repairs.
-3. **The JSON array parses, but individual records fail schema validation.** Records can be classified independently. Valid records may be offered for explicit export; invalid records remain represented by their normalized JSON serialization text in the in-memory report.
+3. **The JSON array parses, but individual records fail schema validation.** Records can be classified independently. Every parsed record remains represented by normalized JSON in the in-memory report, while only records that pass strict validation are exposed as runtime `Story` objects.
 
 The scanner must never be called with unauthenticated or partially decrypted bytes.
 
@@ -33,8 +33,9 @@ Findings are independent and may coexist:
 - `DUPLICATE_ID`
 - `INVALID_SCHEMA`
 - `NON_OBJECT_VALUE`
+- `UNREPRESENTABLE_VALUE`
 
-A duplicate record with a malformed schema retains both `DUPLICATE_ID` and `INVALID_SCHEMA`; a missing-ID record with a malformed schema retains both `MISSING_OR_BLANK_ID` and `INVALID_SCHEMA`. The primary status is only a summary and must not be treated as the complete diagnosis. IDs are compared exactly as stored; leading/trailing whitespace is not silently trimmed. The report preserves source order and original array indices. `invalidCount` counts primary `INVALID` records only; `duplicateIdCount` counts primary `DUPLICATE_ID` records only. A future recovery UI must show counts and per-record reasons without logging story content.
+A duplicate record with a malformed schema retains both `DUPLICATE_ID` and `INVALID_SCHEMA`; a missing-ID record with a malformed schema retains both `MISSING_OR_BLANK_ID` and `INVALID_SCHEMA`. If a parsed value cannot be serialized safely (for example, an overflowing non-finite number), the scanner marks that record `INVALID` with `UNREPRESENTABLE_VALUE` and continues scanning its neighbours. The export emits `record: null` plus `recordUnavailable: true` for that record. The primary status is only a summary and must not be treated as the complete diagnosis. IDs are compared exactly as stored; leading/trailing whitespace is not silently trimmed. The report preserves source order and original array indices. `invalidCount` counts primary `INVALID` records only; `duplicateIdCount` counts primary `DUPLICATE_ID` records only. `schemaInvalidCount` separately counts all records with `INVALID_SCHEMA`, `NON_OBJECT_VALUE`, or `UNREPRESENTABLE_VALUE`, including records whose primary status is `DUPLICATE_ID`. A recovery UI must show classification counts and per-record findings without logging story content.
 
 ## Non-negotiable safety rules
 
@@ -61,13 +62,19 @@ A duplicate record with a malformed schema retains both `DUPLICATE_ID` and `INVA
 - Inspection requires the existing Android Keystore key and never calls the key-creation path. A missing key is reported as unreadable without creating a replacement key.
 - Inspection never triggers legacy ID migration, writes preferences, or changes the encrypted source value.
 - Added Robolectric tests for missing index, wrong preference type, and unavailable Keystore key with stored-value preservation.
+- Added Android JSON boundary tests for trailing document content, duplicate object keys, malformed record syntax, and non-finite numeric values.
 - No UI integration, export, or repair is included.
 - Do not expose serialized quarantined story content through ordinary logs or diagnostics.
 
 ### Stage C: explicit export
 - Detailed contract: `docs/persistence/story-index-recovery-export.md`.
+- Implemented pure `StoryIndexRecoveryExportCodec` for the versioned JSON envelope; it has no VaultStore or document-provider dependency.
+- Implemented `StoryIndexRecoveryDocumentWriter`, which writes UTF-8 bytes only to a caller-supplied user-selected URI using `ContentResolver.openOutputStream(uri, "wt")`; it treats null streams and write/flush/close failures as failure, then attempts byte-for-byte read-back when the provider permits. Results distinguish verified writes, accepted-but-unverified writes, and failures; no partial-file cleanup is claimed.
+- The codec validates timestamps, report consistency, source indices, structured JSON values, and summary counts before returning the serialized document.
+- The codec explicitly excludes chats, message chunks, all separate memory documents, activity logs, and diagnostics; it is not a full backup.
+- Added Robolectric writer tests for exact UTF-8 output, flush/close, null streams, write/flush/close failures, read-back mismatch, and providers that cannot read back.
 - Add a user-initiated export path with clear per-record classification.
-- Export valid records as structured data and quarantined records as normalized JSON serialization, retaining source indices and clearly labelling quarantined content as normalized JSON, not verbatim source bytes.
+- Export every parsed record as structured JSON values, retaining unknown fields that survive parsing, source indices, primary status, and every independent finding. The export is not byte-exact and may not preserve duplicate object-key syntax.
 - Use a user-selected Storage Access Framework destination; warn that the file contains readable private story metadata/character data, but excludes chats and separate memory documents. Never call it a complete backup. Account for Drive-like providers that may sync externally and for the fact that the picker can create an empty document before writing.
 - Do not export secrets, keystore material, or unrelated preferences.
 - Keep export separate from import and repair; the encrypted source index must remain unchanged. Review the normal startup `readStories()` path: it can perform legacy ID migration before the user reaches a recovery screen, so recovery inspection must be reachable before any mutating legacy read. The export path must also handle process death after document URI creation.
@@ -86,7 +93,7 @@ Pure JVM tests establish scanner classification only. Robolectric tests establis
 
 ## Source fidelity note
 
-The scanner receives an already parsed `JSONArray`. Its `parsedJson` field is produced by serializing each parsed value. This preserves a usable JSON representation of all parsed records, including unknown fields that survive parsing, but it does **not** preserve original whitespace, byte encoding, or duplicate-key syntax. `serializedJson` remains a compatibility field for quarantined records. It must not be described as a byte-for-byte backup. The encrypted SharedPreferences value is the byte-exact source and must remain untouched for any future forensic/export workflow.
+The scanner receives an already parsed `JSONArray`. Its `parsedJson` field is produced by serializing each parsed value. This preserves a usable JSON representation of all parsed records, including unknown fields that survive parsing, but it does **not** preserve original whitespace, byte encoding, or duplicate-key syntax. `serializedJson` remains a compatibility field for quarantined records. The versioned export codec serializes `parsedJson` as a structured JSON value, not as a quoted JSON string, and includes an explicit non-byte-exact fidelity disclosure. It must not be described as a byte-for-byte backup. The encrypted SharedPreferences value is the byte-exact source and must remain untouched for any future forensic/export workflow.
 
 
 ### Stage B non-mutation guarantee

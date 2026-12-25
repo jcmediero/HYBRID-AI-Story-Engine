@@ -14,7 +14,7 @@ The export is a user-controlled plaintext recovery package. It can contain priva
 2. The app runs `VaultStore.inspectStoryIndexForRecovery()` and receives `Scanned`.
 3. `Missing` and `Unreadable` are distinct outcomes. Neither may be represented as an empty successful export.
 4. The inspection report is held only for the current operation. Do not cache it in preferences, logs, analytics, crash reports, or routine diagnostics.
-5. The user chooses the destination through Android's Storage Access Framework (for example, `ACTION_CREATE_DOCUMENT`). Do not request broad storage permission and do not write to an app-chosen public path. `ACTION_CREATE_DOCUMENT` may create an empty destination document as part of returning the URI, before the app writes any bytes.
+5. After the user confirms the plaintext warning and completes fresh app authentication, the user chooses the destination through Android's Storage Access Framework (for example, `ACTION_CREATE_DOCUMENT`). Do not request broad storage permission and do not write to an app-chosen public path. `ACTION_CREATE_DOCUMENT` may create an empty destination document as part of returning the URI, before the app writes any bytes.
 
 ## Export format
 
@@ -42,17 +42,21 @@ Suggested top-level shape:
     "invalidCount": 0,
     "duplicateIdCount": 0
   },
-  "records": []
+  "records": [],
+  "sourceFidelity": {
+    "byteExact": false,
+    "duplicateObjectKeysMayHaveBeenLost": true
+  }
 }
 ```
 
-The date above is illustrative only; implementation must use the actual UTC export time. Counts must be derived from the report, never maintained independently. In this envelope, `invalidCount` counts only records classified `INVALID`; `duplicateIdCount` counts only `DUPLICATE_ID`. Do not reuse the scanner's aggregate `invalidCount` property without splitting the two statuses, or the summary will double-count duplicates.
+The date above is illustrative only; implementation must use the actual UTC export time. Counts must be derived from the report, never maintained independently. In this envelope, `invalidCount` counts only records classified `INVALID`; `duplicateIdCount` counts only `DUPLICATE_ID`. A record with both duplicate identity and malformed schema has primary status `DUPLICATE_ID` and contributes to `duplicateIdCount`, while its `INVALID_SCHEMA` finding remains in the record. The scanner may expose a separate schema-issue count for diagnostics, but it is not part of this summary.
 
-Each record must preserve its original zero-based array index, a primary status, and every applicable finding. `status` is a compact summary, not a complete diagnosis. `findings` is authoritative for combined problems: a duplicate record with a malformed schema has `DUPLICATE_ID` status plus both `DUPLICATE_ID` and `INVALID_SCHEMA` findings; a record with a missing ID and malformed schema has `INVALID` status plus `MISSING_OR_BLANK_ID` and `INVALID_SCHEMA`. Do not let one finding mask another. `invalidCount` counts only records whose primary status is `INVALID`; `duplicateIdCount` counts records whose primary status is `DUPLICATE_ID`.
+Each record must preserve its original zero-based array index, a primary status, and every applicable finding. Findings are serialized in stable enum order. `status` is a compact summary, not a complete diagnosis. `findings` is authoritative for combined problems: a duplicate record with a malformed schema has `DUPLICATE_ID` status plus both `DUPLICATE_ID` and `INVALID_SCHEMA` findings; a record with a missing ID and malformed schema has `INVALID` status plus `MISSING_OR_BLANK_ID` and `INVALID_SCHEMA`. Do not let one finding mask another. `invalidCount` counts only records whose primary status is `INVALID`; `duplicateIdCount` counts records whose primary status is `DUPLICATE_ID`.
 
 - `VALID`: include `parsedJson` as a structured JSON object under `record`, preserving unknown fields that remain in the parsed object. A decoded `Story` may be included only as a derived convenience view, never as the authoritative export payload. The current Android JSON parse has already normalized the source and may have discarded duplicate object keys; this output is not byte-exact.
 - `NEEDS_ID_MIGRATION`: include the parsed object under `record`, with a `MISSING_OR_BLANK_ID` finding. Do not generate an ID.
-- `INVALID`: include the parsed value under `record` plus all findings and a safe issue message.
+- `INVALID`: include the parsed value under `record` plus all findings and a safe issue message. If Android JSON cannot serialize one parsed value (for example, a non-finite numeric value), set `record` to JSON `null`, set `recordUnavailable: true`, and include the `UNREPRESENTABLE_VALUE` finding. Keep scanning neighbouring records.
 - `DUPLICATE_ID`: include the parsed object under `record` plus all findings and a safe issue message. Do not include the duplicate identifier as separate metadata in this first version.
 
 Example record:
@@ -73,11 +77,12 @@ The sample story and timestamp are placeholders, not literal export values.
 
 `parsedJson` is produced after parsing and re-serializing a JSON value. It is not the original byte sequence and may not preserve whitespace, encoding, or duplicate-key syntax. It is populated for every parsed record so unknown fields that survive parsing remain exportable.
 
-The exact encrypted SharedPreferences string remains the authoritative source snapshot inside the app and must remain unchanged throughout export. Stage C should not include that ciphertext in the default recovery JSON: it is tied to the device's Keystore key, is not a portable backup, and could mislead users into thinking the export can be restored on another installation. A separately designed forensic export may be considered later, with an explicit explanation that the ciphertext is not independently decryptable.
+The envelope includes a `sourceFidelity` disclosure stating that the export is not byte-exact and duplicate JSON object keys may already have been lost during Android JSON parsing. The exact encrypted SharedPreferences string remains the authoritative source snapshot inside the app and must remain unchanged throughout export. Stage C should not include that ciphertext in the default recovery JSON: it is tied to the device's Keystore key, is not a portable backup, and could mislead users into thinking the export can be restored on another installation. A separately designed forensic export may be considered later, with an explicit explanation that the ciphertext is not independently decryptable.
 
 ## Privacy and security requirements
 
 - Show a clear confirmation immediately before export: the file contains readable story metadata and character data, but does not contain conversations or narrative-memory documents. The chosen destination may be outside the app's private storage. Require fresh app authentication immediately before exporting plaintext if the app's existing unlock session is not sufficiently recent.
+- The recovery gate must run after app authentication and before `StoryHome` invokes the normal `readStories()` path. Missing or fully valid indexes may proceed normally; anomalous indexes require an explicit choice to export or continue; unreadable indexes must not automatically enter the normal reader.
 - The app itself must not upload or transmit export data and must not invoke a cloud API, analytics, telemetry, or external export service. However, the user may select a document provider such as Drive whose own app/service synchronizes the chosen document. Warn that destination-provider behavior is outside the app's control; do not promise that selecting a destination is offline.
 - Do not include API keys, model configuration secrets, Keystore material, unrelated preferences, activity logs, or diagnostic reports.
 - Do not log serialized story content, output JSON, destination URI, or exception messages that may contain user data.
@@ -103,7 +108,7 @@ The app cannot promise atomic replacement semantics for arbitrary document provi
 - **Ready to inspect**: user starts the operation.
 - **Scanned**: show counts by classification and a concise explanation of what will be included.
 - **Consent**: explain that all parsed records are exported as readable structured JSON, with clear findings for records that cannot be used directly.
-- **Destination selection**: user selects a document name and provider.
+- **Destination selection**: after fresh authentication, the user selects a document name and provider through `ACTION_CREATE_DOCUMENT`.
 - **Writing**: prevent duplicate submissions and allow cancellation only before the output stream is opened, unless the provider's cancellation semantics are proven safe.
 - **Completed**: report that the export file was written; source index remains unchanged.
 - **Failed/cancelled**: report no source mutation and avoid asserting that a partial destination document was deleted.
@@ -117,16 +122,17 @@ For `Missing`, explain that there is no story index to export. For `Unreadable`,
 - All four scanner classifications map to the correct export representation.
 - Source indices and input order are preserved, including gaps in valid records.
 - Valid records are structured objects, not JSON strings.
-- Every record is exported as a structured JSON object when its parsed value is an object; non-object values retain their JSON value type.
+- Every representable record is exported as a structured JSON value, not a quoted JSON string. Non-object values retain their JSON value type. A value that cannot be safely represented is retained as an explicit `recordUnavailable: true` marker rather than aborting or silently disappearing.
 - No IDs are generated for `NEEDS_ID_MIGRATION`.
 - Counts match actual records and classification totals.
 - Empty scanned arrays produce a valid empty export, distinct from `Missing`.
 - Unknown fields in every representable record are retained in the structured export.
 - Duplicate-ID detection is exact-string matching in the current scanner. IDs with leading/trailing whitespace are not trimmed or silently normalized.
-- Records may carry multiple findings (for example, duplicate identity and malformed schema) without one masking the other.
+- Records may carry multiple findings (for example, duplicate identity and malformed schema) without one masking the other. `UNREPRESENTABLE_VALUE` is an explicit content-fidelity finding; it prevents a record from being exported as a usable JSON value.
 - Duplicate JSON object keys may already be lost during Android JSON parsing; the export must explicitly disclose this fidelity limitation.
-- A single unrepresentable value cannot silently abort the entire report or disappear without an explicit unavailable-content marker.
+- If a value has already been materialized in the parsed array but cannot be serialized, it cannot abort the entire scan or disappear without `UNREPRESENTABLE_VALUE` and `recordUnavailable: true`; neighbouring records remain independently classified. Values rejected by Android's parser before materialization are whole-document failures and are not eligible for per-record salvage.
 - Malformed internal report data fails closed rather than silently dropping a record.
+- The source-fidelity disclosure explicitly marks the export as non-byte-exact and warns about duplicate object-key loss.
 - Export serialization does not mutate the report or source objects.
 
 ### Android/Robolectric tests
