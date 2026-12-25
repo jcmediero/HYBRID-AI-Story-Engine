@@ -147,6 +147,49 @@ internal object StoryCharacterJson {
         }
     }
 
+
+    /** Strict decoder for persisted story records: malformed entries must not vanish silently. */
+    fun decodeStrict(array: JSONArray): List<StoryCharacter> {
+        val decoded = mutableListOf<StoryCharacter>()
+        val seenIds = mutableSetOf<String>()
+        val claimedNames = mutableSetOf<String>()
+        for (index in 0 until array.length()) {
+            val item = array.getJSONObject(index)
+            val id = item.getString("id").trim()
+            val name = item.getString("name").trim()
+            require(id.isNotBlank()) { "Personaje $index sin identificador." }
+            require(name.isNotBlank()) { "Personaje $index sin nombre." }
+            require(seenIds.add(id)) { "Identificador de personaje duplicado: $id." }
+
+            val aliases = if (!item.has("aliases") || item.isNull("aliases")) {
+                emptyList()
+            } else {
+                val aliasArray = item.getJSONArray("aliases")
+                (0 until aliasArray.length()).map { aliasIndex ->
+                    aliasArray.getString(aliasIndex).trim().also { alias ->
+                        require(alias.isNotBlank()) { "Alias vacío en el personaje $id." }
+                    }
+                }.distinctBy { StoryCharacterCatalog.normalizeName(it) }
+            }
+            val keys = (listOf(name) + aliases).map { StoryCharacterCatalog.normalizeName(it) }.distinct()
+            require(keys.none { it.isBlank() || it in claimedNames }) {
+                "Nombre o alias duplicado en el registro del personaje $id."
+            }
+            claimedNames.addAll(keys)
+            decoded += StoryCharacter(
+                id = id,
+                name = name,
+                aliases = aliases.filter {
+                    StoryCharacterCatalog.normalizeName(it) != StoryCharacterCatalog.normalizeName(name)
+                },
+                description = item.optString("description", ""),
+                background = item.optString("background", ""),
+                portraitRef = item.optString("portraitRef", "")
+            )
+        }
+        return decoded
+    }
+
     fun decode(array: JSONArray?): List<StoryCharacter> {
         if (array == null) return emptyList()
         val decoded = mutableListOf<StoryCharacter>()
