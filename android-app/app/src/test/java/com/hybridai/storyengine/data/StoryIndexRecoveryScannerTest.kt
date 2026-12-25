@@ -37,10 +37,41 @@ class StoryIndexRecoveryScannerTest {
         val report = StoryIndexRecoveryScanner.scan(source)
 
         assertEquals(1, report.validCount)
-        assertEquals(2, report.invalidCount)
+        assertEquals(0, report.invalidCount)
+        assertEquals(2, report.duplicateIdCount)
         assertEquals(StoryIndexRecordStatus.DUPLICATE_ID, report.records[0].status)
         assertEquals(StoryIndexRecordStatus.DUPLICATE_ID, report.records[1].status)
         assertEquals(listOf("other"), report.validStories.map { it.id })
+    }
+
+    @Test
+    fun duplicateIdentityDoesNotHideMalformedSchema() {
+        val source = JSONArray()
+            .put(JSONObject().put("id", "same").put("title", 42))
+            .put(JSONObject().put("id", "same").put("title", "Second"))
+
+        val report = StoryIndexRecoveryScanner.scan(source)
+
+        assertEquals(2, report.duplicateIdCount)
+        assertEquals(0, report.invalidCount)
+        assertEquals(1, report.schemaInvalidCount)
+        assertTrue(report.records[0].findings.contains(StoryIndexRecordFinding.DUPLICATE_ID))
+        assertTrue(report.records[0].findings.contains(StoryIndexRecordFinding.INVALID_SCHEMA))
+        assertNull(report.records[0].story)
+    }
+
+    @Test
+    fun missingIdDoesNotHideMalformedSchema() {
+        val source = JSONArray().put(JSONObject().put("title", 42))
+
+        val report = StoryIndexRecoveryScanner.scan(source)
+
+        assertEquals(1, report.invalidCount)
+        assertEquals(1, report.schemaInvalidCount)
+        assertTrue(report.records.single().findings.contains(StoryIndexRecordFinding.MISSING_OR_BLANK_ID))
+        assertTrue(report.records.single().findings.contains(StoryIndexRecordFinding.INVALID_SCHEMA))
+        assertEquals(StoryIndexRecordStatus.INVALID, report.records.single().status)
+        assertNull(report.records.single().story)
     }
 
     @Test
@@ -83,8 +114,39 @@ class StoryIndexRecoveryScannerTest {
         assertEquals(1, report.needsIdMigrationCount)
         assertEquals(StoryIndexRecordStatus.NEEDS_ID_MIGRATION, report.records[0].status)
         assertEquals(StoryIndexRecordStatus.INVALID, report.records[1].status)
+        assertFalse(report.records[1].findings.contains(StoryIndexRecordFinding.MISSING_OR_BLANK_ID))
+        assertTrue(report.records[1].findings.contains(StoryIndexRecordFinding.INVALID_SCHEMA))
         assertNull(report.records[0].story)
         assertNull(report.records[1].story)
+    }
+
+    @Test
+    fun preservesUnknownFieldsInParsedJsonForValidRecords() {
+        val source = JSONArray().put(
+            JSONObject()
+                .put("id", "known")
+                .put("title", "Known")
+                .put("futureField", JSONObject().put("nested", "preserve-me"))
+        )
+
+        val report = StoryIndexRecoveryScanner.scan(source)
+
+        assertEquals(StoryIndexRecordStatus.VALID, report.records.single().status)
+        val exportedRecord = JSONObject(report.records.single().parsedJson!!)
+        assertEquals("preserve-me", exportedRecord.getJSONObject("futureField").getString("nested"))
+        assertNull(report.records.single().serializedJson)
+    }
+
+    @Test
+    fun idComparisonIsExactAndDoesNotTrimWhitespace() {
+        val source = JSONArray()
+            .put(JSONObject().put("id", "same").put("title", "First"))
+            .put(JSONObject().put("id", " same ").put("title", "Second"))
+
+        val report = StoryIndexRecoveryScanner.scan(source)
+
+        assertEquals(2, report.validCount)
+        assertEquals(0, report.duplicateIdCount)
     }
 
     @Test
@@ -99,6 +161,7 @@ class StoryIndexRecoveryScannerTest {
         assertEquals(1, report.invalidCount)
         assertEquals(StoryIndexRecordStatus.INVALID, report.records[1].status)
         assertEquals("\"not-an-object\"", report.records[1].serializedJson)
+        assertTrue(report.records[1].findings.contains(StoryIndexRecordFinding.NON_OBJECT_VALUE))
     }
 
     @Test
@@ -125,6 +188,7 @@ class StoryIndexRecoveryScannerTest {
         val report = StoryIndexRecoveryScanner.scan(source)
 
         assertEquals(1, report.invalidCount)
+        assertEquals(1, report.schemaInvalidCount)
         assertEquals(StoryIndexRecordStatus.INVALID, report.records.single().status)
         assertTrue(report.records.single().serializedJson.orEmpty().contains("\"characters\""))
         assertTrue(report.validStories.isEmpty())

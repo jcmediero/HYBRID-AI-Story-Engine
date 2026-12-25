@@ -7,7 +7,7 @@ This design covers the encrypted `stories` index stored by `VaultStore`. The cur
 The first implementation is deliberately read-only:
 - `StoryIndexRecoveryScanner` inspects an already decrypted `JSONArray`.
 - It validates each object independently through `PersistedStoryDecoder`.
-- It retains a normalized JSON serialization of quarantined parsed values in memory for a future explicit export flow; this is not byte-for-byte source recovery because parsing has already normalized representation. Valid records are held as decoded stories.
+- It retains a normalized JSON serialization of every parsed record in memory for a future explicit export flow; this preserves unknown fields that survive parsing but is not byte-for-byte source recovery. Valid records are also held as decoded stories for runtime convenience.
 - It does not write preferences, migrate IDs, discard records, or repair anything.
 
 ## Cryptographic boundary
@@ -22,12 +22,19 @@ The scanner must never be called with unauthenticated or partially decrypted byt
 
 ## Record classifications
 
+The scanner exposes a primary status plus independent findings:
 - `VALID`: strict decoder accepted the record and its story ID is stable and unique in the source array.
 - `NEEDS_ID_MIGRATION`: the record is otherwise decodable, but its ID is absent or blank. It is not exposed as a ready-to-export `Story` because generating a new ID during inspection would make repeated scans nondeterministic.
 - `INVALID`: non-object entry or strict schema/character-catalog validation failed.
 - `DUPLICATE_ID`: every record sharing the duplicate nonblank ID is quarantined. Never choose the first or last copy silently.
 
-The report preserves source order and original array indices. A future recovery UI must show counts and per-record reasons without logging story content.
+Findings are independent and may coexist:
+- `MISSING_OR_BLANK_ID`
+- `DUPLICATE_ID`
+- `INVALID_SCHEMA`
+- `NON_OBJECT_VALUE`
+
+A duplicate record with a malformed schema retains both `DUPLICATE_ID` and `INVALID_SCHEMA`; a missing-ID record with a malformed schema retains both `MISSING_OR_BLANK_ID` and `INVALID_SCHEMA`. The primary status is only a summary and must not be treated as the complete diagnosis. IDs are compared exactly as stored; leading/trailing whitespace is not silently trimmed. The report preserves source order and original array indices. `invalidCount` counts primary `INVALID` records only; `duplicateIdCount` counts primary `DUPLICATE_ID` records only. A future recovery UI must show counts and per-record reasons without logging story content.
 
 ## Non-negotiable safety rules
 
@@ -79,7 +86,7 @@ Pure JVM tests establish scanner classification only. Robolectric tests establis
 
 ## Source fidelity note
 
-The scanner receives an already parsed `JSONArray`. Its `serializedJson` field is produced by calling `toString()` on each parsed value. This preserves a usable JSON representation of the quarantined value, but it does **not** preserve original whitespace, byte encoding, or necessarily duplicate-key syntax. It must not be described as a byte-for-byte backup. The encrypted SharedPreferences value is the byte-exact source and must remain untouched for any future forensic/export workflow.
+The scanner receives an already parsed `JSONArray`. Its `parsedJson` field is produced by serializing each parsed value. This preserves a usable JSON representation of all parsed records, including unknown fields that survive parsing, but it does **not** preserve original whitespace, byte encoding, or duplicate-key syntax. `serializedJson` remains a compatibility field for quarantined records. It must not be described as a byte-for-byte backup. The encrypted SharedPreferences value is the byte-exact source and must remain untouched for any future forensic/export workflow.
 
 
 ### Stage B non-mutation guarantee
