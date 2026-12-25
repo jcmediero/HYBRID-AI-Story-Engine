@@ -9,7 +9,7 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 | P-01 | Persistence | Complete strict-read and no-destructive-overwrite audit | In progress | Review current fail-closed story/memory and legacy message changes. |
 | P-02 | Persistence / QA | Extract persisted-memory decoders for JVM testing and add direct regression coverage | CI | Branch `fix/persistence-decoder-testability`, exact head `1ddd46b9ba120c09cf39b7ab18cfafe870d20be0`. Draft PR #145 against #144. Push run `51652760284` and PR run `51653094710` both passed JVM regression tests, ARM64 debug APK build and artifact upload. No physical-device validation; not Done. |
 | P-03 | Persistence | Audit diagnostic-report read/write failure semantics | CI | Branch `fix/diagnostic-report-fail-closed`, draft PR #146 against #144, exact head `2a1dd50e8ed7c4c4d2ccbe61eabd361676de8816`. Push run `51699818214` and PR run `51699825620` both passed JVM regression tests, ARM64 debug APK build and artifact upload. Artifact ZIP 31,498,443 bytes, SHA-256 `dbb2f1208ec5ec48a4f93f28e8f86a0d5782a03bb441a6c7c6d02045d2f2d6e1`. No device validation; not Done. |
-| P-04 | Persistence | Verify story deletion, tombstones and stale-write ordering | In progress | Audit confirms per-story queue + terminal `executeAndClose`, atomic tombstone/data-removal commit and stale-list filtering. Added draft PR #147 (`test/story-deletion-terminal-barrier`, head `ed783b7d2560f4de7f98fa72df546f6b88d8d4ba`) for active/queued/delete/late-write ordering. Push run `51702539367` queued. Crash/power-loss and Android SharedPreferences recovery still untested. |
+| P-04 | Persistence | Verify story deletion, tombstones and stale-write ordering | In progress | Queue terminal-barrier test in draft PR #147 passed both push `51702539367` and PR `51702550381` for head `ed783b7d2560f4de7f98fa72df546f6b88d8d4ba`. Further audit found direct VaultStore mutation paths outside that queue; draft hardening PR #148 (`fix/persistence-reject-writes-after-delete`, head `6a3a3b5588e7f94431a74a09b3539b62840390c7`) adds storage-layer tombstone checks. Its push `51703858698` is in progress and PR run `51703880423` queued. Crash/power-loss and Android SharedPreferences recovery still untested. |
 | R-01 | Runtime | Verify cancellation during native prefill and token generation | Planned | Device validation required; inspect lifecycle and reset/cancel race. |
 | N-01 | Narrative | Continue world-event provenance and parser regression coverage | Planned | NPC speech alone must not confirm physical movement. |
 | Q-01 | QA | Build a persistence failure-injection matrix | Planned | Separate JVM, Android instrumentation and physical-device coverage. |
@@ -60,3 +60,19 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 - Added draft PR [#147](https://github.com/jcmediero/HYBRID-AI-Story-Engine/pull/147), branch `test/story-deletion-terminal-barrier`, exact head `ed783b7d2560f4de7f98fa72df546f6b88d8d4ba`. New deterministic test covers active write -> queued write -> terminal delete -> rejected late write.
 - Push workflow `51702539367` queued at last check; no passing result yet.
 - **Evidence limitation:** queue test covers in-process ordering only. Android SharedPreferences crash/power-loss recovery and force-stop/relaunch behavior remain untested. No production code change was made because the audit found the existing queue/transaction protections coherent.
+
+
+### P-04 terminal queue test (2026-12-25)
+- Draft PR [#147](https://github.com/jcmediero/HYBRID-AI-Story-Engine/pull/147), exact head `ed783b7d2560f4de7f98fa72df546f6b88d8d4ba`.
+- Push workflow `51702539367` and PR workflow `51702550381` both passed JVM tests, ARM64 debug APK build and artifact upload.
+- Push artifact: 31,480,155 bytes; SHA-256 `5aa2cbc72dec5c7541416ff0bba239f0dcf85750c18b09136c7716877f0e5d86`.
+- PR artifact: 31,480,155 bytes; SHA-256 `ef32ad7163a44e9ecd145d1666c9c261d5119b9ce19077ac9b66cf365b1add45`.
+- No physical-device crash/recovery test.
+
+### P-04 storage-layer tombstone hardening (2026-12-25)
+- Draft PR [#148](https://github.com/jcmediero/HYBRID-AI-Story-Engine/pull/148), branch `fix/persistence-reject-writes-after-delete`, base #144, current head `6a3a3b5588e7f94431a74a09b3539b62840390c7`.
+- Audit finding: message writes were closed by the per-story queue, but direct VaultStore paths for memory, activity, diagnostics, opening state and read-triggered legacy archive migration were not all protected by that queue.
+- Added a tombstone guard evaluated under `memoryUpdateLock` to reject writes/migrations for deleted story IDs; stale memory-update tickets now return `STALE`/false or fail before creating a new ticket.
+- Added JVM tests for the tombstone policy. No schema or encryption-format change.
+- Push workflow `51703858698` in progress; PR workflow `51703880423` queued at last check. No device validation.
+- **Evidence limitation:** tests exercise the pure tombstone policy; no Android SharedPreferences fault injection or real process-death test yet.
