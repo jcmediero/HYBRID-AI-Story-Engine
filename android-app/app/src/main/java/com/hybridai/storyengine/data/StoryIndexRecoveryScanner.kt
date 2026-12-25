@@ -76,14 +76,14 @@ internal object StoryIndexRecoveryScanner {
                 raw.objectValue == null -> StoryIndexRecoveryRecord(
                     index = raw.index,
                     status = StoryIndexRecordStatus.INVALID,
-                    serializedJson = raw.value.toString(),
+                    serializedJson = serializeJsonValue(raw.value),
                     issue = "La entrada no es un objeto JSON."
                 )
 
                 raw.id != null && raw.id in duplicateIds -> StoryIndexRecoveryRecord(
                     index = raw.index,
                     status = StoryIndexRecordStatus.DUPLICATE_ID,
-                    serializedJson = raw.value.toString(),
+                    serializedJson = serializeJsonValue(raw.value),
                     issue = "El identificador de historia está duplicado; no se elige ningún registro."
                 )
 
@@ -103,7 +103,7 @@ internal object StoryIndexRecoveryScanner {
                 StoryIndexRecoveryRecord(
                     index = raw.index,
                     status = StoryIndexRecordStatus.NEEDS_ID_MIGRATION,
-                    serializedJson = raw.value.toString(),
+                    serializedJson = serializeJsonValue(raw.value),
                     issue = "El registro necesita un identificador estable antes de poder recuperarse."
                 )
             } else {
@@ -117,12 +117,21 @@ internal object StoryIndexRecoveryScanner {
             StoryIndexRecoveryRecord(
                 index = raw.index,
                 status = StoryIndexRecordStatus.INVALID,
-                serializedJson = raw.value.toString(),
+                serializedJson = serializeJsonValue(raw.value),
                 // Exception messages from platform JSON parsers can embed user-controlled
                 // values. Keep the report safe to display without leaking story content.
                 issue = "El registro no supera la validación estricta."
             )
         }
+    }
+
+    /**
+     * Serialize a single parsed JSON value as JSON. Kotlin String.toString() would
+     * return unquoted text, which is not valid JSON for primitive string entries.
+     */
+    private fun serializeJsonValue(value: Any?): String {
+        val wrapped = JSONArray().put(value).toString()
+        return wrapped.substring(1, wrapped.length - 1)
     }
 
     private data class RawRecord(
