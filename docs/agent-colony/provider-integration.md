@@ -4,7 +4,7 @@
 
 This is a **development-time engineering colony**, not part of the Android app's Narrator/Orchestrator runtime. It must never add latency, network dependencies, API keys, or cloud calls to story generation.
 
-The provider registry is configuration and routing policy. It does not instantiate agents by itself. A provider becomes active only after its adapter, credentials, permissions, budget policy, data policy, and execution environment are deliberately configured and tested. The project owner's standing constraint is **free services only**: no paid API, paid tier, paid trial, usage-based billing, or infrastructure that can incur charges.
+The provider registry is configuration and routing policy. It does not instantiate agents by itself. An automated provider becomes active only after its adapter, credentials, permissions, budget policy, data policy, and execution environment are deliberately configured and tested. A user-mediated manual review is a separate workflow and does not grant the model repository access. The project owner's standing constraint is **free services only**: no paid API, paid tier, paid trial, usage-based billing, or infrastructure that can incur charges.
 
 ## Proposed roster
 
@@ -12,7 +12,7 @@ The provider registry is configuration and routing policy. It does not instantia
 |---|---|---|---|---|
 | `coordinator` | ChatGPT / GPT-6 session | Architecture, task decomposition, integration decisions, user reporting | Read repository; create isolated branches/PRs; no merge/release | Available as the current coordinator; not a separate API worker |
 | `claude-reviewer` | Anthropic Claude (model selected at activation time) | Adversarial code review, edge cases, API compatibility, security/data-loss review | Read-only repository snapshot and proposed diff; may submit review report only | Planned, not connected |
-| `gemini-analyst` | Google Gemini (model selected at activation time) | Broad-context audit, cross-file consistency, documentation and test-plan review | Read-only repository snapshot; may submit findings and test proposals | Planned, not connected |
+| `gemini-manual-reviewer` | Google Gemini mobile app, free user tier | Independent broad-context audit, cross-file consistency, documentation and test-plan review | User-mediated copy/paste of approved, non-sensitive excerpts; analysis report only; no repository access | Available manually through the owner's free mobile app; not API-connected |
 | `qwen-local` | Qwen GGUF through an explicitly configured local runtime | Low-risk local analysis, log classification, test-case drafting, offline assistance | Local read-only workspace by default; no commits or shell/network access | Planned for development workstation; not the Android 1.7B Orchestrator |
 | `qa-verifier` | Initially coordinator-run tests; later independent model | Reproduce findings, challenge evidence, inspect exact-head CI and test coverage | Read-only plus isolated test branch when explicitly assigned | Process role exists; no independent worker |
 
@@ -26,7 +26,7 @@ Do not hard-code a Claude or Gemini model version in this policy. Record the exa
 4. UI-only changes: Android UX owner plus QA review.
 5. Documentation: one author and one reviewer when the document defines a contract or release gate.
 
-Claude is the default *proposed* independent code reviewer; Gemini is the default *proposed* broad-context analyst. They are not mandatory if unavailable. Never fabricate a second opinion: if only one model actually reviewed a change, label it single-review.
+Gemini is the default *manual* independent broad-context reviewer when the owner can run the free mobile app. The coordinator prepares a bounded review packet; the owner pastes only approved, non-sensitive excerpts into Gemini and returns the result. This is a separate manual pass, not automated parallel execution and not repository access. Claude remains a proposed reviewer only if a zero-cost path is verified. Never fabricate a second opinion: label reviews by what actually ran.
 
 ## Provider adapter contract
 
@@ -71,7 +71,7 @@ A provider is not active until all items are complete. Every item must preserve 
 
 - **Phase 0, current:** contracts, registry and routing rules only. No external providers called and no paid services enabled.
 - **Phase 1:** provider-neutral task runner and run manifest, local dry-run mode, schema validation and audit log.
-- **Phase 2:** investigate only genuinely free Claude/Gemini access paths. Their free web interfaces do not automatically provide API access; if programmatic access requires payment or billing details, keep them disconnected and use manual, user-initiated review only when available at no cost.
+- **Phase 2:** use the owner's already-available free Gemini mobile app for manual, user-mediated review of approved excerpts. Do not send secrets, signing material, private story data, personal data or full repository dumps. Keep Gemini API integration disabled unless a genuinely free, no-billing-risk path is independently verified. Investigate Claude only under the same zero-cost rule.
 - **Phase 3:** local Qwen development adapter, initially read-only; verify workstation resource budget independently of the S24 Ultra.
 - **Phase 4:** bounded code-writing in disposable branches, independent review, test evidence and coordinator-controlled integration.
 
