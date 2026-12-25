@@ -71,7 +71,7 @@ A provider is not active until all items are complete. Every item must preserve 
 
 - **Phase 0, current:** contracts, registry and routing rules only. No external providers called and no paid services enabled.
 - **Phase 1:** provider-neutral task runner and run manifest, local dry-run mode, schema validation and audit log.
-- **Phase 2:** use the owner's already-available free Gemini mobile app for manual, user-mediated review of approved excerpts. Do not send secrets, signing material, private story data, personal data or full repository dumps. Keep Gemini API integration disabled unless a genuinely free, no-billing-risk path is independently verified. Claude manual review may be used only after the owner confirms a free account is accessible; no API, paid feature, trial, billing setup or direct repository connection is required or permitted.
+- **Phase 2:** use the owner's free Gemini mobile app and, once the owner confirms access, Claude's free web/mobile app for manual, user-mediated review of approved excerpts. Do not send secrets, signing material, private story data, personal data or full repository dumps. Keep both API integrations disabled unless a genuinely free, no-billing-risk path is independently verified. No paid feature, trial, billing setup or direct repository connection is required or permitted.
 - **Phase 3:** local Qwen development adapter, initially read-only; verify workstation resource budget independently of the S24 Ultra.
 - **Phase 4:** bounded code-writing in disposable branches, independent review, test evidence and coordinator-controlled integration.
 
