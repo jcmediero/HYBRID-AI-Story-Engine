@@ -45,7 +45,8 @@ import com.hybridai.storyengine.data.StoryCharacter
 import com.hybridai.storyengine.data.StoryCharacterCatalog
 import com.hybridai.storyengine.data.VaultStore
 import com.hybridai.storyengine.data.StoryIndexVaultInspection
-import com.hybridai.storyengine.data.StoryIndexRecordStatus
+import com.hybridai.storyengine.data.StoryIndexStartupRoute
+import com.hybridai.storyengine.data.StoryIndexStartupRouter
 import com.hybridai.storyengine.data.StoryIndexRecoveryExportCodec
 import com.hybridai.storyengine.data.StoryIndexRecoveryDocumentWriter
 import com.hybridai.storyengine.data.DiagnosticReportRead
@@ -150,7 +151,12 @@ class MainActivity : FragmentActivity() {
                             inspection = null
                             recoveryGateResolved = false
                             inspection = withContext(Dispatchers.IO) {
-                                vault.inspectStoryIndexForRecovery()
+                                runCatching { vault.inspectStoryIndexForRecovery() }
+                                    .getOrElse {
+                                        StoryIndexVaultInspection.Unreadable(
+                                            StoryIndexVaultInspection.UnreadableReason.RECORD_SCAN
+                                        )
+                                    }
                             }
                         } else {
                             inspection = null
@@ -165,14 +171,8 @@ class MainActivity : FragmentActivity() {
                         LockedScreen { authenticate() }
                     } else {
                         val currentInspection = inspection
-                        val hasRecoveryFindings = (currentInspection as? StoryIndexVaultInspection.Scanned)
-                            ?.report?.records?.any { record ->
-                                record.status != StoryIndexRecordStatus.VALID || record.findings.isNotEmpty()
-                            } == true
-
-                        when {
-                            recoveryGateResolved -> StoryHome(vault, lifecycleScope)
-                            currentInspection == null -> {
+                        when (StoryIndexStartupRouter.decide(currentInspection, recoveryGateResolved)) {
+                            StoryIndexStartupRoute.INSPECTING -> {
                                 Column(
                                     Modifier.fillMaxSize().padding(24.dp),
                                     verticalArrangement = Arrangement.Center,
@@ -183,17 +183,19 @@ class MainActivity : FragmentActivity() {
                                     Text("Comprobando el índice cifrado sin modificarlo…")
                                 }
                             }
-                            currentInspection == StoryIndexVaultInspection.Missing -> StoryHome(vault, lifecycleScope)
-                            currentInspection is StoryIndexVaultInspection.Scanned && !hasRecoveryFindings ->
-                                StoryHome(vault, lifecycleScope)
-                            else -> RecoveryGateScreen(
-                                inspection = currentInspection,
-                                exportInProgress = exportInProgress,
-                                onExport = { exportConsentOpen = true },
-                                onContinue = { recoveryGateResolved = true },
-                                onRetry = { inspectionAttempt += 1 },
-                                onLock = { unlocked = false }
-                            )
+                            StoryIndexStartupRoute.STORY_HOME -> StoryHome(vault, lifecycleScope)
+                            StoryIndexStartupRoute.RECOVERY_GATE -> {
+                                if (currentInspection != null) {
+                                    RecoveryGateScreen(
+                                        inspection = currentInspection,
+                                        exportInProgress = exportInProgress,
+                                        onExport = { exportConsentOpen = true },
+                                        onContinue = { recoveryGateResolved = true },
+                                        onRetry = { inspectionAttempt += 1 },
+                                        onLock = { unlocked = false }
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -362,7 +364,11 @@ private fun RecoveryGateScreen(
                 Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) { Text("Reintentar inspección") }
             }
         }
-        OutlinedButton(onClick = onLock, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(
+            onClick = onLock,
+            enabled = !exportInProgress,
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Text("Volver a bloquear la aplicación")
         }
     }
