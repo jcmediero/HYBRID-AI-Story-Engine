@@ -162,8 +162,12 @@ internal object StoryCharacterJson {
         val claimedNames = mutableSetOf<String>()
         for (index in 0 until array.length()) {
             val item = array.getJSONObject(index)
-            val id = item.getString("id").trim()
-            val name = item.getString("name").trim()
+            val rawId = item.get("id")
+            require(rawId is String) { "Tipo inválido para el identificador del personaje $index." }
+            val id = rawId.trim()
+            val rawName = item.get("name")
+            require(rawName is String) { "Tipo inválido para el nombre del personaje $index." }
+            val name = rawName.trim()
             require(id.isNotBlank()) { "Personaje $index sin identificador." }
             require(name.isNotBlank()) { "Personaje $index sin nombre." }
             require(seenIds.add(id)) { "Identificador de personaje duplicado: $id." }
@@ -173,7 +177,11 @@ internal object StoryCharacterJson {
             } else {
                 val aliasArray = item.getJSONArray("aliases")
                 (0 until aliasArray.length()).map { aliasIndex ->
-                    aliasArray.getString(aliasIndex).trim().also { alias ->
+                    val rawAlias = aliasArray.get(aliasIndex)
+                    require(rawAlias is String) {
+                        "Tipo inválido para un alias del personaje $id."
+                    }
+                    rawAlias.trim().also { alias ->
                         require(alias.isNotBlank()) { "Alias vacío en el personaje $id." }
                     }
                 }
