@@ -196,4 +196,34 @@ class StoryCharacterCatalogTest {
         }
     }
 
+    @Test
+    fun creatingSameNameAfterRenameCannotOverwriteExistingCharacter() {
+        val story = Story(title = "Test", premise = "")
+        val original = StoryCharacterCatalog.create(story.id, "Ana")!!
+        val registered = StoryCharacterCatalog.upsert(story, original).story!!
+        val renamed = StoryCharacterCatalog.upsert(
+            registered,
+            original.copy(name = "Beatriz")
+        ).story!!
+
+        val newAna = StoryCharacterCatalog.createNew("Ana")!!
+        assertFalse(newAna.id == original.id)
+        val result = StoryCharacterCatalog.upsert(renamed, newAna)
+
+        assertFalse(result.accepted)
+        assertEquals(
+            StoryCharacterCatalog.Rejection.NAME_OR_ALIAS_ALREADY_CLAIMED,
+            result.rejection
+        )
+        assertEquals("Beatriz", renamed.characters.single().name)
+        assertEquals(listOf("Ana"), renamed.characters.single().aliases)
+    }
+
+    @Test
+    fun createNewUsesDistinctIdentityForRepeatedNames() {
+        val first = StoryCharacterCatalog.createNew("Ana")!!
+        val second = StoryCharacterCatalog.createNew("Ana")!!
+        assertFalse(first.id == second.id)
+    }
+
 }
