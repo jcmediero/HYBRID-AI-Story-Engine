@@ -33,8 +33,9 @@ Findings are independent and may coexist:
 - `DUPLICATE_ID`
 - `INVALID_SCHEMA`
 - `NON_OBJECT_VALUE`
+- `UNREPRESENTABLE_VALUE`
 
-A duplicate record with a malformed schema retains both `DUPLICATE_ID` and `INVALID_SCHEMA`; a missing-ID record with a malformed schema retains both `MISSING_OR_BLANK_ID` and `INVALID_SCHEMA`. The primary status is only a summary and must not be treated as the complete diagnosis. IDs are compared exactly as stored; leading/trailing whitespace is not silently trimmed. The report preserves source order and original array indices. `invalidCount` counts primary `INVALID` records only; `duplicateIdCount` counts primary `DUPLICATE_ID` records only. `schemaInvalidCount` separately counts all records with `INVALID_SCHEMA` or `NON_OBJECT_VALUE`, including records whose primary status is `DUPLICATE_ID`. A recovery UI must show classification counts and per-record findings without logging story content.
+A duplicate record with a malformed schema retains both `DUPLICATE_ID` and `INVALID_SCHEMA`; a missing-ID record with a malformed schema retains both `MISSING_OR_BLANK_ID` and `INVALID_SCHEMA`. If a parsed value cannot be serialized safely (for example, an overflowing non-finite number), the scanner marks that record `INVALID` with `UNREPRESENTABLE_VALUE` and continues scanning its neighbours. The export emits `record: null` plus `recordUnavailable: true` for that record. The primary status is only a summary and must not be treated as the complete diagnosis. IDs are compared exactly as stored; leading/trailing whitespace is not silently trimmed. The report preserves source order and original array indices. `invalidCount` counts primary `INVALID` records only; `duplicateIdCount` counts primary `DUPLICATE_ID` records only. `schemaInvalidCount` separately counts all records with `INVALID_SCHEMA`, `NON_OBJECT_VALUE`, or `UNREPRESENTABLE_VALUE`, including records whose primary status is `DUPLICATE_ID`. A recovery UI must show classification counts and per-record findings without logging story content.
 
 ## Non-negotiable safety rules
 
@@ -61,6 +62,7 @@ A duplicate record with a malformed schema retains both `DUPLICATE_ID` and `INVA
 - Inspection requires the existing Android Keystore key and never calls the key-creation path. A missing key is reported as unreadable without creating a replacement key.
 - Inspection never triggers legacy ID migration, writes preferences, or changes the encrypted source value.
 - Added Robolectric tests for missing index, wrong preference type, and unavailable Keystore key with stored-value preservation.
+- Added Android JSON boundary tests for trailing document content, duplicate object keys, malformed record syntax, and non-finite numeric values.
 - No UI integration, export, or repair is included.
 - Do not expose serialized quarantined story content through ordinary logs or diagnostics.
 
