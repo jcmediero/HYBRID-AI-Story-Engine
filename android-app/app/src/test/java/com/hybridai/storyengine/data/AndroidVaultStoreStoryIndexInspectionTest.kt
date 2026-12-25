@@ -176,6 +176,27 @@ class AndroidVaultStoreStoryIndexInspectionTest {
     }
 
 
+
+    @Test
+    fun strictJsonReaderRejectsTrailingCommentsWithoutMutation() {
+        val key = SecretKeySpec(ByteArray(32) { (it + 15).toByte() }, "AES")
+        val plaintext = """[{"id":"story-1","title":"Valid"}] /* trailing comment */"""
+        val encoded = encryptForTest(plaintext, key)
+        preferences.edit().putString("stories", encoded).commit()
+        val before = preferences.all.toMap()
+
+        val result = VaultStore(context).inspectStoryIndexForRecovery { key }
+
+        assertEquals(
+            StoryIndexVaultInspection.Unreadable(
+                StoryIndexVaultInspection.UnreadableReason.JSON_DOCUMENT
+            ),
+            result
+        )
+        assertEquals(before, preferences.all)
+        assertEquals(encoded, preferences.getString("stories", null))
+    }
+
     @Test
     fun androidParserRejectsOverflowingNumberWithoutMutatingSource() {
         val key = SecretKeySpec(ByteArray(32) { (it + 13).toByte() }, "AES")
