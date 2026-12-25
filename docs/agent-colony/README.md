@@ -45,6 +45,10 @@ Parallelize investigations and isolated tests freely. Parallel production edits 
 
 These templates improve consistency; they do not assign work to autonomous agents or execute tasks by themselves.
 
+## Provider roster and activation
+
+The proposed development-time roster is GPT-6 as the current-session coordinator, Claude as independent code reviewer, Gemini as broad-context analyst, and Qwen GGUF on a development workstation for offline auxiliary analysis. Only the coordinator is currently available in this session. Claude, Gemini and workstation Qwen are planned roles, not connected workers. See `provider-integration.md` and the disabled `providers.example.yaml` registry. No external provider calls, credentials, paid services or cloud workers are enabled. The Android app's Narrator and Orchestrator remain separate from this engineering colony.
+
 ## Shared artifacts
 - `AGENTS.md`: repository-wide rules.
 - `docs/agent-colony/roles.md`: role contracts and boundaries.
