@@ -128,16 +128,22 @@ class MainActivity : FragmentActivity() {
                                 withContext(Dispatchers.Main.immediate) {
                                     exportInProgress = false
                                     when (result) {
-                                        StoryIndexRecoveryDocumentWriter.Result.Written ->
+                                        StoryIndexRecoveryDocumentWriter.Result.Verified ->
                                             Toast.makeText(
                                                 context,
-                                                "Inspección exportada. No incluye conversaciones ni memorias; no es una copia completa.",
+                                                "Inspección escrita y verificada al reabrir el documento. No incluye conversaciones ni memorias; no es una copia completa.",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        StoryIndexRecoveryDocumentWriter.Result.AcceptedUnverified ->
+                                            Toast.makeText(
+                                                context,
+                                                "El proveedor aceptó la escritura, pero no permitió verificar el documento al reabrirlo. No incluye conversaciones ni memorias; no es una copia completa.",
                                                 Toast.LENGTH_LONG
                                             ).show()
                                         StoryIndexRecoveryDocumentWriter.Result.Failed ->
                                             Toast.makeText(
                                                 context,
-                                                "No se completó la exportación. El proveedor podría haber creado un archivo vacío o parcial; revísalo o elimínalo manualmente. La bóveda original no se modificó.",
+                                                "No se completó o verificó la exportación. El proveedor podría haber creado un archivo vacío o parcial; revísalo o elimínalo manualmente. La bóveda original no se modificó.",
                                                 Toast.LENGTH_LONG
                                             ).show()
                                     }
