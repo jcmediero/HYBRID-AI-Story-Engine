@@ -9,7 +9,7 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 | P-01 | Persistence | Complete strict-read and no-destructive-overwrite audit | In progress | Review current fail-closed story/memory and legacy message changes. |
 | P-02 | Persistence / QA | Extract persisted-memory decoders for JVM testing and add direct regression coverage | CI | Branch `fix/persistence-decoder-testability`, exact head `1ddd46b9ba120c09cf39b7ab18cfafe870d20be0`. Draft PR #145 against #144. Push run `51652760284` and PR run `51653094710` both passed JVM regression tests, ARM64 debug APK build and artifact upload. No physical-device validation; not Done. |
 | P-03 | Persistence | Audit diagnostic-report read/write failure semantics | CI | Branch `fix/diagnostic-report-fail-closed`, draft PR #146 against #144, exact head `2a1dd50e8ed7c4c4d2ccbe61eabd361676de8816`. Push run `51699818214` and PR run `51699825620` both passed JVM regression tests, ARM64 debug APK build and artifact upload. Artifact ZIP 31,498,443 bytes, SHA-256 `dbb2f1208ec5ec48a4f93f28e8f86a0d5782a03bb441a6c7c6d02045d2f2d6e1`. No device validation; not Done. |
-| P-04 | Persistence | Verify story deletion, tombstones and stale-write ordering | In progress | Queue terminal-barrier test in draft PR #147 passed both push `51702539367` and PR `51702550381` for head `ed783b7d2560f4de7f98fa72df546f6b88d8d4ba`. Further audit found direct VaultStore mutation paths outside that queue; draft hardening PR #148 (`fix/persistence-reject-writes-after-delete`, head `6a3a3b5588e7f94431a74a09b3539b62840390c7`) adds storage-layer tombstone checks. Its push `51703858698` is in progress and PR run `51703880423` queued. Crash/power-loss and Android SharedPreferences recovery still untested. |
+| P-04 | Persistence | Verify story deletion, tombstones and stale-write ordering | In progress | Queue terminal-barrier test in draft PR #147 passed push #51702539367 and PR #51702550381 for head `ed783b7d2560f4de7f98fa72df546f6b88d8d4ba`. Audit then found direct VaultStore mutation paths outside that queue. Hardening is now in draft PR #149 based on #146 (preserves diagnostic-report safeguards), head `01dd4f0dd38686c91dc7c7bb034df81003298079`; push #51703985326 in progress and PR run not yet listed. Earlier sibling PR #148 was closed as superseded, not merged. Crash/power-loss and Android SharedPreferences recovery still untested. |
 | R-01 | Runtime | Verify cancellation during native prefill and token generation | Planned | Device validation required; inspect lifecycle and reset/cancel race. |
 | N-01 | Narrative | Continue world-event provenance and parser regression coverage | Planned | NPC speech alone must not confirm physical movement. |
 | Q-01 | QA | Build a persistence failure-injection matrix | Planned | Separate JVM, Android instrumentation and physical-device coverage. |
@@ -76,3 +76,13 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 - Added JVM tests for the tombstone policy. No schema or encryption-format change.
 - Push workflow `51703858698` in progress; PR workflow `51703880423` queued at last check. No device validation.
 - **Evidence limitation:** tests exercise the pure tombstone policy; no Android SharedPreferences fault injection or real process-death test yet.
+
+
+### P-04 storage-layer tombstone hardening, stacked on P-03 (2026-12-25)
+- Current draft PR [#149](https://github.com/jcmediero/HYBRID-AI-Story-Engine/pull/149), branch `fix/persistence-reject-writes-after-delete-v2`, based on PR #146 branch `fix/diagnostic-report-fail-closed`, base SHA `2a1dd50e8ed7c4c4d2ccbe61eabd361676de8816`, head `01dd4f0dd38686c91dc7c7bb034df81003298079`.
+- This stacked branch preserves P-03's unreadable diagnostic-report protection while adding storage-level tombstone checks.
+- Guarded new and existing memory-update tickets, direct memory document writes, opening suppression, activity/diagnostic writes, archive writes, history mutations and read-triggered legacy archive migration.
+- Tombstone checks run under the same VaultStore lock as deletion, ordering the check and write against the durable delete commit.
+- Added pure JVM tests for the tombstone decision. No schema or encryption-format change.
+- Push workflow `51703985326` in progress; PR workflow not yet listed at last check. No physical-device deletion/relaunch or crash/power-loss validation.
+- Earlier sibling PR #148 was closed as superseded by #149; it was not merged.
