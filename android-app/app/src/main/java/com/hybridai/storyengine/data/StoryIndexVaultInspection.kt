@@ -3,9 +3,10 @@ package com.hybridai.storyengine.data
 /**
  * Read-only outcome of inspecting the encrypted story index.
  *
- * The result deliberately does not expose plaintext JSON or ciphertext. A successful scan
- * exposes only individually classified records. An unreadable source is never represented
- * as an empty story list.
+ * The result never exposes the encrypted ciphertext or the complete plaintext document.
+ * Its scanned report may contain normalized JSON for quarantined records, which can include
+ * private story content and must not be logged or sent to diagnostics. An unreadable source
+ * is never represented as an empty story list.
  */
 internal sealed class StoryIndexVaultInspection {
     data object Missing : StoryIndexVaultInspection()
