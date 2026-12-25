@@ -12,8 +12,8 @@ internal object CharacterAliasInput {
 
     fun parse(input: String): List<String> =
         input.lineSequence()
-            .map(String::trim)
-            .filter(String::isNotBlank)
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
             .distinctBy(StoryCharacterCatalog::normalizeName)
             .toList()
 }
