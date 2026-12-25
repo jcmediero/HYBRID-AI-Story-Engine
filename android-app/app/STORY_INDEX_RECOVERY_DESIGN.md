@@ -75,7 +75,7 @@ A duplicate record with a malformed schema retains both `DUPLICATE_ID` and `INVA
 - Added Robolectric writer tests for exact UTF-8 output, flush/close, null streams, write/flush/close failures, read-back mismatch, and providers that cannot read back.
 - Added `StoryIndexStartupRouter` and integrated it in `MainActivity` after authentication but before `StoryHome`; the normal `readStories()` path cannot run until inspection has completed.
 - Missing or fully valid indexes proceed normally. Findings show a recovery gate. Unreadable indexes remain blocked from the normal reader and offer retry/lock only.
-- The user may explicitly choose to continue after findings; only that choice permits the legacy story reader, which may migrate missing IDs.
+- The user may explicitly choose to continue after findings; only that choice permits the legacy story reader. If missing IDs are present, a second confirmation explains that the normal reader may generate IDs and write the updated index. If other malformed/duplicate records prevent decoding, the read may fail without completing migration.
 - Added a confirmation dialog, fresh biometric/device-credential authentication, and `ACTION_CREATE_DOCUMENT` flow with a generic filename before plaintext export.
 - The destination URI is written on an I/O dispatcher; cancel clears the in-memory payload. Failed writes warn that the provider may have left an empty or partial document.
 - Added unit tests for startup routing so null/unreadable/anomalous inspection cannot silently enter `StoryHome`.
