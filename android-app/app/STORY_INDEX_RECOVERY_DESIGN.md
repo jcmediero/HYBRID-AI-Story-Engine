@@ -49,10 +49,13 @@ The report preserves source order and original array indices. A future recovery 
 - This is not yet connected to `VaultStore` or the UI.
 
 ### Stage B: read-only VaultStore inspection
-- Add a result type that distinguishes missing index, successfully decrypted and parsed index, and unreadable encrypted/JSON index.
-- Read the exact stored ciphertext and inspect under the same synchronization discipline as story-index reads.
-- Do not trigger legacy ID migration or any write while inspecting.
-- Do not expose raw decrypted story JSON through ordinary logs or diagnostics.
+- Implemented `StoryIndexVaultInspection` outcomes for missing, scanned, and unreadable indexes, with separate failure categories for stored-value type, encrypted blob, JSON document, and record scan.
+- Implemented `VaultStore.inspectStoryIndexForRecovery()` under the same lock as normal story-index reads.
+- Inspection uses a decrypt path that requires the existing Android Keystore key and never calls the key-creation path. A missing key is reported as unreadable without creating a replacement key.
+- Inspection never triggers legacy ID migration, writes preferences, or changes the encrypted source value.
+- Added Robolectric tests for missing index, wrong preference type, and malformed encrypted value preservation.
+- No UI integration or repair/export is included.
+- Do not expose serialized quarantined story content through ordinary logs or diagnostics.
 
 ### Stage C: explicit export
 - Add a user-initiated export path with clear per-record classification.
@@ -74,3 +77,8 @@ Pure JVM tests establish scanner classification only. Robolectric tests establis
 ## Source fidelity note
 
 The scanner receives an already parsed `JSONArray`. Its `serializedJson` field is produced by calling `toString()` on each parsed value. This preserves a usable JSON representation of the quarantined value, but it does **not** preserve original whitespace, byte encoding, or necessarily duplicate-key syntax. It must not be described as a byte-for-byte backup. The encrypted SharedPreferences value is the byte-exact source and must remain untouched for any future forensic/export workflow.
+
+
+### Stage B non-mutation guarantee
+
+The inspection entry point synchronizes with the story-index lock, checks the preference value type, requires the existing Keystore key for decryption, parses the decrypted JSON, and then invokes the record scanner. It does not use `readStoriesStrict()`, because that method may perform legacy ID migration. It also does not use `getOrCreateKey()`; therefore an absent key cannot be silently replaced during inspection. The tests verify that missing and malformed stored values are not rewritten.
