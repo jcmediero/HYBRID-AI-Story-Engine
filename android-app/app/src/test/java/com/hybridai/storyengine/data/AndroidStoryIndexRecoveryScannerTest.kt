@@ -24,7 +24,7 @@ class AndroidStoryIndexRecoveryScannerTest {
         assertEquals(1, report.invalidCount)
         assertEquals("valid", report.validStories.single().id)
         assertEquals(StoryIndexRecordStatus.INVALID, report.records[1].status)
-        assertTrue(report.records[1].serializedJson.contains("\"title\":17"))
+        assertTrue(report.records[1].serializedJson.orEmpty().contains("\"title\":17"))
     }
 
     @Test
