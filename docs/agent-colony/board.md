@@ -131,3 +131,10 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 - Added decodeStrict for persisted records while retaining the tolerant helper for compatibility. Missing/null characters remains a valid legacy empty roster; a present malformed array or entry now fails closed. Added JVM tests for valid legacy, non-object entries, duplicate IDs, malformed aliases and name collisions.
 - Exact-head push workflow 51772989540 queued at last check; pull_request workflow not yet returned. Do not copy #150 CI success to this head.
 - No Android SharedPreferences fault injection or S24 Ultra validation.
+
+
+### Colony provider roster update (2026-12-25)
+- Added `provider-integration.md` and `providers.example.yaml` on `docs/hybrid-agent-colony-foundation`.
+- Proposed roster: current ChatGPT/GPT-6 session as coordinator; Claude as independent read-only code reviewer; Gemini as broad-context analyst; workstation-local Qwen as offline auxiliary analyst.
+- Only the current coordinator session is available. Claude, Gemini and workstation Qwen remain planned/unconnected. Registry explicitly disables all external calls and sets a zero spend ceiling. No API credentials, cloud workers, Vercel eve runtime or paid services added.
+- Development-time colony remains separate from Android Narrator/Orchestrator runtime.
