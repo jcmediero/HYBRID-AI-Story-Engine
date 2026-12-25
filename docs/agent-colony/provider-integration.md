@@ -4,7 +4,7 @@
 
 This is a **development-time engineering colony**, not part of the Android app's Narrator/Orchestrator runtime. It must never add latency, network dependencies, API keys, or cloud calls to story generation.
 
-The provider registry is configuration and routing policy. It does not instantiate agents by itself. A provider becomes active only after its adapter, credentials, permissions, budget policy, data policy, and execution environment are deliberately configured and tested.
+The provider registry is configuration and routing policy. It does not instantiate agents by itself. A provider becomes active only after its adapter, credentials, permissions, budget policy, data policy, and execution environment are deliberately configured and tested. The project owner's standing constraint is **free services only**: no paid API, paid tier, paid trial, usage-based billing, or infrastructure that can incur charges.
 
 ## Proposed roster
 
@@ -54,29 +54,35 @@ Provider-specific APIs must stay behind adapters. Do not scatter provider SDK ca
 
 ## Activation checklist
 
-A provider is not active until all items are complete:
+A provider is not active until all items are complete. Every item must preserve the free-only rule:
 
-1. Owner chooses the provider and exact model.
-2. Owner approves whether code/logs may leave the current environment.
-3. Owner sets a hard budget ceiling (zero means no billable requests).
-4. Credentials are configured outside Git.
-5. Adapter passes authentication, timeout, malformed-output, retry and cancellation tests.
-6. Read-only permission boundary is verified.
-7. A sample task is run against a non-sensitive test branch.
-8. The result records exact model, run ID, usage/cost and evidence.
-9. Owner explicitly approves ongoing activation.
+1. Confirm the provider and exact model are usable at **zero cost**, without a paid trial, required payment method, automatic upgrade, or billing fallback.
+2. Verify the free-tier limits and terms; if uncertain, do not activate it.
+3. Owner approves whether code/logs may leave the current environment.
+4. Enforce a hard budget ceiling of USD 0 and disable billing wherever possible.
+5. Credentials are configured outside Git.
+6. Adapter passes authentication, timeout, malformed-output, retry and cancellation tests.
+7. Read-only permission boundary is verified.
+8. A sample task is run against a non-sensitive test branch.
+9. The result records exact model, run ID, usage/cost and evidence.
+10. Owner explicitly approves ongoing activation.
 
 ## Phased implementation
 
 - **Phase 0, current:** contracts, registry and routing rules only. No external providers called and no paid services enabled.
 - **Phase 1:** provider-neutral task runner and run manifest, local dry-run mode, schema validation and audit log.
-- **Phase 2:** opt-in Claude and Gemini adapters, one at a time, read-only by default and behind explicit budget/data approval.
+- **Phase 2:** investigate only genuinely free Claude/Gemini access paths. Their free web interfaces do not automatically provide API access; if programmatic access requires payment or billing details, keep them disconnected and use manual, user-initiated review only when available at no cost.
 - **Phase 3:** local Qwen development adapter, initially read-only; verify workstation resource budget independently of the S24 Ultra.
 - **Phase 4:** bounded code-writing in disposable branches, independent review, test evidence and coordinator-controlled integration.
 
 ## Non-goals
 
-- Do not use Vercel eve, hosted databases, cloud sandboxes, scheduled workers or other billable infrastructure in Phase 0.
+- Do not use Vercel eve, hosted databases, cloud sandboxes, scheduled workers or other billable infrastructure in any phase unless the owner explicitly changes the free-only policy. No such change is currently authorized.
 - Do not embed development-agent providers into the Android app's runtime.
 - Do not represent prompt templates or role documents as autonomous agents.
 - Do not claim parallel model execution unless independent provider run IDs prove it.
+
+
+## Standing owner constraint: free only
+
+All development-agent capabilities must remain within genuinely free offerings or local open-weight models. A free trial that can convert to paid, a free tier requiring billing activation, usage beyond a guaranteed free quota, and any paid fallback are excluded. If a service's zero-cost status cannot be verified, it stays disabled. The hard spend ceiling remains USD 0.
