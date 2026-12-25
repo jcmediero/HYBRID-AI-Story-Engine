@@ -12,7 +12,7 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 | P-04 | Persistence | Verify story deletion, tombstones and stale-write ordering | In progress | Queue terminal-barrier test in draft PR #147 passed push #51702539367 and PR #51702550381 for head `ed783b7d2560f4de7f98fa72df546f6b88d8d4ba`. Storage-layer tombstone guard in draft PR #149 (stacked on #146); latest head `3d903fc294bca1cd66acb14ba86924d95d9e3c6e` adds the missing locked helper after both workflows failed on unresolved references in prior head `01dd4f0dd38686c91dc7c7bb034df81003298079`. Latest push workflow `51765505066` and PR workflow `51765510477` are running for exact head. PR #148 superseded/closed, not merged. Crash/power-loss and Android SharedPreferences recovery still untested. |
 | R-01 | Runtime | Verify cancellation during native prefill and token generation | Planned | Device validation required; inspect lifecycle and reset/cancel race. |
 | N-01 | Narrative | Continue world-event provenance and parser regression coverage | Planned | NPC speech alone must not confirm physical movement. |
-| Q-01 | QA | Build a persistence failure-injection matrix | Planned | Separate JVM, Android instrumentation and physical-device coverage. |
+| Q-01 | QA | Build a persistence failure-injection matrix | In progress | Added [persistence-runtime-acceptance-matrix.md](persistence-runtime-acceptance-matrix.md): ten failure classes, evidence levels and release gate. Implementation of injection tests and Android/device runs remains open. |
 | A-01 | Audit | Independent review of persistence branch chain and data-loss risks | Planned | Report confirmed vs potential findings; do not edit production code. |
 
 ## Rules for updating
@@ -84,5 +84,5 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 - Guarded new and existing memory-update tickets, direct memory document writes, opening suppression, activity/diagnostic writes, archive writes, history mutations and read-triggered legacy archive migration.
 - Tombstone checks run under the same VaultStore lock as deletion, ordering the check and write against the durable delete commit.
 - Added pure JVM tests for the tombstone decision. No schema or encryption-format change.
-- Prior push workflow `51703985326` and PR workflow `51704003874` failed at JVM/compile stage on unresolved `ensureStoryNotDeletedLocked`; fixed in commit `3d903fc294bca1cd66acb14ba86924d95d9e3c6e`. New exact-head workflows `51765505066` (push) and `51765510477` (pull_request) are in progress. No physical-device deletion/relaunch or crash/power-loss validation.
+- Prior push workflow `51703985326` and PR workflow `51704003874` failed at JVM/compile stage on unresolved `ensureStoryNotDeletedLocked`; fixed in commit `3d903fc294bca1cd66acb14ba86924d95d9e3c6e`. Exact-head workflows `51765505066` (push) and `51765510477` (pull_request): JVM regression tests passed; ARM64 APK build currently in progress. No physical-device deletion/relaunch or crash/power-loss validation.
 - Earlier sibling PR #148 was closed as superseded by #149; it was not merged.
