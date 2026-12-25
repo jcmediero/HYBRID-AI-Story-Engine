@@ -53,7 +53,14 @@ internal class StoryIndexRecoveryDocumentWriter(
         while (true) {
             val count = input.read(buffer)
             if (count < 0) break
-            if (offset + count > expected.size) return false
+            if (count == 0) {
+                val single = input.read()
+                if (single < 0) break
+                if (offset >= expected.size || single.toByte() != expected[offset]) return false
+                offset += 1
+                continue
+            }
+            if (count > expected.size - offset) return false
             for (index in 0 until count) {
                 if (buffer[index] != expected[offset + index]) return false
             }
