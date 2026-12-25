@@ -7,6 +7,7 @@ import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -194,6 +195,95 @@ class StoryCharacterCatalogTest {
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
             StoryCharacterJson.decodeStrict(JSONArray().put(record))
         }
+    }
+
+    @Test
+    fun creatingSameNameAfterRenameCannotOverwriteExistingCharacter() {
+        val story = Story(title = "Test", premise = "")
+        val original = StoryCharacterCatalog.create(story.id, "Ana")!!
+        val registered = StoryCharacterCatalog.upsert(story, original).story!!
+        val renamed = StoryCharacterCatalog.upsert(
+            registered,
+            original.copy(name = "Beatriz")
+        ).story!!
+
+        val newAna = StoryCharacterCatalog.createNew(renamed, "Ana")!!
+        assertFalse(newAna.id == original.id)
+        val result = StoryCharacterCatalog.upsert(renamed, newAna)
+
+        assertFalse(result.accepted)
+        assertEquals(
+            StoryCharacterCatalog.Rejection.NAME_OR_ALIAS_ALREADY_CLAIMED,
+            result.rejection
+        )
+        assertEquals("Beatriz", renamed.characters.single().name)
+        assertEquals(listOf("Ana"), renamed.characters.single().aliases)
+    }
+
+    @Test
+    fun registeringPreviouslyUncataloguedSpeakerPreservesItsStableId() {
+        val story = Story(title = "Test", premise = "")
+        val oldLine = splitNarrativeSegments("[[D:Ana]]Hola.[[/D]]", story).single()
+        assertTrue(oldLine.speakerId.isNotBlank())
+
+        val candidate = StoryCharacterCatalog.createNew(story, "Ana")!!
+        assertEquals(oldLine.speakerId, candidate.id)
+
+        val registered = StoryCharacterCatalog.upsert(story, candidate).story!!
+        val newLine = splitNarrativeSegments("[[D:Ana]]Aquí estoy.[[/D]]", registered).single()
+        assertEquals(oldLine.speakerId, newLine.speakerId)
+    }
+
+    @Test
+    fun createNewUsesFreshIdentityOnlyWhenLegacyIdentityIsAlreadyOwned() {
+        val story = Story(title = "Test", premise = "")
+        val first = StoryCharacterCatalog.createNew(story, "Ana")!!
+        val registered = StoryCharacterCatalog.upsert(story, first).story!!
+
+        val second = StoryCharacterCatalog.createNew(registered, "Ana")!!
+        assertFalse(first.id == second.id)
+        val result = StoryCharacterCatalog.upsert(registered, second)
+        assertFalse(result.accepted)
+        assertEquals("Ana", registered.characters.single().name)
+    }
+
+    @Test
+    fun speakerIdentityRemainsStableWhenFormerAliasIsReleasedAndNameIsReused() {
+        val story = Story(title = "Test", premise = "")
+        val ana = StoryCharacterCatalog.create(story.id, "Ana")!!
+        val registeredAna = StoryCharacterCatalog.upsert(story, ana).story!!
+        val renamed = StoryCharacterCatalog.upsert(
+            registeredAna,
+            ana.copy(name = "Beatriz")
+        ).story!!
+        assertEquals(listOf("Ana"), renamed.characters.single().aliases)
+
+        val withoutFormerAlias = StoryCharacterCatalog.upsert(
+            renamed,
+            renamed.characters.single().copy(aliases = emptyList())
+        ).story!!
+        assertTrue(StoryCharacterCatalog.resolveId(withoutFormerAlias, "Ana") == null)
+
+        val beforeRegistration = splitNarrativeSegments(
+            "[[D:Ana]]He vuelto.[[/D]]",
+            withoutFormerAlias
+        ).single()
+        assertNotEquals(ana.id, beforeRegistration.speakerId)
+        assertEquals(
+            beforeRegistration.speakerId,
+            StoryCharacterCatalog.createNew(withoutFormerAlias, "Ana")!!.id
+        )
+
+        val newAna = StoryCharacterCatalog.createNew(withoutFormerAlias, "Ana")!!
+        val registeredNewAna = StoryCharacterCatalog.upsert(withoutFormerAlias, newAna)
+        assertTrue(registeredNewAna.accepted)
+        val afterRegistration = splitNarrativeSegments(
+            "[[D:Ana]]Esta vez me quedaré.[[/D]]",
+            registeredNewAna.story!!
+        ).single()
+        assertEquals(beforeRegistration.speakerId, afterRegistration.speakerId)
+        assertEquals("Beatriz", registeredNewAna.story!!.characters.first { it.id == ana.id }.name)
+        assertEquals(newAna.id, registeredNewAna.story!!.characters.first { it.name == "Ana" }.id)
     }
 
 }

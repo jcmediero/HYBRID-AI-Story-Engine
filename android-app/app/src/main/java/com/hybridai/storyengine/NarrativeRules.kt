@@ -160,7 +160,9 @@ internal data class NarrativeSegment(
 internal object NarrativeSpeakerIdentity {
     fun stableId(story: Story, kind: String, speakerName: String): String {
         if (ChatSegmentKind.fromKey(kind) == ChatSegmentKind.CHARACTER_DIALOGUE) {
+            if (speakerName.isBlank()) return stableId(story.id, kind, speakerName)
             StoryCharacterCatalog.resolveId(story, speakerName)?.let { return it }
+            return StoryCharacterCatalog.unregisteredSpeakerId(story, speakerName)
         }
         return stableId(story.id, kind, speakerName)
     }

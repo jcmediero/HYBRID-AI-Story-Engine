@@ -157,8 +157,8 @@ internal fun CharacterStudioDialog(
                         aliases = parsedAliases,
                         description = description.trim(),
                         background = background.trim()
-                    ) ?: StoryCharacterCatalog.create(
-                        storyId = story.id,
+                    ) ?: StoryCharacterCatalog.createNew(
+                        story = story,
                         name = cleanName,
                         description = description,
                         background = background

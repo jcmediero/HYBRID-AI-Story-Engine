@@ -53,6 +53,51 @@ internal object StoryCharacterCatalog {
     }
 
     /**
+     * Resolves the stable identity for a speaker that is not currently in the catalog.
+     * Keep the legacy name-derived ID whenever it is unclaimed. If a character still
+     * owns that ID after a rename, derive a separate deterministic ID for the new
+     * unclaimed speaker. This same resolver is used by parsing and catalog registration
+     * so registering the speaker never changes the identity already used in chat.
+     */
+    fun unregisteredSpeakerId(story: Story, name: String): String {
+        val key = normalizeName(name)
+        require(key.isNotBlank()) { "El nombre del personaje no puede estar vacío." }
+        val legacyId = initialId(story.id, name)
+        val occupiedIds = story.characters.mapTo(mutableSetOf()) { it.id }
+        if (legacyId !in occupiedIds) return legacyId
+
+        var suffix = 0
+        while (true) {
+            val identityKey = if (suffix == 0) key else "$key:$suffix"
+            val candidate = UUID.nameUUIDFromBytes(
+                (story.id + "|character-unregistered:" + identityKey).toByteArray(StandardCharsets.UTF_8)
+            ).toString()
+            if (candidate !in occupiedIds) return candidate
+            suffix++
+        }
+    }
+
+    /**
+     * Creates a new catalog entry using exactly the same identity resolver as dialogue
+     * parsing. Name/alias ownership is still validated by upsert before persistence.
+     */
+    fun createNew(
+        story: Story,
+        name: String,
+        description: String = "",
+        background: String = ""
+    ): StoryCharacter? {
+        val cleanName = name.trim()
+        if (normalizeName(cleanName).isBlank()) return null
+        return StoryCharacter(
+            id = unregisteredSpeakerId(story, cleanName),
+            name = cleanName,
+            description = description.trim(),
+            background = background.trim()
+        )
+    }
+
+    /**
      * Upsert preserves the existing ID. A renamed canonical name is retained as an alias,
      * so historical speaker references continue resolving to the same character.
      */
