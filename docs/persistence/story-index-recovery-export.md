@@ -42,13 +42,17 @@ Suggested top-level shape:
     "invalidCount": 0,
     "duplicateIdCount": 0
   },
-  "records": []
+  "records": [],
+  "sourceFidelity": {
+    "byteExact": false,
+    "duplicateObjectKeysMayHaveBeenLost": true
+  }
 }
 ```
 
-The date above is illustrative only; implementation must use the actual UTC export time. Counts must be derived from the report, never maintained independently. In this envelope, `invalidCount` counts only records classified `INVALID`; `duplicateIdCount` counts only `DUPLICATE_ID`. Do not reuse the scanner's aggregate `invalidCount` property without splitting the two statuses, or the summary will double-count duplicates.
+The date above is illustrative only; implementation must use the actual UTC export time. Counts must be derived from the report, never maintained independently. In this envelope, `invalidCount` counts only records classified `INVALID`; `duplicateIdCount` counts only `DUPLICATE_ID`. A record with both duplicate identity and malformed schema has primary status `DUPLICATE_ID` and contributes to `duplicateIdCount`, while its `INVALID_SCHEMA` finding remains in the record. The scanner may expose a separate schema-issue count for diagnostics, but it is not part of this summary.
 
-Each record must preserve its original zero-based array index, a primary status, and every applicable finding. `status` is a compact summary, not a complete diagnosis. `findings` is authoritative for combined problems: a duplicate record with a malformed schema has `DUPLICATE_ID` status plus both `DUPLICATE_ID` and `INVALID_SCHEMA` findings; a record with a missing ID and malformed schema has `INVALID` status plus `MISSING_OR_BLANK_ID` and `INVALID_SCHEMA`. Do not let one finding mask another. `invalidCount` counts only records whose primary status is `INVALID`; `duplicateIdCount` counts records whose primary status is `DUPLICATE_ID`.
+Each record must preserve its original zero-based array index, a primary status, and every applicable finding. Findings are serialized in stable enum order. `status` is a compact summary, not a complete diagnosis. `findings` is authoritative for combined problems: a duplicate record with a malformed schema has `DUPLICATE_ID` status plus both `DUPLICATE_ID` and `INVALID_SCHEMA` findings; a record with a missing ID and malformed schema has `INVALID` status plus `MISSING_OR_BLANK_ID` and `INVALID_SCHEMA`. Do not let one finding mask another. `invalidCount` counts only records whose primary status is `INVALID`; `duplicateIdCount` counts records whose primary status is `DUPLICATE_ID`.
 
 - `VALID`: include `parsedJson` as a structured JSON object under `record`, preserving unknown fields that remain in the parsed object. A decoded `Story` may be included only as a derived convenience view, never as the authoritative export payload. The current Android JSON parse has already normalized the source and may have discarded duplicate object keys; this output is not byte-exact.
 - `NEEDS_ID_MIGRATION`: include the parsed object under `record`, with a `MISSING_OR_BLANK_ID` finding. Do not generate an ID.
@@ -73,7 +77,7 @@ The sample story and timestamp are placeholders, not literal export values.
 
 `parsedJson` is produced after parsing and re-serializing a JSON value. It is not the original byte sequence and may not preserve whitespace, encoding, or duplicate-key syntax. It is populated for every parsed record so unknown fields that survive parsing remain exportable.
 
-The exact encrypted SharedPreferences string remains the authoritative source snapshot inside the app and must remain unchanged throughout export. Stage C should not include that ciphertext in the default recovery JSON: it is tied to the device's Keystore key, is not a portable backup, and could mislead users into thinking the export can be restored on another installation. A separately designed forensic export may be considered later, with an explicit explanation that the ciphertext is not independently decryptable.
+The envelope includes a `sourceFidelity` disclosure stating that the export is not byte-exact and duplicate JSON object keys may already have been lost during Android JSON parsing. The exact encrypted SharedPreferences string remains the authoritative source snapshot inside the app and must remain unchanged throughout export. Stage C should not include that ciphertext in the default recovery JSON: it is tied to the device's Keystore key, is not a portable backup, and could mislead users into thinking the export can be restored on another installation. A separately designed forensic export may be considered later, with an explicit explanation that the ciphertext is not independently decryptable.
 
 ## Privacy and security requirements
 
@@ -127,6 +131,7 @@ For `Missing`, explain that there is no story index to export. For `Unreadable`,
 - Duplicate JSON object keys may already be lost during Android JSON parsing; the export must explicitly disclose this fidelity limitation.
 - A single unrepresentable value cannot silently abort the entire report or disappear without an explicit unavailable-content marker.
 - Malformed internal report data fails closed rather than silently dropping a record.
+- The source-fidelity disclosure explicitly marks the export as non-byte-exact and warns about duplicate object-key loss.
 - Export serialization does not mutate the report or source objects.
 
 ### Android/Robolectric tests
