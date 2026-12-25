@@ -7,7 +7,7 @@ This design covers the encrypted `stories` index stored by `VaultStore`. The cur
 The first implementation is deliberately read-only:
 - `StoryIndexRecoveryScanner` inspects an already decrypted `JSONArray`.
 - It validates each object independently through `PersistedStoryDecoder`.
-- It retains each source element's JSON text in memory for a future explicit export flow.
+- It retains quarantined source elements' JSON text in memory for a future explicit export flow; valid records are held as decoded stories to avoid duplicating large JSON payloads.
 - It does not write preferences, migrate IDs, discard records, or repair anything.
 
 ## Cryptographic boundary
