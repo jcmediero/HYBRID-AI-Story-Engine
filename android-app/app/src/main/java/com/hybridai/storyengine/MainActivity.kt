@@ -401,7 +401,11 @@ private fun RecoveryGateScreen(
                     )
                 }
                 Text(
-                    "Al continuar, el flujo normal podrá migrar los IDs antiguos que falten. Si hay registros inválidos o duplicados, la lista normal podría no abrirse. La inspección por sí sola no ha cambiado nada.",
+                    if (report.needsIdMigrationCount > 0) {
+                        "Al continuar, el lector normal podrá migrar los IDs antiguos que falten tras una confirmación adicional. Si también hay registros inválidos o duplicados, la lectura podría fallar sin completar la migración."
+                    } else {
+                        "Al continuar se intentará abrir la lista normal. Si hay registros inválidos o duplicados, podría no abrirse. La inspección por sí sola no ha cambiado nada."
+                    },
                     style = MaterialTheme.typography.bodySmall
                 )
             }
