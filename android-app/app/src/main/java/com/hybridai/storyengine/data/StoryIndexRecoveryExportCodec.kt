@@ -29,8 +29,18 @@ internal object StoryIndexRecoveryExportCodec {
                         record.findings.sortedBy { it.ordinal }.forEach { put(it.name) }
                     }
                 )
-                .put("record", parseSingleJsonValue(record.parsedJson!!))
+                .put(
+                    "record",
+                    if (StoryIndexRecordFinding.UNREPRESENTABLE_VALUE in record.findings) {
+                        JSONObject.NULL
+                    } else {
+                        parseSingleJsonValue(record.parsedJson!!)
+                    }
+                )
 
+            if (StoryIndexRecordFinding.UNREPRESENTABLE_VALUE in record.findings) {
+                recordJson.put("recordUnavailable", true)
+            }
             record.issue?.takeIf { it.isNotBlank() }?.let {
                 recordJson.put("issue", it)
             }
@@ -105,6 +115,19 @@ internal object StoryIndexRecoveryExportCodec {
         }
 
         report.records.forEach { record ->
+            val isUnrepresentable =
+                StoryIndexRecordFinding.UNREPRESENTABLE_VALUE in record.findings
+            if (isUnrepresentable) {
+                require(
+                    record.status == StoryIndexRecordStatus.INVALID &&
+                        record.story == null &&
+                        record.parsedJson == null
+                ) {
+                    "El informe contiene un marcador de contenido no representable incoherente."
+                }
+                return@forEach
+            }
+
             val parsedJson = record.parsedJson
                 ?: throw IllegalArgumentException("El informe contiene un registro sin contenido exportable.")
             val value = parseSingleJsonValue(parsedJson)
@@ -138,7 +161,8 @@ internal object StoryIndexRecoveryExportCodec {
                     require(
                         record.story == null &&
                             (StoryIndexRecordFinding.INVALID_SCHEMA in record.findings ||
-                                StoryIndexRecordFinding.NON_OBJECT_VALUE in record.findings)
+                                StoryIndexRecordFinding.NON_OBJECT_VALUE in record.findings ||
+                                StoryIndexRecordFinding.UNREPRESENTABLE_VALUE in record.findings)
                     ) {
                         "El informe contiene un registro inválido incoherente."
                     }
