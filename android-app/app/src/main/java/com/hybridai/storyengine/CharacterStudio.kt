@@ -50,7 +50,7 @@ internal fun CharacterStudioDialog(
     fun beginEdit(character: StoryCharacter?) {
         original = character
         name = character?.name.orEmpty()
-        aliases = character?.aliases?.joinToString(", ").orEmpty()
+        aliases = character?.aliases?.let(CharacterAliasInput::format).orEmpty()
         description = character?.description.orEmpty()
         background = character?.background.orEmpty()
         editorError = ""
@@ -80,7 +80,7 @@ internal fun CharacterStudioDialog(
                             Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Text(character.name, style = MaterialTheme.typography.titleMedium)
                                 if (character.aliases.isNotEmpty()) {
-                                    Text("Alias: ${character.aliases.joinToString(", ")}", style = MaterialTheme.typography.bodySmall)
+                                    Text("Alias: ${character.aliases.joinToString(" · ")}", style = MaterialTheme.typography.bodySmall)
                                 }
                                 if (character.description.isNotBlank()) {
                                     Text(character.description, style = MaterialTheme.typography.bodySmall, maxLines = 3)
@@ -122,9 +122,13 @@ internal fun CharacterStudioDialog(
                     OutlinedTextField(
                         value = aliases,
                         onValueChange = { aliases = it.take(400) },
-                        label = { Text("Alias (separados por comas)") },
+                        label = { Text("Alias (uno por línea)") },
                         modifier = Modifier.fillMaxWidth(),
-                        minLines = 1
+                        minLines = 2
+                    )
+                    Text(
+                        "Escribe un alias por línea. Las comas forman parte del alias, por ejemplo: Juan, el Viejo.",
+                        style = MaterialTheme.typography.bodySmall
                     )
                     OutlinedTextField(
                         value = description,
@@ -148,10 +152,7 @@ internal fun CharacterStudioDialog(
             confirmButton = {
                 Button(onClick = {
                     val cleanName = name.trim()
-                    val parsedAliases = aliases.split(',')
-                        .map { it.trim() }
-                        .filter { it.isNotBlank() }
-                        .distinctBy { StoryCharacterCatalog.normalizeName(it) }
+                    val parsedAliases = CharacterAliasInput.parse(aliases)
                     val candidate = original?.copy(
                         name = cleanName,
                         aliases = parsedAliases,
