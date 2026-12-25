@@ -58,14 +58,26 @@ internal object StoryCharacterCatalog {
      * not reuse a deterministic ID that may now belong to a renamed character.
      */
     fun createNew(
+        story: Story,
         name: String,
         description: String = "",
         background: String = ""
     ): StoryCharacter? {
         val cleanName = name.trim()
         if (normalizeName(cleanName).isBlank()) return null
+
+        // Adopt the legacy deterministic speaker ID when it is still free, so
+        // dialogue written before catalog registration keeps the same identity.
+        // If that ID is already owned (for example by a renamed character), use
+        // a fresh ID; upsert will then reject any still-claimed name/alias.
+        val legacyId = initialId(story.id, cleanName)
+        val id = if (story.characters.any { it.id == legacyId }) {
+            UUID.randomUUID().toString()
+        } else {
+            legacyId
+        }
         return StoryCharacter(
-            id = UUID.randomUUID().toString(),
+            id = id,
             name = cleanName,
             description = description.trim(),
             background = background.trim()
