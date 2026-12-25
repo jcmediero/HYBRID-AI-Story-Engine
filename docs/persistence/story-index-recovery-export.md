@@ -46,7 +46,7 @@ Suggested top-level shape:
 
 The date above is illustrative only; implementation must use the actual UTC export time. Counts must be derived from the report, never maintained independently. In this envelope, `invalidCount` counts only records classified `INVALID`; `duplicateIdCount` counts only `DUPLICATE_ID`. Do not reuse the scanner's aggregate `invalidCount` property without splitting the two statuses, or the summary will double-count duplicates.
 
-Each record must preserve its original zero-based array index and classification:
+Each record must preserve its original zero-based array index and classification. Identity and schema validity should be represented as separate findings rather than forcing every record into exactly one mutually exclusive status: the current scanner checks duplicate IDs before decoding, so a duplicate record with a malformed schema can hide that second problem. A record missing an ID but also malformed can similarly be classified only as `INVALID`. The export must preserve all applicable issue codes and never imply that `DUPLICATE_ID` means the rest of the record is valid:
 
 - `VALID`: include the parsed record as a structured JSON object under `record`, preserving unknown fields that remain in the parsed object. A decoded `Story` may be included only as a derived convenience view, never as the authoritative export payload. The current Android JSON parse has already normalized the source and may have discarded duplicate object keys; this output is not byte-exact.
 - `NEEDS_ID_MIGRATION`: include `normalizedJson` as a JSON string containing the scanner's normalized serialization. Include a safe, fixed issue code/message. Do not generate an ID.
@@ -118,7 +118,7 @@ For `Missing`, explain that there is no story index to export. For `Unreadable`,
 - Quarantined values are encoded as JSON strings and remain parseable as JSON when decoded once.
 - No IDs are generated for `NEEDS_ID_MIGRATION`.
 - Counts match actual records and classification totals.
-- Empty scanned arrays produce a valid empty export, distinct from `Missing`.\n- Unknown fields in a valid record are retained in the structured export.\n- Duplicate JSON object keys are detected before object materialization, or the export explicitly marks this fidelity limitation.\n- A single unrepresentable value cannot silently abort the entire report or disappear without an explicit unavailable-content marker.
+- Empty scanned arrays produce a valid empty export, distinct from `Missing`.\n- Unknown fields in every representable record are retained in the structured export.\n- Duplicate-ID detection is exact-string matching in the current scanner. IDs with leading/trailing whitespace are not trimmed; define whether such IDs are invalid before implementation, and never silently normalize them into a different identity.\n- Records may carry multiple findings (for example, duplicate identity and malformed schema) without one masking the other.\n- Duplicate JSON object keys are detected before object materialization, or the export explicitly marks this fidelity limitation.\n- A single unrepresentable value cannot silently abort the entire report or disappear without an explicit unavailable-content marker.
 - Malformed internal report data fails closed rather than silently dropping a record.
 - Export serialization does not mutate the report or source objects.
 
