@@ -36,12 +36,13 @@ agents:
     permissions: [read-only-snapshot, review-report]
     may_merge: false
     may_release: false
-  gemini-analyst:
-    provider: google
-    model: null # Choose exact model at activation time.
-    state: planned
-    enabled: false
-    permissions: [read-only-snapshot, analysis-report]
+  gemini-manual-reviewer:
+    provider: google-gemini-app
+    model: user-selected-free-app-model
+    state: user-mediated-manual-review
+    enabled: false # No automated/API connection; manual use happens outside this registry.
+    permissions: [user-approved-excerpts-only, analysis-report]
+    repository_access: none
     may_merge: false
     may_release: false
   qwen-local:
