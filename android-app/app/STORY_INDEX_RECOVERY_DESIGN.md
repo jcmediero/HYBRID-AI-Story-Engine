@@ -1,0 +1,70 @@
+# Story index recovery: safe inspection before repair
+
+## Scope
+
+This design covers the encrypted `stories` index stored by `VaultStore`. The current index is one AES-GCM encrypted JSON array. It is not a collection of independently encrypted story records.
+
+The first implementation is deliberately read-only:
+- `StoryIndexRecoveryScanner` inspects an already decrypted `JSONArray`.
+- It validates each object independently through `PersistedStoryDecoder`.
+- It retains each source element's JSON text in memory for a future explicit export flow.
+- It does not write preferences, migrate IDs, discard records, or repair anything.
+
+## Cryptographic boundary
+
+There are three materially different failure classes:
+
+1. **AES-GCM authentication/decryption failure.** The whole encrypted value is one authenticated blob. No story-level JSON recovery is possible from that value. Preserve the exact encrypted preference value, report the index as unreadable, and do not replace it with an empty list or a newly encoded array.
+2. **Decryption succeeds, but the JSON array cannot be parsed.** The scanner cannot safely identify record boundaries. Preserve the original encrypted value and do not attempt regex/string-splitting repairs.
+3. **The JSON array parses, but individual records fail schema validation.** Records can be classified independently. Valid records may be offered for explicit export; invalid records remain represented by their original JSON text in the in-memory report.
+
+The scanner must never be called with unauthenticated or partially decrypted bytes.
+
+## Record classifications
+
+- `VALID`: strict decoder accepted the record and its story ID is stable and unique in the source array.
+- `NEEDS_ID_MIGRATION`: the record is otherwise decodable, but its ID is absent or blank. It is not exposed as a ready-to-export `Story` because generating a new ID during inspection would make repeated scans nondeterministic.
+- `INVALID`: non-object entry or strict schema/character-catalog validation failed.
+- `DUPLICATE_ID`: every record sharing the duplicate nonblank ID is quarantined. Never choose the first or last copy silently.
+
+The report preserves source order and original array indices. A future recovery UI must show counts and per-record reasons without logging story content.
+
+## Non-negotiable safety rules
+
+1. Inspection is read-only. Never call `writeStories`, `persistStories`, or any migration path from the scanner.
+2. Never convert an unreadable index into an empty list.
+3. Never automatically drop invalid or duplicate records.
+4. Never silently select one of several records with the same ID.
+5. Never generate or persist replacement IDs during inspection.
+6. Keep raw record JSON in memory only. It may contain private story content and must not enter logs, analytics, crash reports, or routine diagnostic reports.
+7. Any future export must require an explicit user action, identify whether the output is valid structured story data or raw quarantined JSON, and preserve the original source index.
+8. Any future repair must first preserve an exact copy of the original encrypted preference value and require an explicit confirmation. Repair must write to a new version/key first, verify read-back, and only then offer a controlled replacement. The original must remain available until verification succeeds.
+9. AES-GCM authentication failure is not repairable by parsing. The app should preserve the original blob and offer export of the encrypted source only if a safe user-controlled path is implemented; it must not claim plaintext recovery.
+
+## Next implementation stages
+
+### Stage A: pure scanner
+- Implemented `StoryIndexRecoveryScanner` and JVM tests for valid neighbours, invalid records, duplicate IDs, missing IDs, non-object entries, source immutability, and malformed character catalogs.
+- This is not yet connected to `VaultStore` or the UI.
+
+### Stage B: read-only VaultStore inspection
+- Add a result type that distinguishes missing index, successfully decrypted and parsed index, and unreadable encrypted/JSON index.
+- Read the exact stored ciphertext and inspect under the same synchronization discipline as story-index reads.
+- Do not trigger legacy ID migration or any write while inspecting.
+- Do not expose raw decrypted story JSON through ordinary logs or diagnostics.
+
+### Stage C: explicit export
+- Add a user-initiated export path with clear per-record classification.
+- Export valid records as structured data and quarantined records as raw JSON, retaining source indices.
+- Do not export secrets, keystore material, or unrelated preferences.
+
+### Stage D: controlled repair
+- Preserve the original encrypted value first.
+- Generate stable IDs only in a separate, deterministic and tested migration step.
+- Reject duplicate IDs until the user resolves ambiguity.
+- Write a new encrypted index, read it back, strictly decode it, and verify record counts/IDs before offering replacement.
+- Keep rollback material until the user confirms the repaired index opens successfully.
+
+## Validation boundary
+
+Pure JVM tests establish scanner classification only. Robolectric tests establish selected Android runtime behavior. Neither proves SharedPreferences crash durability, keystore behavior, process-death recovery, or physical-device correctness. Those require Android instrumentation and later S24 Ultra acceptance tests.
