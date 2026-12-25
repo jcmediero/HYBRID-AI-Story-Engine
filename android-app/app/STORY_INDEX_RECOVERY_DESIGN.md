@@ -63,7 +63,7 @@ A duplicate record with a malformed schema retains both `DUPLICATE_ID` and `INVA
 - Inspection never triggers legacy ID migration, writes preferences, or changes the encrypted source value.
 - Added Robolectric tests for missing index, wrong preference type, and unavailable Keystore key with stored-value preservation.
 - Added Android JSON boundary tests for trailing document content, duplicate object keys, malformed record syntax, and non-finite numeric values.
-- No UI integration, export, or repair is included.
+- Stage B itself has no UI; the startup gate is implemented in Stage C. No repair is included.
 - Do not expose serialized quarantined story content through ordinary logs or diagnostics.
 
 ### Stage C: explicit export
@@ -73,7 +73,12 @@ A duplicate record with a malformed schema retains both `DUPLICATE_ID` and `INVA
 - The codec validates timestamps, report consistency, source indices, structured JSON values, and summary counts before returning the serialized document.
 - The codec explicitly excludes chats, message chunks, all separate memory documents, activity logs, and diagnostics; it is not a full backup.
 - Added Robolectric writer tests for exact UTF-8 output, flush/close, null streams, and write/flush/close failures.
-- Add a user-initiated export path with clear per-record classification.
+- Added `StoryIndexStartupRouter` and integrated it in `MainActivity` after authentication but before `StoryHome`; the normal `readStories()` path cannot run until inspection has completed.
+- Missing or fully valid indexes proceed normally. Findings show a recovery gate. Unreadable indexes remain blocked from the normal reader and offer retry/lock only.
+- The user may explicitly choose to continue after findings; only that choice permits the legacy story reader, which may migrate missing IDs.
+- Added a confirmation dialog, fresh biometric/device-credential authentication, and `ACTION_CREATE_DOCUMENT` flow with a generic filename before plaintext export.
+- The destination URI is written on an I/O dispatcher; cancel clears the in-memory payload. Failed writes warn that the provider may have left an empty or partial document.
+- Added unit tests for startup routing so null/unreadable/anomalous inspection cannot silently enter `StoryHome`.
 - Export every parsed record as structured JSON values, retaining unknown fields that survive parsing, source indices, primary status, and every independent finding. The export is not byte-exact and may not preserve duplicate object-key syntax.
 - Use a user-selected Storage Access Framework destination; warn that the file contains readable private story metadata/character data, but excludes chats and separate memory documents. Never call it a complete backup. Account for Drive-like providers that may sync externally and for the fact that the picker can create an empty document before writing.
 - Do not export secrets, keystore material, or unrelated preferences.
