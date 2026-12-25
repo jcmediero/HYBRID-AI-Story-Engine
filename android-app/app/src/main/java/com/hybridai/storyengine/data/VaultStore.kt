@@ -116,6 +116,57 @@ class VaultStore(context: Context) {
 
     fun readStories(): List<Story> = synchronized(memoryUpdateLock) { readStoriesStrict() }
 
+    /**
+     * Inspect the encrypted story index without triggering legacy ID migration or any write.
+     *
+     * The exact encrypted SharedPreferences value is left untouched for every outcome.
+     * AES-GCM authentication/decryption failures are distinct from successfully decrypted
+     * but structurally invalid JSON. Parsed arrays are delegated to the record-level scanner.
+     */
+    internal fun inspectStoryIndexForRecovery(): StoryIndexVaultInspection =
+        synchronized(memoryUpdateLock) {
+            if (!preferences.contains("stories")) {
+                return@synchronized StoryIndexVaultInspection.Missing
+            }
+
+            val encoded = try {
+                preferences.getString("stories", null)
+            } catch (_: ClassCastException) {
+                return@synchronized StoryIndexVaultInspection.Unreadable(
+                    StoryIndexVaultInspection.UnreadableReason.STORED_VALUE_TYPE
+                )
+            }
+            if (encoded == null) {
+                return@synchronized StoryIndexVaultInspection.Unreadable(
+                    StoryIndexVaultInspection.UnreadableReason.STORED_VALUE_TYPE
+                )
+            }
+
+            val plaintext = try {
+                decrypt(encoded)
+            } catch (_: Exception) {
+                return@synchronized StoryIndexVaultInspection.Unreadable(
+                    StoryIndexVaultInspection.UnreadableReason.ENCRYPTED_BLOB
+                )
+            }
+
+            val array = try {
+                JSONArray(plaintext)
+            } catch (_: Exception) {
+                return@synchronized StoryIndexVaultInspection.Unreadable(
+                    StoryIndexVaultInspection.UnreadableReason.JSON_DOCUMENT
+                )
+            }
+
+            try {
+                StoryIndexVaultInspection.Scanned(StoryIndexRecoveryScanner.scan(array))
+            } catch (_: Exception) {
+                StoryIndexVaultInspection.Unreadable(
+                    StoryIndexVaultInspection.UnreadableReason.RECORD_SCAN
+                )
+            }
+        }
+
     /** Strict variant for destructive operations: malformed storage must never look like an empty list. */
     private fun readStoriesStrict(): List<Story> {
         val encoded = preferences.getString("stories", null) ?: return emptyList()
