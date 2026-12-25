@@ -43,7 +43,7 @@
 **Status:** Accepted; standing owner constraint  
 **Decision:** Use only genuinely free services, free model access with no billing exposure, or local open-weight models. The hard spend ceiling is USD 0. Exclude paid APIs, paid tiers, usage-based billing, paid trials that may convert, billing-required free tiers, paid fallbacks and billable infrastructure. If zero-cost status or terms cannot be verified, keep the provider disabled.  
 **Reason:** The owner explicitly chose “Solo gratuitos”. No cost may be incurred without a future explicit change to this policy.  
-**Operational consequence:** Claude and Gemini remain proposed only until a genuinely free, policy-compliant integration path is verified. Free web access does not imply free API access.
+**Operational consequence:** Claude remains proposed and disconnected until a genuinely free, policy-compliant integration path is verified. Gemini API integration remains disabled; the separately accepted user-mediated free mobile-app review workflow is covered by D-009. Free app/web access does not imply free API access.
 
 
 ## D-009: User-mediated free Gemini review
