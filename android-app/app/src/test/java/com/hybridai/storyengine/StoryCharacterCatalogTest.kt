@@ -160,4 +160,40 @@ class StoryCharacterCatalogTest {
         assertEquals(listOf("Aria", "Cora"), decoded.map { it.name })
     }
 
+    @Test
+    fun strictDecoderRejectsNonStringCharacterIdsAndNames() {
+        val malformedRecords = listOf(
+            org.json.JSONObject().put("id", 42).put("name", "Aria"),
+            org.json.JSONObject().put("id", "valid-id").put("name", org.json.JSONObject())
+        )
+        malformedRecords.forEach { record ->
+            org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                StoryCharacterJson.decodeStrict(JSONArray().put(record))
+            }
+        }
+    }
+
+    @Test
+    fun strictDecoderRejectsNonStringAliases() {
+        val record = org.json.JSONObject()
+            .put("id", "valid-id")
+            .put("name", "Aria")
+            .put("aliases", JSONArray().put(42))
+
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            StoryCharacterJson.decodeStrict(JSONArray().put(record))
+        }
+    }
+
+    @Test
+    fun strictDecoderRejectsNullCharacterIdentityFields() {
+        val record = org.json.JSONObject()
+            .put("id", org.json.JSONObject.NULL)
+            .put("name", "Aria")
+
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            StoryCharacterJson.decodeStrict(JSONArray().put(record))
+        }
+    }
+
 }
