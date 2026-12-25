@@ -14,7 +14,7 @@ The export is a user-controlled plaintext recovery package. It can contain priva
 2. The app runs `VaultStore.inspectStoryIndexForRecovery()` and receives `Scanned`.
 3. `Missing` and `Unreadable` are distinct outcomes. Neither may be represented as an empty successful export.
 4. The inspection report is held only for the current operation. Do not cache it in preferences, logs, analytics, crash reports, or routine diagnostics.
-6. The user chooses the destination through Android's Storage Access Framework (for example, `ACTION_CREATE_DOCUMENT`). Do not request broad storage permission and do not write to an app-chosen public path. `ACTION_CREATE_DOCUMENT` may create an empty destination document as part of returning the URI, before the app writes any bytes.
+5. The user chooses the destination through Android's Storage Access Framework (for example, `ACTION_CREATE_DOCUMENT`). Do not request broad storage permission and do not write to an app-chosen public path. `ACTION_CREATE_DOCUMENT` may create an empty destination document as part of returning the URI, before the app writes any bytes.
 
 ## Export format
 
@@ -46,12 +46,12 @@ Suggested top-level shape:
 
 The date above is illustrative only; implementation must use the actual UTC export time. Counts must be derived from the report, never maintained independently. In this envelope, `invalidCount` counts only records classified `INVALID`; `duplicateIdCount` counts only `DUPLICATE_ID`. Do not reuse the scanner's aggregate `invalidCount` property without splitting the two statuses, or the summary will double-count duplicates.
 
-Each record must preserve its original zero-based array index and classification. Identity and schema validity should be represented as separate findings rather than forcing every record into exactly one mutually exclusive status: the current scanner checks duplicate IDs before decoding, so a duplicate record with a malformed schema can hide that second problem. A record missing an ID but also malformed can similarly be classified only as `INVALID`. The export must preserve all applicable issue codes and never imply that `DUPLICATE_ID` means the rest of the record is valid:
+Each record must preserve its original zero-based array index, a primary status, and every applicable finding. `status` is a compact summary, not a complete diagnosis. `findings` is authoritative for combined problems: a duplicate record with a malformed schema has `DUPLICATE_ID` status plus both `DUPLICATE_ID` and `INVALID_SCHEMA` findings; a record with a missing ID and malformed schema has `INVALID` status plus `MISSING_OR_BLANK_ID` and `INVALID_SCHEMA`. Do not let one finding mask another. `invalidCount` counts only records whose primary status is `INVALID`; `duplicateIdCount` counts records whose primary status is `DUPLICATE_ID`.
 
-- `VALID`: include the parsed record as a structured JSON object under `record`, preserving unknown fields that remain in the parsed object. A decoded `Story` may be included only as a derived convenience view, never as the authoritative export payload. The current Android JSON parse has already normalized the source and may have discarded duplicate object keys; this output is not byte-exact.
-- `NEEDS_ID_MIGRATION`: include `normalizedJson` as a JSON string containing the scanner's normalized serialization. Include a safe, fixed issue code/message. Do not generate an ID.
-- `INVALID`: include `normalizedJson` and a safe issue code/message.
-- `DUPLICATE_ID`: include `normalizedJson` and a safe issue code/message. Do not include the duplicate identifier as separate metadata in this first version.
+- `VALID`: include `parsedJson` as a structured JSON object under `record`, preserving unknown fields that remain in the parsed object. A decoded `Story` may be included only as a derived convenience view, never as the authoritative export payload. The current Android JSON parse has already normalized the source and may have discarded duplicate object keys; this output is not byte-exact.
+- `NEEDS_ID_MIGRATION`: include `parsedJson` as a structured object, with a `MISSING_OR_BLANK_ID` finding. Do not generate an ID.
+- `INVALID`: include `parsedJson` as a structured object plus all findings and a safe issue message.
+- `DUPLICATE_ID`: include `parsedJson` as a structured object plus all findings and a safe issue message. Do not include the duplicate identifier as separate metadata in this first version.
 
 Example record:
 
@@ -69,7 +69,7 @@ The sample story and timestamp are placeholders, not literal export values.
 
 ### Source fidelity
 
-`normalizedJson` is produced after parsing and re-serializing a JSON value. It is not the original byte sequence and may not preserve whitespace, encoding, or duplicate-key syntax.
+`parsedJson` is produced after parsing and re-serializing a JSON value. It is not the original byte sequence and may not preserve whitespace, encoding, or duplicate-key syntax. It is populated for every parsed record so unknown fields that survive parsing remain exportable.
 
 The exact encrypted SharedPreferences string remains the authoritative source snapshot inside the app and must remain unchanged throughout export. Stage C should not include that ciphertext in the default recovery JSON: it is tied to the device's Keystore key, is not a portable backup, and could mislead users into thinking the export can be restored on another installation. A separately designed forensic export may be considered later, with an explicit explanation that the ciphertext is not independently decryptable.
 
