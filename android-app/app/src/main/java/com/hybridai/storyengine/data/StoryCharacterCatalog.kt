@@ -148,6 +148,13 @@ internal object StoryCharacterJson {
     }
 
 
+    private fun strictOptionalString(item: JSONObject, field: String, index: Int): String {
+        if (!item.has(field) || item.isNull(field)) return ""
+        val value = item.get(field)
+        require(value is String) { "Campo $field inválido en el personaje $index." }
+        return value
+    }
+
     /** Strict decoder for persisted story records: malformed entries must not vanish silently. */
     fun decodeStrict(array: JSONArray): List<StoryCharacter> {
         val decoded = mutableListOf<StoryCharacter>()
@@ -169,7 +176,11 @@ internal object StoryCharacterJson {
                     aliasArray.getString(aliasIndex).trim().also { alias ->
                         require(alias.isNotBlank()) { "Alias vacío en el personaje $id." }
                     }
-                }.distinctBy { StoryCharacterCatalog.normalizeName(it) }
+                }
+            }
+            val normalizedAliases = aliases.map { StoryCharacterCatalog.normalizeName(it) }
+            require(normalizedAliases.distinct().size == normalizedAliases.size) {
+                "Alias duplicado en el personaje $id."
             }
             val keys = (listOf(name) + aliases).map { StoryCharacterCatalog.normalizeName(it) }.distinct()
             require(keys.none { it.isBlank() || it in claimedNames }) {
@@ -182,9 +193,9 @@ internal object StoryCharacterJson {
                 aliases = aliases.filter {
                     StoryCharacterCatalog.normalizeName(it) != StoryCharacterCatalog.normalizeName(name)
                 },
-                description = item.optString("description", ""),
-                background = item.optString("background", ""),
-                portraitRef = item.optString("portraitRef", "")
+                description = strictOptionalString(item, "description", index),
+                background = strictOptionalString(item, "background", index),
+                portraitRef = strictOptionalString(item, "portraitRef", index)
             )
         }
         return decoded
