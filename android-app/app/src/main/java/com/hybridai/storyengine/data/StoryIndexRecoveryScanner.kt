@@ -1,0 +1,131 @@
+package com.hybridai.storyengine.data
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal enum class StoryIndexRecordStatus {
+    VALID,
+    NEEDS_ID_MIGRATION,
+    INVALID,
+    DUPLICATE_ID
+}
+
+/**
+ * A non-mutating inspection result for one element of a decrypted story index.
+ *
+ * rawJson is kept only in memory so a future explicit export flow can preserve damaged
+ * records verbatim. Callers must not log it or persist it as a repair automatically.
+ */
+internal data class StoryIndexRecoveryRecord(
+    val index: Int,
+    val status: StoryIndexRecordStatus,
+    val rawJson: String,
+    val story: Story? = null,
+    val issue: String? = null
+)
+
+internal data class StoryIndexRecoveryReport(
+    val records: List<StoryIndexRecoveryRecord>
+) {
+    val validStories: List<Story>
+        get() = records.mapNotNull { it.story }
+
+    val validCount: Int
+        get() = records.count { it.status == StoryIndexRecordStatus.VALID }
+
+    val needsIdMigrationCount: Int
+        get() = records.count { it.status == StoryIndexRecordStatus.NEEDS_ID_MIGRATION }
+
+    val invalidCount: Int
+        get() = records.count {
+            it.status == StoryIndexRecordStatus.INVALID ||
+                it.status == StoryIndexRecordStatus.DUPLICATE_ID
+        }
+}
+
+/**
+ * Scans records only after the encrypted index has been successfully authenticated and
+ * decrypted. It never writes to VaultStore, changes IDs, drops records, or repairs data.
+ *
+ * A whole-index AES-GCM authentication/decryption failure must be handled before this
+ * scanner is called; this class cannot recover plaintext from an unauthenticated blob.
+ */
+internal object StoryIndexRecoveryScanner {
+    fun scan(array: JSONArray): StoryIndexRecoveryReport {
+        val rawValues = (0 until array.length()).map { index ->
+            val value = array.get(index)
+            val objectValue = value as? JSONObject
+            val id = objectValue
+                ?.takeIf { it.has("id") && !it.isNull("id") }
+                ?.get("id")
+                ?.let { it as? String }
+                ?.takeIf { it.isNotBlank() }
+            RawRecord(index, value.toString(), objectValue, id)
+        }
+
+        val duplicateIds = rawValues
+            .mapNotNull { record -> record.id?.let { it to record.index } }
+            .groupBy({ it.first }, { it.second })
+            .filterValues { it.size > 1 }
+            .keys
+
+        val records = rawValues.map { raw ->
+            when {
+                raw.objectValue == null -> StoryIndexRecoveryRecord(
+                    index = raw.index,
+                    status = StoryIndexRecordStatus.INVALID,
+                    rawJson = raw.rawJson,
+                    issue = "La entrada no es un objeto JSON."
+                )
+
+                raw.id != null && raw.id in duplicateIds -> StoryIndexRecoveryRecord(
+                    index = raw.index,
+                    status = StoryIndexRecordStatus.DUPLICATE_ID,
+                    rawJson = raw.rawJson,
+                    issue = "El identificador de historia está duplicado; no se elige ningún registro."
+                )
+
+                else -> decodeRecord(raw)
+            }
+        }
+
+        return StoryIndexRecoveryReport(records)
+    }
+
+    private fun decodeRecord(raw: RawRecord): StoryIndexRecoveryRecord {
+        return try {
+            val decoded = PersistedStoryDecoder.decode(
+                JSONArray().put(raw.objectValue)
+            )
+            if (decoded.requiresIdMigration) {
+                StoryIndexRecoveryRecord(
+                    index = raw.index,
+                    status = StoryIndexRecordStatus.NEEDS_ID_MIGRATION,
+                    rawJson = raw.rawJson,
+                    issue = "El registro necesita un identificador estable antes de poder recuperarse."
+                )
+            } else {
+                StoryIndexRecoveryRecord(
+                    index = raw.index,
+                    status = StoryIndexRecordStatus.VALID,
+                    rawJson = raw.rawJson,
+                    story = decoded.stories.single()
+                )
+            }
+        } catch (exception: Exception) {
+            StoryIndexRecoveryRecord(
+                index = raw.index,
+                status = StoryIndexRecordStatus.INVALID,
+                rawJson = raw.rawJson,
+                issue = exception.message ?: "El registro no supera la validación estricta."
+            )
+        }
+    }
+
+    private data class RawRecord(
+        val index: Int,
+        val rawJson: String,
+        val objectValue: JSONObject?,
+        val id: String?
+    )
+}
