@@ -58,6 +58,13 @@ internal data class StoryIndexRecoveryReport(
     val invalidCount: Int
         get() = records.count { it.status == StoryIndexRecordStatus.INVALID }
 
+    /** Counts every record with a schema/value problem, including duplicate-ID records. */
+    val schemaInvalidCount: Int
+        get() = records.count {
+            StoryIndexRecordFinding.INVALID_SCHEMA in it.findings ||
+                StoryIndexRecordFinding.NON_OBJECT_VALUE in it.findings
+        }
+
     val duplicateIdCount: Int
         get() = records.count { it.status == StoryIndexRecordStatus.DUPLICATE_ID }
 }
