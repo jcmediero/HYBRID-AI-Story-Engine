@@ -69,10 +69,10 @@ A duplicate record with a malformed schema retains both `DUPLICATE_ID` and `INVA
 ### Stage C: explicit export
 - Detailed contract: `docs/persistence/story-index-recovery-export.md`.
 - Implemented pure `StoryIndexRecoveryExportCodec` for the versioned JSON envelope; it has no VaultStore or document-provider dependency.
-- Implemented `StoryIndexRecoveryDocumentWriter`, which writes UTF-8 bytes only to a caller-supplied user-selected URI using `ContentResolver.openOutputStream(uri, "wt")`; it treats null streams and write/flush/close failures as failure, without claiming partial-file cleanup.
+- Implemented `StoryIndexRecoveryDocumentWriter`, which writes UTF-8 bytes only to a caller-supplied user-selected URI using `ContentResolver.openOutputStream(uri, "wt")`; it treats null streams and write/flush/close failures as failure, then attempts byte-for-byte read-back when the provider permits. Results distinguish verified writes, accepted-but-unverified writes, and failures; no partial-file cleanup is claimed.
 - The codec validates timestamps, report consistency, source indices, structured JSON values, and summary counts before returning the serialized document.
 - The codec explicitly excludes chats, message chunks, all separate memory documents, activity logs, and diagnostics; it is not a full backup.
-- Added Robolectric writer tests for exact UTF-8 output, flush/close, null streams, and write/flush/close failures.
+- Added Robolectric writer tests for exact UTF-8 output, flush/close, null streams, write/flush/close failures, read-back mismatch, and providers that cannot read back.
 - Added `StoryIndexStartupRouter` and integrated it in `MainActivity` after authentication but before `StoryHome`; the normal `readStories()` path cannot run until inspection has completed.
 - Missing or fully valid indexes proceed normally. Findings show a recovery gate. Unreadable indexes remain blocked from the normal reader and offer retry/lock only.
 - The user may explicitly choose to continue after findings; only that choice permits the legacy story reader, which may migrate missing IDs.
