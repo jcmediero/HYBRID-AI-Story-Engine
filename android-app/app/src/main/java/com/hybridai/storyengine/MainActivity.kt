@@ -313,7 +313,7 @@ private fun RecoveryGateScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Inspección de la bóveda", style = MaterialTheme.typography.headlineSmall)
-        Text("La comprobación se ha realizado antes de abrir la lista de historias. No se ha modificado ningún dato.")
+        Text("La comprobación se ha realizado antes de abrir la lista de historias y no ha modificado la bóveda.")
 
         when (inspection) {
             StoryIndexVaultInspection.Missing -> {
