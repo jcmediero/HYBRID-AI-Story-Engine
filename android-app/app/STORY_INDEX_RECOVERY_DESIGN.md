@@ -44,7 +44,8 @@ The report preserves source order and original array indices. A future recovery 
 ## Next implementation stages
 
 ### Stage A: pure scanner
-- Implemented `StoryIndexRecoveryScanner` and JVM tests for valid neighbours, invalid records, duplicate IDs, missing IDs, non-object entries, source immutability, and malformed character catalogs.
+- Implemented `StoryIndexRecoveryScanner` with JVM tests for valid neighbours, invalid records, duplicate IDs, missing IDs, non-object entries, source immutability, and malformed character catalogs.
+- Added Robolectric API 34 coverage for Android JSON coercion, record isolation, and duplicate-ID quarantine.
 - This is not yet connected to `VaultStore` or the UI.
 
 ### Stage B: read-only VaultStore inspection
