@@ -28,12 +28,13 @@ agents:
     permissions: [repository-read, isolated-branch-write, draft-pr]
     may_merge: false
     may_release: false
-  claude-reviewer:
-    provider: anthropic
-    model: null # Choose exact model at activation time.
-    state: planned-free-only-verification-required
-    enabled: false
-    permissions: [read-only-snapshot, review-report]
+  claude-manual-reviewer:
+    provider: anthropic-claude-app
+    model: user-selected-free-app-model
+    state: free-tier-listed-owner-access-unconfirmed
+    enabled: false # Manual use only after owner confirms free account access; no API integration.
+    permissions: [user-approved-excerpts-only, analysis-report]
+    repository_access: none
     may_merge: false
     may_release: false
   gemini-manual-reviewer:
