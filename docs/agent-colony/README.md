@@ -47,7 +47,7 @@ These templates improve consistency; they do not assign work to autonomous agent
 
 ## Provider roster and activation
 
-The proposed development-time roster is GPT-6 as the current-session coordinator, Claude as independent code reviewer, Gemini as broad-context analyst, and Qwen GGUF on a development workstation for offline auxiliary analysis. Only the coordinator is currently available in this session. Claude, Gemini and workstation Qwen are planned roles, not connected workers. See `provider-integration.md` and the disabled `providers.example.yaml` registry. No external provider calls, credentials, paid services or cloud workers are enabled. The Android app's Narrator and Orchestrator remain separate from this engineering colony.
+The proposed development-time roster is GPT-6 as the current-session coordinator, Claude as independent code reviewer, Gemini as broad-context analyst, and Qwen GGUF on a development workstation for offline auxiliary analysis. Only the coordinator is currently available in this session. Claude, Gemini and workstation Qwen are planned roles, not connected workers. See `provider-integration.md` and the disabled `providers.example.yaml` registry. Only genuinely free services and local models are permitted; the hard spend ceiling is USD 0. No external provider calls, credentials, paid trials, billing-required tiers or cloud workers are enabled. Claude/Gemini API integration remains disabled unless a verified free path exists. The Android app's Narrator and Orchestrator remain separate from this engineering colony.
 
 ## Shared artifacts
 - `AGENTS.md`: repository-wide rules.
