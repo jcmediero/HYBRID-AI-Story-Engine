@@ -280,8 +280,14 @@ class MainActivity : FragmentActivity() {
                 }
             })
         val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Desbloquear HYBRID AI")
-            .setSubtitle("Tus historias permanecen almacenadas en este dispositivo")
+            .setTitle(
+                if (onAuthenticated != null) "Confirmar exportación de inspección"
+                else "Desbloquear HYBRID AI"
+            )
+            .setSubtitle(
+                if (onAuthenticated != null) "Confirma para guardar metadatos legibles de tus historias"
+                else "Tus historias permanecen almacenadas en este dispositivo"
+            )
             .setAllowedAuthenticators(authenticators).build()
         prompt.authenticate(info)
     }
