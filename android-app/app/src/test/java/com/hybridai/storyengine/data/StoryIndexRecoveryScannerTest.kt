@@ -22,6 +22,7 @@ class StoryIndexRecoveryScannerTest {
         assertEquals(2, report.validCount)
         assertEquals(1, report.invalidCount)
         assertEquals(listOf("one", "three"), report.validStories.map { it.id })
+        assertNull(report.records[0].rawJson)
         assertEquals(StoryIndexRecordStatus.INVALID, report.records[1].status)
         assertTrue(report.records[1].rawJson.contains("\"title\":42"))
     }
