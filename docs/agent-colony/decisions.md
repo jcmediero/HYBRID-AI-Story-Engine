@@ -44,3 +44,10 @@
 **Decision:** Use only genuinely free services, free model access with no billing exposure, or local open-weight models. The hard spend ceiling is USD 0. Exclude paid APIs, paid tiers, usage-based billing, paid trials that may convert, billing-required free tiers, paid fallbacks and billable infrastructure. If zero-cost status or terms cannot be verified, keep the provider disabled.  
 **Reason:** The owner explicitly chose “Solo gratuitos”. No cost may be incurred without a future explicit change to this policy.  
 **Operational consequence:** Claude and Gemini remain proposed only until a genuinely free, policy-compliant integration path is verified. Free web access does not imply free API access.
+
+
+## D-009: User-mediated free Gemini review
+**Status:** Accepted for manual workflow only  
+**Decision:** Use the owner's existing free Gemini mobile app as an optional independent reviewer through explicit copy/paste of narrowly scoped, non-sensitive review packets. No API integration, automated repository access, or background agent is enabled.  
+**Reason:** It adds a genuinely independent reasoning pass without spend, credentials, or service integration.  
+**Guardrails:** Never send signing keys, secrets, private story data, personal data, model files, or unredacted crash dumps. The coordinator validates every finding against repository code and tests. Label this as manual review, not autonomous parallel execution.
