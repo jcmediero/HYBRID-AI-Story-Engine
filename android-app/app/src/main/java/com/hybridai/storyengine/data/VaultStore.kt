@@ -837,7 +837,7 @@ class VaultStore(context: Context) {
             updated
         }
 
-    fun readDiagnosticReport(storyId: String): DiagnosticReportRead = synchronized(memoryUpdateLock) {
+    internal fun readDiagnosticReport(storyId: String): DiagnosticReportRead = synchronized(memoryUpdateLock) {
         DiagnosticReportCodec.read(
             preferences.getString("diagnostic_report_$storyId", null),
             ::decrypt
