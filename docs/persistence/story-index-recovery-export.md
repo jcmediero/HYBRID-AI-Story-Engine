@@ -1,0 +1,154 @@
+# Story index recovery: explicit export contract
+
+## Status and scope
+
+This document specifies Stage C, the first user-facing recovery operation, on top of the read-only inspection API from Stage B.
+
+This stage is **export only**. It must not repair, migrate, replace, delete, or rewrite the encrypted `stories` preference. It must not be wired to automatic startup recovery. It does not attempt to export unrelated preferences, Android Keystore keys, model files, logs, or diagnostics.
+
+The export is a user-controlled plaintext recovery package. It can contain private story content. The UI must make that fact explicit before the user creates the file.
+
+## Preconditions
+
+1. The user explicitly opens a recovery/export action. No automatic export or background upload is permitted.
+2. The app runs `VaultStore.inspectStoryIndexForRecovery()` and receives `Scanned`.
+3. `Missing` and `Unreadable` are distinct outcomes. Neither may be represented as an empty successful export.
+4. The inspection report is held only for the current operation. Do not cache it in preferences, logs, analytics, crash reports, or routine diagnostics.
+5. The user chooses the destination through Android's Storage Access Framework (for example, `ACTION_CREATE_DOCUMENT`). Do not request broad storage permission and do not write to an app-chosen public path.
+
+## Export format
+
+Use one UTF-8 JSON document with a versioned, self-describing envelope. Avoid a ZIP dependency in this first iteration.
+
+Suggested top-level shape:
+
+```json
+{
+  "format": "hybrid-ai-story-index-recovery",
+  "formatVersion": 1,
+  "exportKind": "recovery-inspection",
+  "createdAt": "2026-01-01T00:00:00Z",
+  "source": {
+    "kind": "encrypted-vault-story-index",
+    "wasModified": false,
+    "originalEncryptedValueIncluded": false
+  },
+  "summary": {
+    "recordCount": 0,
+    "validCount": 0,
+    "needsIdMigrationCount": 0,
+    "invalidCount": 0,
+    "duplicateIdCount": 0
+  },
+  "records": []
+}
+```
+
+The date above is illustrative only; implementation must use the actual UTC export time. Counts must be derived from the report, never maintained independently.
+
+Each record must preserve its original zero-based array index and classification:
+
+- `VALID`: include the decoded story as a structured JSON object under `story`. Do not serialize a display string and call it structured data.
+- `NEEDS_ID_MIGRATION`: include `normalizedJson` as a JSON string containing the scanner's normalized serialization. Include a safe, fixed issue code/message. Do not generate an ID.
+- `INVALID`: include `normalizedJson` and a safe issue code/message.
+- `DUPLICATE_ID`: include `normalizedJson`, a safe issue code/message, and the duplicate identifier only if the product/security review confirms that exposing it is necessary. Prefer not to duplicate user content into summary metadata.
+
+Example record:
+
+```json
+{
+  "sourceIndex": 3,
+  "status": "INVALID",
+  "issueCode": "STRICT_SCHEMA_VALIDATION_FAILED",
+  "issue": "El registro no supera la validación estricta.",
+  "normalizedJson": "{\"title\":\"...\"}"
+}
+```
+
+The sample story and timestamp are placeholders, not literal export values.
+
+### Source fidelity
+
+`normalizedJson` is produced after parsing and re-serializing a JSON value. It is not the original byte sequence and may not preserve whitespace, encoding, or duplicate-key syntax.
+
+The exact encrypted SharedPreferences string remains the authoritative source snapshot inside the app and must remain unchanged throughout export. Stage C should not include that ciphertext in the default recovery JSON: it is tied to the device's Keystore key, is not a portable backup, and could mislead users into thinking the export can be restored on another installation. A separately designed forensic export may be considered later, with an explicit explanation that the ciphertext is not independently decryptable.
+
+## Privacy and security requirements
+
+- Show a clear confirmation immediately before export: the file may contain complete story text and character data, and the chosen destination may be outside the app's private storage.
+- Never send export data over a network. No cloud API, analytics, telemetry, or external provider is involved.
+- Do not include API keys, model configuration secrets, Keystore material, unrelated preferences, activity logs, or diagnostic reports.
+- Do not log serialized story content, output JSON, destination URI, or exception messages that may contain user data.
+- User-facing failures must use generic messages. Keep technical causes in non-sensitive internal classifications only.
+- Do not silently overwrite an existing user document. Let the Storage Access Framework's create-document flow handle naming and destination selection.
+- Do not claim that a successful write is a restorable backup. The file is an inspection/recovery export, not an import or repair format.
+
+## Writing and failure semantics
+
+1. Build the export from an immutable snapshot of the inspection report.
+2. Serialize and validate the complete JSON document before opening the destination stream. Check that the generated envelope parses and its counts match the records.
+3. Open only the URI returned by the user's document picker.
+4. Write UTF-8 bytes and flush/close the stream. Treat a null output stream, thrown I/O exception, or incomplete write as failure.
+5. Do not mutate the source index on either success or failure.
+6. If the destination provider leaves a partial document after failure, report that the export did not complete and explain that the user may delete the incomplete file. Do not claim the provider's partial output was removed unless deletion was verified.
+7. Only show success after the stream has closed without an error. Success means the provider accepted the write; it does not prove the user can later reopen the document.
+8. Keep the report and serialized payload out of long-lived state. Release references when the operation completes or is cancelled.
+
+The app cannot promise atomic replacement semantics for arbitrary document providers. That is another reason this operation must create a new document rather than overwrite the encrypted source.
+
+## User experience states
+
+- **Ready to inspect**: user starts the operation.
+- **Scanned**: show counts by classification and a concise explanation of what will be included.
+- **Consent**: explain that valid stories are exported as readable structured data and quarantined records as normalized JSON strings.
+- **Destination selection**: user selects a document name and provider.
+- **Writing**: prevent duplicate submissions and allow cancellation only before the output stream is opened, unless the provider's cancellation semantics are proven safe.
+- **Completed**: report that the export file was written; source index remains unchanged.
+- **Failed/cancelled**: report no source mutation and avoid asserting that a partial destination document was deleted.
+
+For `Missing`, explain that there is no story index to export. For `Unreadable`, explain that the index could not be safely decrypted or parsed and remains untouched. Do not offer plaintext record export for either case.
+
+## Required tests
+
+### Pure/JVM tests
+- Envelope format name and version are stable.
+- All four scanner classifications map to the correct export representation.
+- Source indices and input order are preserved, including gaps in valid records.
+- Valid records are structured objects, not JSON strings.
+- Quarantined values are encoded as JSON strings and remain parseable as JSON when decoded once.
+- No IDs are generated for `NEEDS_ID_MIGRATION`.
+- Counts match actual records and classification totals.
+- Empty scanned arrays produce a valid empty export, distinct from `Missing`.
+- Malformed internal report data fails closed rather than silently dropping a record.
+- Export serialization does not mutate the report or source objects.
+
+### Android/Robolectric tests
+- The document output abstraction writes UTF-8 exactly and closes the stream.
+- Null stream and write/flush/close failures return failure.
+- The export action never calls a VaultStore write or migration method.
+- User cancellation before opening the stream produces no destination write.
+- No broad storage permission is requested.
+
+### Instrumentation / device acceptance
+- Exercise the Storage Access Framework against a real provider on an emulator and the S24 Ultra.
+- Verify a user-selected document can be reopened and parsed.
+- Verify cancellation, provider failure, low storage, and process interruption do not mutate the source index.
+- Compare the encrypted preference value before and after every outcome.
+- Confirm the confirmation screen accurately warns about plaintext story content.
+
+## Explicit non-goals
+
+- Importing an export.
+- Generating replacement IDs.
+- Resolving duplicate IDs.
+- Automatically discarding invalid records.
+- Replacing the encrypted index.
+- Exporting a ciphertext-only forensic snapshot.
+- Exporting the entire vault or any unrelated app data.
+- Uploading or sharing the export automatically.
+
+## Exit criteria
+
+Stage C is complete only when the format contract, serialization tests, Android document-write tests, privacy review, and source-non-mutation tests pass. Physical-device acceptance remains a separate gate; CI compilation of instrumentation tests is not execution evidence.
+
+Stage D repair must be designed and reviewed separately. It must not be smuggled into this export implementation.
