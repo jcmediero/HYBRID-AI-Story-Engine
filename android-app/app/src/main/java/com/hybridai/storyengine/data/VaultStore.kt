@@ -149,6 +149,18 @@ class VaultStore(context: Context) {
         return StoryDeletionProjection.excludingDeleted(migrated, deletedIds)
     }
 
+    private fun isStoryDeletedLocked(storyId: String): Boolean =
+        StoryDeletionWriteGuard.isDeleted(
+            storyId,
+            preferences.getStringSet("deleted_story_ids", emptySet()).orEmpty()
+        )
+
+    private fun ensureStoryNotDeletedLocked(storyId: String) {
+        check(!isStoryDeletedLocked(storyId)) {
+            "No se puede modificar una historia que ya ha sido eliminada."
+        }
+    }
+
     private fun encodeStories(stories: List<Story>): String {
         val array = JSONArray()
         stories.forEach { story ->
@@ -237,6 +249,7 @@ class VaultStore(context: Context) {
 
     /** Persist a new latest-wins ticket before background analysis begins. */
     fun beginMemoryUpdate(storyId: String): MemoryUpdateTicket = synchronized(memoryUpdateLock) {
+        ensureStoryNotDeletedLocked(storyId)
         val (next, generation) = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId))
         val saved = preferences.edit()
             .putLong("memory_update_generation_$storyId", next.generation)
@@ -253,11 +266,13 @@ class VaultStore(context: Context) {
     }
 
     fun isCurrentMemoryUpdate(ticket: MemoryUpdateTicket): Boolean = synchronized(memoryUpdateLock) {
-        MemoryUpdateLedger.isCurrent(readMemoryUpdateState(ticket.storyId), ticket)
+        !isStoryDeletedLocked(ticket.storyId) &&
+            MemoryUpdateLedger.isCurrent(readMemoryUpdateState(ticket.storyId), ticket)
     }
 
     /** A stale task cannot change the pending state owned by a newer ticket. */
     fun markMemoryUpdatePending(ticket: MemoryUpdateTicket): Boolean = synchronized(memoryUpdateLock) {
+        if (isStoryDeletedLocked(ticket.storyId)) return@synchronized false
         val current = readMemoryUpdateState(ticket.storyId)
         if (!MemoryUpdateLedger.isCurrent(current, ticket)) return@synchronized false
         if (current.pending) return@synchronized true
@@ -269,6 +284,7 @@ class VaultStore(context: Context) {
 
     /** Clear pending only when this exact generation still owns the update. */
     fun completeMemoryUpdate(ticket: MemoryUpdateTicket): Boolean = synchronized(memoryUpdateLock) {
+        if (isStoryDeletedLocked(ticket.storyId)) return@synchronized false
         val current = readMemoryUpdateState(ticket.storyId)
         if (!MemoryUpdateLedger.isCurrent(current, ticket)) return@synchronized false
         val next = MemoryUpdateLedger.complete(current, ticket)
@@ -290,6 +306,7 @@ class VaultStore(context: Context) {
         recoveryCursor: Long? = null,
         pendingAfterCommit: Boolean = false
     ): MemoryUpdateWriteResult = synchronized(memoryUpdateLock) {
+        if (isStoryDeletedLocked(ticket.storyId)) return@synchronized MemoryUpdateWriteResult.STALE
         val current = readMemoryUpdateState(ticket.storyId)
         if (!MemoryUpdateLedger.isCurrent(current, ticket) || !shouldCommit()) {
             return@synchronized MemoryUpdateWriteResult.STALE
@@ -330,7 +347,8 @@ class VaultStore(context: Context) {
         memory: CharacterPersonalityMemory,
         shouldCommit: () -> Boolean
     ): MemoryUpdateWriteResult = synchronized(memoryUpdateLock) {
-        if (!MemoryUpdateLedger.isCurrent(readMemoryUpdateState(ticket.storyId), ticket) || !shouldCommit()) {
+        if (isStoryDeletedLocked(ticket.storyId) ||
+            !MemoryUpdateLedger.isCurrent(readMemoryUpdateState(ticket.storyId), ticket) || !shouldCommit()) {
             return@synchronized MemoryUpdateWriteResult.STALE
         }
         val editor = preferences.edit()
@@ -350,7 +368,8 @@ class VaultStore(context: Context) {
     fun readOpeningSuppressed(storyId: String): Boolean =
         preferences.getBoolean("opening_suppressed_$storyId", false)
 
-    fun writeOpeningSuppressed(storyId: String, suppressed: Boolean) {
+    fun writeOpeningSuppressed(storyId: String, suppressed: Boolean) = synchronized(memoryUpdateLock) {
+        ensureStoryNotDeletedLocked(storyId)
         preferences.edit().putBoolean("opening_suppressed_$storyId", suppressed).apply()
     }
 
@@ -481,6 +500,7 @@ class VaultStore(context: Context) {
         messages: List<ChatMessage>,
         invalidateMemoryUpdate: Boolean = false
     ): List<ChatMessage> = synchronized(memoryUpdateLock) {
+        ensureStoryNotDeletedLocked(storyId)
         ensureMessageArchiveLocked(storyId)
         val existing = checkNotNull(messageArchive.readAll(storyId)) {
             "El manifiesto del historial desapareció antes de guardar."
@@ -580,6 +600,7 @@ class VaultStore(context: Context) {
         invalidateMemoryUpdate: Boolean,
         durable: Boolean = false
     ): List<ChatMessage> {
+        ensureStoryNotDeletedLocked(storyId)
         val encoded = preferences.getString("messages_$storyId", null)
         // A failed legacy-history read must never be treated as an empty
         // history, otherwise this write could replace an unreadable stored blob.
@@ -706,6 +727,7 @@ class VaultStore(context: Context) {
     }
 
     fun invalidateMemoryUpdateForHistoryMutation(storyId: String) = synchronized(memoryUpdateLock) {
+        ensureStoryNotDeletedLocked(storyId)
         val (next, _) = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId))
         val editor = preferences.edit()
             .putLong("memory_update_generation_$storyId", next.generation)
@@ -733,6 +755,7 @@ class VaultStore(context: Context) {
         narrativeMemory: NarrativeMemory,
         personalityMemory: CharacterPersonalityMemory
     ): HistoryMutationResult = synchronized(memoryUpdateLock) {
+        ensureStoryNotDeletedLocked(storyId)
         // This method is called from Dispatchers.IO. The archive manifest and all
         // derived memory documents are published in one final SharedPreferences commit.
         ensureMessageArchiveLocked(storyId)
@@ -819,6 +842,7 @@ class VaultStore(context: Context) {
     /** Append an event without replacing earlier diagnostics; newest 120 entries are retained. */
     fun appendActivityEvent(storyId: String, entry: ActivityLogEntry): List<ActivityLogEntry> =
         synchronized(memoryUpdateLock) {
+            ensureStoryNotDeletedLocked(storyId)
             val existing = readActivityLog(storyId)
             val updated = ActivityLogLedger.append(existing, entry)
             val array = JSONArray()
@@ -842,7 +866,8 @@ class VaultStore(context: Context) {
         return runCatching { decrypt(encoded) }.getOrElse { "" }
     }
 
-    fun writeDiagnosticReport(storyId: String, report: String) {
+    fun writeDiagnosticReport(storyId: String, report: String) = synchronized(memoryUpdateLock) {
+        ensureStoryNotDeletedLocked(storyId)
         if (report.isBlank()) {
             preferences.edit().remove("diagnostic_report_$storyId").apply()
         } else {
@@ -1036,6 +1061,7 @@ class VaultStore(context: Context) {
         }
 
     fun writeStoryMemory(storyId: String, memory: StoryMemory) = synchronized(memoryUpdateLock) {
+        ensureStoryNotDeletedLocked(storyId)
         preferences.edit().putString("story_memory_$storyId", encrypt(memory.toJson())).apply()
     }
 
@@ -1047,6 +1073,7 @@ class VaultStore(context: Context) {
 
     fun writeSegmentedStoryMemory(storyId: String, memory: SegmentedStoryMemory) =
         synchronized(memoryUpdateLock) {
+            ensureStoryNotDeletedLocked(storyId)
             preferences.edit()
                 .putString("segmented_memory_$storyId", encrypt(memory.toJson()))
                 .apply()
@@ -1058,6 +1085,7 @@ class VaultStore(context: Context) {
     }
 
     fun writeNarrativeMemory(storyId: String, memory: NarrativeMemory) = synchronized(memoryUpdateLock) {
+        ensureStoryNotDeletedLocked(storyId)
         preferences.edit().putString("narrative_memory_$storyId", encrypt(memory.toJson())).apply()
     }
 
@@ -1068,6 +1096,7 @@ class VaultStore(context: Context) {
 
     fun writePersonalityMemory(storyId: String, memory: CharacterPersonalityMemory) =
         synchronized(memoryUpdateLock) {
+            ensureStoryNotDeletedLocked(storyId)
             preferences.edit().putString("personality_memory_$storyId", encrypt(memory.toJson())).apply()
         }
 
