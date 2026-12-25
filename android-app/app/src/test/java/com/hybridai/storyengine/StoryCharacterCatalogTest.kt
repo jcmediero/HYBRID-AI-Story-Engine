@@ -222,18 +222,15 @@ class StoryCharacterCatalogTest {
     @Test
     fun registeringPreviouslyUncataloguedSpeakerPreservesItsStableId() {
         val story = Story(title = "Test", premise = "")
-        val historicalId = NarrativeSpeakerIdentity.stableId(
-            story.id,
-            "character_dialogue",
-            "Ana"
-        )
+        val oldLine = splitNarrativeSegments("[[D:Ana]]Hola.[[/D]]", story).single()
+        assertTrue(oldLine.speakerId.isNotBlank())
 
         val candidate = StoryCharacterCatalog.createNew(story, "Ana")!!
-        assertEquals(historicalId, candidate.id)
+        assertEquals(oldLine.speakerId, candidate.id)
 
         val registered = StoryCharacterCatalog.upsert(story, candidate).story!!
         val newLine = splitNarrativeSegments("[[D:Ana]]Aquí estoy.[[/D]]", registered).single()
-        assertEquals(historicalId, newLine.speakerId)
+        assertEquals(oldLine.speakerId, newLine.speakerId)
     }
 
     @Test
