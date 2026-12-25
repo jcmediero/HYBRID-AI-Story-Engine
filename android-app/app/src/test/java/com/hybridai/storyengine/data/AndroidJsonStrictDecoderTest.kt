@@ -51,4 +51,31 @@ class AndroidJsonStrictDecoderTest {
             StoryCharacterJson.decodeStrict(characters)
         }
     }
+    @Test
+    fun strictStoryDecoderRejectsNumericOptionalScalarOnAndroid() {
+        val stories = JSONArray().put(
+            JSONObject()
+                .put("id", "story-1")
+                .put("title", "La historia")
+                .put("premise", 17)
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            PersistedStoryDecoder.decode(stories)
+        }
+    }
+
+    @Test
+    fun strictStoryDecoderRejectsNumericRequiredTitleOnAndroid() {
+        val stories = JSONArray().put(
+            JSONObject()
+                .put("id", "story-1")
+                .put("title", 17)
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            PersistedStoryDecoder.decode(stories)
+        }
+    }
+
 }
