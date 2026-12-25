@@ -6,7 +6,7 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 
 | ID | Lane | Objective | State | Notes / dependency |
 |---|---|---|---|---|
-| P-01 | Persistence | Complete strict-read and no-destructive-overwrite audit | Review | Strict reads/no-overwrite reviewed. Draft PR #150 (dbceaebde34779ce97137ddaf48cc6e35bc6bb99) makes memory-ticket creation and history invalidation fail closed on commit()==false; push 51768778486 and PR 51768792943 both passed JVM tests, ARM64 APK build and artifact upload. Android fault injection and S24 Ultra validation remain open. |
+| P-01 | Persistence | Complete strict-read and no-destructive-overwrite audit | In progress | #150 exact-head CI green; follow-up #151 adds strict nested story-character decoding after audit found malformed roster entries were silently discarded by the tolerant decoder. #151 exact-head push run 51772989540 queued; PR run not yet returned. Android fault injection and S24 Ultra validation remain open. |
 | P-02 | Persistence / QA | Extract persisted-memory decoders for JVM testing and add direct regression coverage | CI | Branch `fix/persistence-decoder-testability`, exact head `1ddd46b9ba120c09cf39b7ab18cfafe870d20be0`. Draft PR #145 against #144. Push run `51652760284` and PR run `51653094710` both passed JVM regression tests, ARM64 debug APK build and artifact upload. No physical-device validation; not Done. |
 | P-03 | Persistence | Audit diagnostic-report read/write failure semantics | CI | Branch `fix/diagnostic-report-fail-closed`, draft PR #146 against #144, exact head `2a1dd50e8ed7c4c4d2ccbe61eabd361676de8816`. Push run `51699818214` and PR run `51699825620` both passed JVM regression tests, ARM64 debug APK build and artifact upload. Artifact ZIP 31,498,443 bytes, SHA-256 `dbb2f1208ec5ec48a4f93f28e8f86a0d5782a03bb441a6c7c6d02045d2f2d6e1`. No device validation; not Done. |
 | P-04 | Persistence | Verify story deletion, tombstones and stale-write ordering | Review | #147 queue terminal-barrier test passed push #51702539367 and PR #51702550381 for `ed783b7d`. #149 exact head `3d903fc294bca1cd66acb14ba86924d95d9e3c6e` passed push #51765505066 and PR #51765510477, including JVM tests, ARM64 APK build and artifact upload. Audit confirms tombstone checks on per-story writes/migrations under `memoryUpdateLock`; however #149's new JVM test tests only the pure ID-membership predicate, not VaultStore/SharedPreferences integration. Crash/power-loss and Android fault injection remain open. #148 superseded/closed, not merged. |
@@ -122,3 +122,12 @@ This is a manually maintained coordination register, not a live GitHub issue tra
 - Review positive for the key invariant: physical confirmation requires unique literal evidence; NPC dialogue, narrator-character/aside and a player movement order alone do not establish physical arrival.
 - Existing tests cover absent/duplicated evidence, NPC/narrator source trust, player movement order, trust levels and category validation.
 - Keep in Review: this is a code/test review, not runtime narrative validation. Persisted malformed-event handling should continue to be tested at the decoder boundary.
+
+
+### P-01 strict nested story-character decoding (2026-12-25)
+- Follow-up draft PR #151: https://github.com/jcmediero/HYBRID-AI-Story-Engine/pull/151
+- Branch fix/persistence-strict-story-character-read, based on #150 exact head dbceaebde34779ce97137ddaf48cc6e35bc6bb99; current head 017a89091cd5a763593905191a6a4808af4d62f1.
+- Audit finding: VaultStore.readStoriesStrict called a tolerant nested decoder that skipped malformed character entries, blank IDs/names, duplicate IDs and conflicting names/aliases. This could make a damaged roster appear valid and allow a later save to overwrite the incomplete view.
+- Added decodeStrict for persisted records while retaining the tolerant helper for compatibility. Missing/null characters remains a valid legacy empty roster; a present malformed array or entry now fails closed. Added JVM tests for valid legacy, non-object entries, duplicate IDs, malformed aliases and name collisions.
+- Exact-head push workflow 51772989540 queued at last check; pull_request workflow not yet returned. Do not copy #150 CI success to this head.
+- No Android SharedPreferences fault injection or S24 Ultra validation.
