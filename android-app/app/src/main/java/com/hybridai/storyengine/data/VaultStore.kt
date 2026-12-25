@@ -388,6 +388,8 @@ class VaultStore(context: Context) {
     }
 
     private fun ensureMessageArchiveLocked(storyId: String) {
+        // Even a read-triggered legacy migration must not recreate data after deletion.
+        ensureStoryNotDeletedLocked(storyId)
         messageArchive.manifest(storyId)?.let {
             // A published manifest is authoritative. Corruption must fail closed;
             // never fall back to an old blob or silently report an empty history.
