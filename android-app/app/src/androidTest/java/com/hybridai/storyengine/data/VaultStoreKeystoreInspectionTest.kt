@@ -26,12 +26,17 @@ import javax.crypto.SecretKey
  */
 @RunWith(AndroidJUnit4::class)
 class VaultStoreKeystoreInspectionTest {
+    companion object {
+        private const val TEST_PREFERENCES_NAME = "hybrid_vault_keystore_inspection_test"
+        private const val TEST_KEY_ALIAS = "hybrid_story_vault_keystore_inspection_test_key"
+    }
+
     private val context: Context
         get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     private val preferences
         get() = context.getSharedPreferences(
-            VaultStorageContract.PREFERENCES_NAME,
+            TEST_PREFERENCES_NAME,
             Context.MODE_PRIVATE
         )
 
@@ -54,7 +59,7 @@ class VaultStoreKeystoreInspectionTest {
         assertTrue(preferences.edit().putString("stories", encoded).commit())
         val before = preferences.all.toMap()
 
-        val result = VaultStore(context).inspectStoryIndexForRecovery()
+        val result = VaultStore(context, TEST_PREFERENCES_NAME, TEST_KEY_ALIAS).inspectStoryIndexForRecovery()
 
         assertTrue(result is StoryIndexVaultInspection.Scanned)
         val report = (result as StoryIndexVaultInspection.Scanned).report
@@ -62,17 +67,17 @@ class VaultStoreKeystoreInspectionTest {
         assertEquals("device-story", report.validStories.single().id)
         assertEquals(before, preferences.all)
         assertEquals(encoded, preferences.getString("stories", null))
-        assertNotNull(loadKeyStore().getKey(VaultStorageContract.KEY_ALIAS, null))
+        assertNotNull(loadKeyStore().getKey(TEST_KEY_ALIAS, null))
     }
 
     @Test
     fun absentAndroidKeystoreKeyIsNotCreatedByInspection() {
         val original = "preserve-this-unreadable-value"
         assertTrue(preferences.edit().putString("stories", original).commit())
-        assertNull(loadKeyStore().getKey(VaultStorageContract.KEY_ALIAS, null))
+        assertNull(loadKeyStore().getKey(TEST_KEY_ALIAS, null))
         val before = preferences.all.toMap()
 
-        val result = VaultStore(context).inspectStoryIndexForRecovery()
+        val result = VaultStore(context, TEST_PREFERENCES_NAME, TEST_KEY_ALIAS).inspectStoryIndexForRecovery()
 
         assertEquals(
             StoryIndexVaultInspection.Unreadable(
@@ -82,7 +87,7 @@ class VaultStoreKeystoreInspectionTest {
         )
         assertEquals(before, preferences.all)
         assertEquals(original, preferences.getString("stories", null))
-        assertNull(loadKeyStore().getKey(VaultStorageContract.KEY_ALIAS, null))
+        assertNull(loadKeyStore().getKey(TEST_KEY_ALIAS, null))
     }
 
     @Test
@@ -95,7 +100,7 @@ class VaultStoreKeystoreInspectionTest {
         assertTrue(preferences.edit().putString("stories", tampered).commit())
         val before = preferences.all.toMap()
 
-        val result = VaultStore(context).inspectStoryIndexForRecovery()
+        val result = VaultStore(context, TEST_PREFERENCES_NAME, TEST_KEY_ALIAS).inspectStoryIndexForRecovery()
 
         assertEquals(
             StoryIndexVaultInspection.Unreadable(
@@ -105,18 +110,18 @@ class VaultStoreKeystoreInspectionTest {
         )
         assertEquals(before, preferences.all)
         assertEquals(tampered, preferences.getString("stories", null))
-        assertNotNull(loadKeyStore().getKey(VaultStorageContract.KEY_ALIAS, null))
+        assertNotNull(loadKeyStore().getKey(TEST_KEY_ALIAS, null))
     }
 
     @Test
     fun missingIndexDoesNotCreateAndroidKeystoreKey() {
-        assertNull(loadKeyStore().getKey(VaultStorageContract.KEY_ALIAS, null))
+        assertNull(loadKeyStore().getKey(TEST_KEY_ALIAS, null))
 
-        val result = VaultStore(context).inspectStoryIndexForRecovery()
+        val result = VaultStore(context, TEST_PREFERENCES_NAME, TEST_KEY_ALIAS).inspectStoryIndexForRecovery()
 
         assertEquals(StoryIndexVaultInspection.Missing, result)
         assertTrue(preferences.all.isEmpty())
-        assertNull(loadKeyStore().getKey(VaultStorageContract.KEY_ALIAS, null))
+        assertNull(loadKeyStore().getKey(TEST_KEY_ALIAS, null))
     }
 
     private fun createVaultKey(): SecretKey {
@@ -126,7 +131,7 @@ class VaultStoreKeystoreInspectionTest {
         )
         generator.init(
             KeyGenParameterSpec.Builder(
-                VaultStorageContract.KEY_ALIAS,
+                TEST_KEY_ALIAS,
                 KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
             )
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -149,8 +154,8 @@ class VaultStoreKeystoreInspectionTest {
 
     private fun deleteVaultKey() {
         val store = loadKeyStore()
-        if (store.containsAlias(VaultStorageContract.KEY_ALIAS)) {
-            store.deleteEntry(VaultStorageContract.KEY_ALIAS)
+        if (store.containsAlias(TEST_KEY_ALIAS)) {
+            store.deleteEntry(TEST_KEY_ALIAS)
         }
     }
 }
