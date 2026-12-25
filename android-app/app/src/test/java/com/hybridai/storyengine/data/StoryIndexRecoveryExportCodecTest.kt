@@ -148,6 +148,31 @@ class StoryIndexRecoveryExportCodecTest {
         assertEquals("VALID", records.getJSONObject(1).getString("status"))
     }
 
+
+    @Test
+    fun exportsUnavailableDuplicateWithoutLosingDuplicateFinding() {
+        val report = StoryIndexRecoveryScanner.scan(
+            JSONArray()
+                .put(JSONObject().put("id", "same").put("title", "Cannot serialize"))
+                .put(JSONObject().put("id", "same").put("title", "Second"))
+        ) { value ->
+            if ((value as? JSONObject)?.optString("title") == "Cannot serialize") null
+            else JSONArray().put(value).toString()?.let { it.substring(1, it.length - 1) }
+        }
+
+        val first = JSONObject(StoryIndexRecoveryExportCodec.encode(report, timestamp))
+            .getJSONArray("records")
+            .getJSONObject(0)
+
+        assertEquals("DUPLICATE_ID", first.getString("status"))
+        assertTrue(first.getBoolean("recordUnavailable"))
+        val findings = first.getJSONArray("findings")
+        assertTrue((0 until findings.length()).map { findings.getString(it) }
+            .contains(StoryIndexRecordFinding.DUPLICATE_ID.name))
+        assertTrue((0 until findings.length()).map { findings.getString(it) }
+            .contains(StoryIndexRecordFinding.UNREPRESENTABLE_VALUE.name))
+    }
+
     @Test
     fun malformedInternalReportFailsClosedInsteadOfDroppingRecord() {
         val scanned = StoryIndexRecoveryScanner.scan(
