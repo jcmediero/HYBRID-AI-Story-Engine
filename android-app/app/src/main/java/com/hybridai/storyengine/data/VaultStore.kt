@@ -110,11 +110,90 @@ internal object VaultStorageContract {
     const val KEY_ALIAS = "hybrid_story_vault_key"
 }
 
-class VaultStore(context: Context) {
-    private val preferences = context.getSharedPreferences(VaultStorageContract.PREFERENCES_NAME, Context.MODE_PRIVATE)
-    private val alias = VaultStorageContract.KEY_ALIAS
+class VaultStore internal constructor(
+    context: Context,
+    preferencesName: String,
+    private val alias: String
+) {
+    /** Preserve the app's public production constructor and storage contract. */
+    constructor(context: Context) : this(
+        context,
+        VaultStorageContract.PREFERENCES_NAME,
+        VaultStorageContract.KEY_ALIAS
+    )
+
+    private val preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
 
     fun readStories(): List<Story> = synchronized(memoryUpdateLock) { readStoriesStrict() }
+
+    /**
+     * Inspect the encrypted story index without triggering legacy ID migration or any write.
+     *
+     * The exact encrypted SharedPreferences value is left untouched for every outcome.
+     * Decryption requires the existing Android Keystore key; inspection never creates one.
+     */
+    internal fun inspectStoryIndexForRecovery(): StoryIndexVaultInspection =
+        inspectStoryIndexForRecovery(::getExistingKey)
+
+    /**
+     * Key-provider seam keeps the production path bound to the existing Android Keystore key,
+     * while allowing the complete read-only inspection pipeline to be tested with a software key.
+     */
+    internal fun inspectStoryIndexForRecovery(
+        existingKeyProvider: () -> SecretKey?
+    ): StoryIndexVaultInspection = synchronized(memoryUpdateLock) {
+        if (!preferences.contains("stories")) {
+            return@synchronized StoryIndexVaultInspection.Missing
+        }
+
+        val encoded = try {
+            preferences.getString("stories", null)
+        } catch (_: ClassCastException) {
+            return@synchronized StoryIndexVaultInspection.Unreadable(
+                StoryIndexVaultInspection.UnreadableReason.STORED_VALUE_TYPE
+            )
+        }
+        if (encoded == null) {
+            return@synchronized StoryIndexVaultInspection.Unreadable(
+                StoryIndexVaultInspection.UnreadableReason.STORED_VALUE_TYPE
+            )
+        }
+
+        val key = try {
+            existingKeyProvider()
+        } catch (_: Exception) {
+            return@synchronized StoryIndexVaultInspection.Unreadable(
+                StoryIndexVaultInspection.UnreadableReason.KEY_UNAVAILABLE
+            )
+        } ?: return@synchronized StoryIndexVaultInspection.Unreadable(
+            StoryIndexVaultInspection.UnreadableReason.KEY_UNAVAILABLE
+        )
+
+        val plaintext = try {
+            decryptWithKey(encoded, key)
+        } catch (_: Exception) {
+            return@synchronized StoryIndexVaultInspection.Unreadable(
+                StoryIndexVaultInspection.UnreadableReason.ENCRYPTED_BLOB
+            )
+        }
+
+        val array = try {
+            JSONArray(plaintext)
+        } catch (_: Exception) {
+            return@synchronized StoryIndexVaultInspection.Unreadable(
+                StoryIndexVaultInspection.UnreadableReason.JSON_DOCUMENT
+            )
+        }
+
+        try {
+            StoryIndexVaultInspection.Scanned(StoryIndexRecoveryScanner.scan(array))
+        } catch (_: Exception) {
+            StoryIndexVaultInspection.Unreadable(
+                StoryIndexVaultInspection.UnreadableReason.RECORD_SCAN
+            )
+        }
+    }
+
 
     /** Strict variant for destructive operations: malformed storage must never look like an empty list. */
     private fun readStoriesStrict(): List<Story> {
@@ -1100,19 +1179,27 @@ class VaultStore(context: Context) {
         return Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
     }
 
-    private fun decrypt(encoded: String): String {
+    private fun decrypt(encoded: String): String =
+        decryptWithKey(encoded, getOrCreateKey())
+
+    internal fun decryptWithKey(encoded: String, key: SecretKey): String {
         val packed = Base64.decode(encoded, Base64.NO_WRAP)
         require(packed.size > 12) { "Datos cifrados incompletos." }
         val iv = packed.copyOfRange(0, 12)
         val encrypted = packed.copyOfRange(12, packed.size)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
         return String(cipher.doFinal(encrypted), StandardCharsets.UTF_8)
     }
 
-    private fun getOrCreateKey(): SecretKey {
+    private fun getExistingKey(): SecretKey? {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(alias, null) as? SecretKey)?.let { return it }
+        return store.getKey(alias, null) as? SecretKey
+    }
+
+    private fun getOrCreateKey(): SecretKey {
+        getExistingKey()?.let { return it }
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(
             KeyGenParameterSpec.Builder(

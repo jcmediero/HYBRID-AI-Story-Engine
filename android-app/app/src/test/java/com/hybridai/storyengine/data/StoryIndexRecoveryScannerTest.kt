@@ -56,6 +56,23 @@ class StoryIndexRecoveryScannerTest {
     }
 
     @Test
+    fun flagsEveryLegacyRecordWithoutIdIndependently() {
+        val source = JSONArray()
+            .put(JSONObject().put("title", "Legacy one"))
+            .put(JSONObject().put("id", " ").put("title", "Legacy two"))
+            .put(JSONObject().put("id", JSONObject.NULL).put("title", "Legacy three"))
+
+        val report = StoryIndexRecoveryScanner.scan(source)
+
+        assertEquals(3, report.needsIdMigrationCount)
+        assertEquals(0, report.validCount)
+        assertEquals(0, report.invalidCount)
+        assertTrue(report.validStories.isEmpty())
+        assertTrue(report.records.all { it.status == StoryIndexRecordStatus.NEEDS_ID_MIGRATION })
+        assertTrue(report.records.all { it.story == null })
+    }
+
+    @Test
     fun marksBlankIdsForMigrationButRejectsWronglyTypedIds() {
         val source = JSONArray()
             .put(JSONObject().put("id", "   ").put("title", "Legacy"))
