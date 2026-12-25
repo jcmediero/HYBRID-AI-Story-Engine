@@ -11,19 +11,35 @@ internal enum class StoryIndexRecordStatus {
 }
 
 /**
+ * Findings are orthogonal: a record can have an identity problem and a schema problem
+ * at the same time. [StoryIndexRecordStatus] remains a compact primary classification
+ * for existing callers; export/recovery decisions must inspect [StoryIndexRecoveryRecord.findings].
+ */
+internal enum class StoryIndexRecordFinding {
+    MISSING_OR_BLANK_ID,
+    DUPLICATE_ID,
+    INVALID_SCHEMA,
+    NON_OBJECT_VALUE
+}
+
+/**
  * A non-mutating inspection result for one element of a decrypted story index.
  *
- * serializedJson is a normalized re-serialization of the parsed JSON value, populated only for
- * quarantined records. It is not byte-for-byte source recovery: parsing has already discarded
- * original whitespace and may normalize representation. Valid records use the decoded Story.
- * Callers must not log serializedJson or persist it as a repair automatically.
+ * parsedJson is a normalized serialization of the parsed JSON value for every record.
+ * It preserves unknown fields that survive Android JSON parsing, but is not byte-exact
+ * and may not preserve duplicate object keys or original whitespace.
+ *
+ * serializedJson remains populated only for quarantined records for compatibility with
+ * existing inspection callers. Callers must never log either serialized representation.
  */
 internal data class StoryIndexRecoveryRecord(
     val index: Int,
     val status: StoryIndexRecordStatus,
     val serializedJson: String? = null,
     val story: Story? = null,
-    val issue: String? = null
+    val issue: String? = null,
+    val findings: Set<StoryIndexRecordFinding> = emptySet(),
+    val parsedJson: String? = null
 )
 
 internal data class StoryIndexRecoveryReport(
@@ -38,11 +54,12 @@ internal data class StoryIndexRecoveryReport(
     val needsIdMigrationCount: Int
         get() = records.count { it.status == StoryIndexRecordStatus.NEEDS_ID_MIGRATION }
 
+    /** Counts schema-invalid records only; duplicate identity is counted separately. */
     val invalidCount: Int
-        get() = records.count {
-            it.status == StoryIndexRecordStatus.INVALID ||
-                it.status == StoryIndexRecordStatus.DUPLICATE_ID
-        }
+        get() = records.count { it.status == StoryIndexRecordStatus.INVALID }
+
+    val duplicateIdCount: Int
+        get() = records.count { it.status == StoryIndexRecordStatus.DUPLICATE_ID }
 }
 
 /**
@@ -57,12 +74,16 @@ internal object StoryIndexRecoveryScanner {
         val rawValues = (0 until array.length()).map { index ->
             val value = array.get(index)
             val objectValue = value as? JSONObject
-            val id = objectValue
+            val idValue = objectValue
                 ?.takeIf { it.has("id") && !it.isNull("id") }
                 ?.get("id")
-                ?.let { it as? String }
-                ?.takeIf { it.isNotBlank() }
-            RawRecord(index, value, objectValue, id)
+            val id = idValue as? String
+            val hasMissingOrBlankId = objectValue != null && when {
+                !objectValue.has("id") || objectValue.isNull("id") -> true
+                idValue is String -> idValue.isBlank()
+                else -> false
+            }
+            RawRecord(index, value, objectValue, id?.takeIf { it.isNotBlank() }, hasMissingOrBlankId)
         }
 
         val duplicateIds = rawValues
@@ -72,56 +93,79 @@ internal object StoryIndexRecoveryScanner {
             .keys
 
         val records = rawValues.map { raw ->
-            when {
-                raw.objectValue == null -> StoryIndexRecoveryRecord(
-                    index = raw.index,
-                    status = StoryIndexRecordStatus.INVALID,
-                    serializedJson = serializeJsonValue(raw.value),
-                    issue = "La entrada no es un objeto JSON."
-                )
-
-                raw.id != null && raw.id in duplicateIds -> StoryIndexRecoveryRecord(
-                    index = raw.index,
-                    status = StoryIndexRecordStatus.DUPLICATE_ID,
-                    serializedJson = serializeJsonValue(raw.value),
-                    issue = "El identificador de historia está duplicado; no se elige ningún registro."
-                )
-
-                else -> decodeRecord(raw)
-            }
+            inspectRecord(raw, raw.id != null && raw.id in duplicateIds)
         }
 
         return StoryIndexRecoveryReport(records)
     }
 
-    private fun decodeRecord(raw: RawRecord): StoryIndexRecoveryRecord {
+    private fun inspectRecord(
+        raw: RawRecord,
+        hasDuplicateId: Boolean
+    ): StoryIndexRecoveryRecord {
+        val parsedJson = serializeJsonValue(raw.value)
+        val findings = linkedSetOf<StoryIndexRecordFinding>()
+
+        if (raw.objectValue == null) {
+            findings += StoryIndexRecordFinding.NON_OBJECT_VALUE
+            return StoryIndexRecoveryRecord(
+                index = raw.index,
+                status = StoryIndexRecordStatus.INVALID,
+                serializedJson = parsedJson,
+                issue = "La entrada no es un objeto JSON.",
+                findings = findings,
+                parsedJson = parsedJson
+            )
+        }
+
+        if (raw.hasMissingOrBlankId) {
+            findings += StoryIndexRecordFinding.MISSING_OR_BLANK_ID
+        }
+        if (hasDuplicateId) {
+            findings += StoryIndexRecordFinding.DUPLICATE_ID
+        }
+
         return try {
             val decoded = PersistedStoryDecoder.decode(
                 JSONArray().put(raw.objectValue),
                 generateMissingIds = false
             )
-            if (decoded.requiresIdMigration) {
-                StoryIndexRecoveryRecord(
-                    index = raw.index,
-                    status = StoryIndexRecordStatus.NEEDS_ID_MIGRATION,
-                    serializedJson = serializeJsonValue(raw.value),
-                    issue = "El registro necesita un identificador estable antes de poder recuperarse."
-                )
-            } else {
-                StoryIndexRecoveryRecord(
-                    index = raw.index,
-                    status = StoryIndexRecordStatus.VALID,
-                    story = decoded.stories.single()
-                )
+            val status = when {
+                hasDuplicateId -> StoryIndexRecordStatus.DUPLICATE_ID
+                decoded.requiresIdMigration -> StoryIndexRecordStatus.NEEDS_ID_MIGRATION
+                else -> StoryIndexRecordStatus.VALID
             }
-        } catch (exception: Exception) {
             StoryIndexRecoveryRecord(
                 index = raw.index,
-                status = StoryIndexRecordStatus.INVALID,
-                serializedJson = serializeJsonValue(raw.value),
-                // Exception messages from platform JSON parsers can embed user-controlled
-                // values. Keep the report safe to display without leaking story content.
-                issue = "El registro no supera la validación estricta."
+                status = status,
+                serializedJson = if (status == StoryIndexRecordStatus.VALID) null else parsedJson,
+                // Ambiguous IDs must never be exposed as usable stories.
+                story = decoded.stories.single().takeIf { status == StoryIndexRecordStatus.VALID },
+                issue = when (status) {
+                    StoryIndexRecordStatus.VALID -> null
+                    StoryIndexRecordStatus.NEEDS_ID_MIGRATION ->
+                        "El registro necesita un identificador estable antes de poder recuperarse."
+                    StoryIndexRecordStatus.DUPLICATE_ID ->
+                        "El identificador de historia está duplicado; no se elige ningún registro."
+                    StoryIndexRecordStatus.INVALID -> "El registro no supera la validación estricta."
+                },
+                findings = findings,
+                parsedJson = parsedJson
+            )
+        } catch (exception: Exception) {
+            findings += StoryIndexRecordFinding.INVALID_SCHEMA
+            val status = if (hasDuplicateId) {
+                StoryIndexRecordStatus.DUPLICATE_ID
+            } else {
+                StoryIndexRecordStatus.INVALID
+            }
+            StoryIndexRecoveryRecord(
+                index = raw.index,
+                status = status,
+                serializedJson = parsedJson,
+                issue = "El registro no supera la validación estricta.",
+                findings = findings,
+                parsedJson = parsedJson
             )
         }
     }
@@ -139,6 +183,7 @@ internal object StoryIndexRecoveryScanner {
         val index: Int,
         val value: Any?,
         val objectValue: JSONObject?,
-        val id: String?
+        val id: String?,
+        val hasMissingOrBlankId: Boolean
     )
 }
