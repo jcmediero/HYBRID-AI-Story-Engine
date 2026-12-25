@@ -6,7 +6,7 @@ This document specifies Stage C, the first user-facing recovery operation, on to
 
 This stage is **export only**. It must not repair, migrate, replace, delete, or rewrite the encrypted `stories` preference. It must not be wired to automatic startup recovery. It does not attempt to export unrelated preferences, Android Keystore keys, model files, logs, or diagnostics.
 
-The export is a user-controlled plaintext recovery package. It can contain private story content. The UI must make that fact explicit before the user creates the file.
+The export is a user-controlled plaintext recovery package. It can contain private story metadata and character data. **It does not include chat messages, message chunks, or the separate story-memory documents in this first version.** It is therefore not a complete story backup and must never be described as one. The UI and JSON manifest must state these exclusions prominently and warn users not to uninstall, clear app data, or otherwise remove the app while relying on this export to preserve conversations. The app manifest currently sets `allowBackup=false`; this export must not imply Android backup covers the omitted data.
 
 ## Preconditions
 
@@ -14,7 +14,7 @@ The export is a user-controlled plaintext recovery package. It can contain priva
 2. The app runs `VaultStore.inspectStoryIndexForRecovery()` and receives `Scanned`.
 3. `Missing` and `Unreadable` are distinct outcomes. Neither may be represented as an empty successful export.
 4. The inspection report is held only for the current operation. Do not cache it in preferences, logs, analytics, crash reports, or routine diagnostics.
-5. The user chooses the destination through Android's Storage Access Framework (for example, `ACTION_CREATE_DOCUMENT`). Do not request broad storage permission and do not write to an app-chosen public path.
+5. The user chooses the destination through Android's Storage Access Framework (for example, `ACTION_CREATE_DOCUMENT`). Do not request broad storage permission and do not write to an app-chosen public path. `ACTION_CREATE_DOCUMENT` may create an empty destination document as part of returning the URI, before the app writes any bytes.
 
 ## Export format
 
@@ -31,7 +31,7 @@ Suggested top-level shape:
   "source": {
     "kind": "encrypted-vault-story-index",
     "wasModified": false,
-    "originalEncryptedValueIncluded": false
+    "originalEncryptedValueIncluded": false,\n    "includedData": ["story-index-metadata", "story-character-catalog"],\n    "excludedData": ["chat-messages", "message-chunks", "story-memory", "segmented-memory", "narrative-memory", "personality-memory", "activity-log", "diagnostics"]
   },
   "summary": {
     "recordCount": 0,
@@ -75,12 +75,12 @@ The exact encrypted SharedPreferences string remains the authoritative source sn
 
 ## Privacy and security requirements
 
-- Show a clear confirmation immediately before export: the file may contain complete story text and character data, and the chosen destination may be outside the app's private storage.
-- Never send export data over a network. No cloud API, analytics, telemetry, or external provider is involved.
+- Show a clear confirmation immediately before export: the file contains readable story metadata and character data, but does not contain conversations or narrative-memory documents. The chosen destination may be outside the app's private storage. Require fresh app authentication immediately before exporting plaintext if the app's existing unlock session is not sufficiently recent.
+- The app itself must not upload or transmit export data and must not invoke a cloud API, analytics, telemetry, or external export service. However, the user may select a document provider such as Drive whose own app/service synchronizes the chosen document. Warn that destination-provider behavior is outside the app's control; do not promise that selecting a destination is offline.
 - Do not include API keys, model configuration secrets, Keystore material, unrelated preferences, activity logs, or diagnostic reports.
 - Do not log serialized story content, output JSON, destination URI, or exception messages that may contain user data.
 - User-facing failures must use generic messages. Keep technical causes in non-sensitive internal classifications only.
-- Do not silently overwrite an existing user document. Let the Storage Access Framework's create-document flow handle naming and destination selection.
+- Do not silently overwrite an existing user document. Let the Storage Access Framework's create-document flow handle naming and destination selection. Use a generic suggested filename that contains no story title, character name, or other user content.
 - Do not claim that a successful write is a restorable backup. The file is an inspection/recovery export, not an import or repair format.
 
 ## Writing and failure semantics
@@ -138,7 +138,7 @@ For `Missing`, explain that there is no story index to export. For `Unreadable`,
 
 ## Explicit non-goals
 
-- Importing an export.
+- Importing an export.\n- Claiming this metadata export preserves chat messages or narrative-memory documents.
 - Generating replacement IDs.
 - Resolving duplicate IDs.
 - Automatically discarding invalid records.
