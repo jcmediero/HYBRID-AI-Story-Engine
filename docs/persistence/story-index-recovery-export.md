@@ -130,7 +130,7 @@ For `Missing`, explain that there is no story index to export. For `Unreadable`,
 - Duplicate-ID detection is exact-string matching in the current scanner. IDs with leading/trailing whitespace are not trimmed or silently normalized.
 - Records may carry multiple findings (for example, duplicate identity and malformed schema) without one masking the other. `UNREPRESENTABLE_VALUE` is an explicit content-fidelity finding; it prevents a record from being exported as a usable JSON value.
 - Duplicate JSON object keys may already be lost during Android JSON parsing; the export must explicitly disclose this fidelity limitation.
-- A single unrepresentable value cannot abort the entire scan or disappear without `UNREPRESENTABLE_VALUE` and `recordUnavailable: true`; neighbouring records remain independently classified.
+- If a value has already been materialized in the parsed array but cannot be serialized, it cannot abort the entire scan or disappear without `UNREPRESENTABLE_VALUE` and `recordUnavailable: true`; neighbouring records remain independently classified. Values rejected by Android's parser before materialization are whole-document failures and are not eligible for per-record salvage.
 - Malformed internal report data fails closed rather than silently dropping a record.
 - The source-fidelity disclosure explicitly marks the export as non-byte-exact and warns about duplicate object-key loss.
 - Export serialization does not mutate the report or source objects.
