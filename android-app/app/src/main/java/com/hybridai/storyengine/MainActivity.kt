@@ -108,52 +108,73 @@ class MainActivity : FragmentActivity() {
                     var exportConsentOpen by remember { mutableStateOf(false) }
                     var migrationConsentOpen by remember { mutableStateOf(false) }
                     var exportInProgress by remember { mutableStateOf(false) }
-                    var pendingExportPayload by remember { mutableStateOf<String?>(null) }
                     val documentWriter = remember(context.applicationContext) {
                         StoryIndexRecoveryDocumentWriter.forContext(context.applicationContext)
                     }
                     val createDocumentLauncher = rememberLauncherForActivityResult(
                         ActivityResultContracts.CreateDocument("application/json")
                     ) { uri ->
-                        val payload = pendingExportPayload
-                        pendingExportPayload = null
                         if (uri == null) {
                             exportInProgress = false
                             Toast.makeText(context, "Exportación cancelada. La bóveda no se ha modificado.", Toast.LENGTH_SHORT).show()
-                        } else if (payload == null) {
-                            exportInProgress = false
-                            Toast.makeText(
-                                context,
-                                "No se pudo recuperar el contenido de la exportación. El selector podría haber creado un documento vacío; revísalo o elimínalo manualmente. La bóveda original no se ha modificado.",
-                                Toast.LENGTH_LONG
-                            ).show()
                         } else {
-                            lifecycleScope.launch(Dispatchers.IO) {
-                                val result = documentWriter.write(uri, payload)
-                                withContext(Dispatchers.Main.immediate) {
-                                    exportInProgress = false
-                                    when (result) {
-                                        StoryIndexRecoveryDocumentWriter.Result.Verified ->
+                            // Do not keep plaintext story metadata while the external picker is open.
+                            // Re-authenticate and inspect the current encrypted index only after a URI is returned.
+                            authenticate(
+                                onAuthenticated = {
+                                    lifecycleScope.launch {
+                                        val payloadResult = runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                val report = (vault.inspectStoryIndexForRecovery()
+                                                    as? StoryIndexVaultInspection.Scanned)?.report
+                                                    ?: throw IllegalStateException("El índice ya no está disponible para exportación.")
+                                                StoryIndexRecoveryExportCodec.encode(report, Instant.now().toString())
+                                            }
+                                        }
+                                        payloadResult.onSuccess { payload ->
+                                            val result = withContext(Dispatchers.IO) {
+                                                documentWriter.write(uri, payload)
+                                            }
+                                            exportInProgress = false
+                                            when (result) {
+                                                StoryIndexRecoveryDocumentWriter.Result.Verified ->
+                                                    Toast.makeText(
+                                                        context,
+                                                        "Inspección escrita y verificada al reabrir el documento. No incluye conversaciones ni memorias; no es una copia completa.",
+                                                        Toast.LENGTH_LONG
+                                                    ).show()
+                                                StoryIndexRecoveryDocumentWriter.Result.AcceptedUnverified ->
+                                                    Toast.makeText(
+                                                        context,
+                                                        "El proveedor aceptó la escritura, pero no permitió verificar el documento al reabrirlo. No incluye conversaciones ni memorias; no es una copia completa.",
+                                                        Toast.LENGTH_LONG
+                                                    ).show()
+                                                StoryIndexRecoveryDocumentWriter.Result.Failed ->
+                                                    Toast.makeText(
+                                                        context,
+                                                        "No se completó o verificó la exportación. El proveedor podría haber creado un archivo vacío o parcial; revísalo o elimínalo manualmente. La bóveda original no se modificó.",
+                                                        Toast.LENGTH_LONG
+                                                    ).show()
+                                            }
+                                        }.onFailure {
+                                            exportInProgress = false
                                             Toast.makeText(
                                                 context,
-                                                "Inspección escrita y verificada al reabrir el documento. No incluye conversaciones ni memorias; no es una copia completa.",
+                                                "No se pudo preparar la exportación tras volver a inspeccionar la bóveda. El documento elegido podría estar vacío; revísalo o elimínalo manualmente. La bóveda original no se modificó.",
                                                 Toast.LENGTH_LONG
                                             ).show()
-                                        StoryIndexRecoveryDocumentWriter.Result.AcceptedUnverified ->
-                                            Toast.makeText(
-                                                context,
-                                                "El proveedor aceptó la escritura, pero no permitió verificar el documento al reabrirlo. No incluye conversaciones ni memorias; no es una copia completa.",
-                                                Toast.LENGTH_LONG
-                                            ).show()
-                                        StoryIndexRecoveryDocumentWriter.Result.Failed ->
-                                            Toast.makeText(
-                                                context,
-                                                "No se completó o verificó la exportación. El proveedor podría haber creado un archivo vacío o parcial; revísalo o elimínalo manualmente. La bóveda original no se modificó.",
-                                                Toast.LENGTH_LONG
-                                            ).show()
+                                        }
                                     }
+                                },
+                                onAuthenticationError = {
+                                    exportInProgress = false
+                                    Toast.makeText(
+                                        context,
+                                        "No se confirmó la exportación. El selector podría haber creado un documento vacío; revísalo o elimínalo manualmente. La bóveda original no se modificó.",
+                                        Toast.LENGTH_LONG
+                                    ).show()
                                 }
-                            }
+                            )
                         }
                     }
 
@@ -175,7 +196,6 @@ class MainActivity : FragmentActivity() {
                             exportConsentOpen = false
                             migrationConsentOpen = false
                             exportInProgress = false
-                            pendingExportPayload = null
                         }
                     }
 
@@ -261,37 +281,20 @@ class MainActivity : FragmentActivity() {
                                 TextButton(
                                     onClick = {
                                         exportConsentOpen = false
-                                        authenticate {
-                                            val report = (inspection as? StoryIndexVaultInspection.Scanned)?.report
-                                            if (report == null) {
-                                                Toast.makeText(context, "La inspección ya no está disponible. Vuelve a intentarlo.", Toast.LENGTH_LONG).show()
-                                            } else {
-                                                runCatching {
-                                                    StoryIndexRecoveryExportCodec.encode(report, Instant.now().toString())
-                                                }.onSuccess { payload ->
-                                                    pendingExportPayload = payload
-                                                    exportInProgress = true
-                                                    runCatching {
-                                                        createDocumentLauncher.launch("hybrid-ai-story-index-recovery.json")
-                                                    }.onFailure {
-                                                        pendingExportPayload = null
-                                                        exportInProgress = false
-                                                        Toast.makeText(
-                                                            context,
-                                                            "No se pudo abrir el selector de documentos. La bóveda no se modificó.",
-                                                            Toast.LENGTH_LONG
-                                                        ).show()
-                                                    }
-                                                }.onFailure {
-                                                    exportInProgress = false
-                                                    pendingExportPayload = null
-                                                    Toast.makeText(context, "No se pudo preparar el archivo de inspección. La bóveda no se modificó.", Toast.LENGTH_LONG).show()
-                                                }
-                                            }
+                                        exportInProgress = true
+                                        runCatching {
+                                            createDocumentLauncher.launch("hybrid-ai-story-index-recovery.json")
+                                        }.onFailure {
+                                            exportInProgress = false
+                                            Toast.makeText(
+                                                context,
+                                                "No se pudo abrir el selector de documentos. La bóveda no se modificó.",
+                                                Toast.LENGTH_LONG
+                                            ).show()
                                         }
                                     },
                                     enabled = !exportInProgress
-                                ) { Text("Autenticar y elegir destino") }
+                                ) { Text("Elegir destino y autenticar") }
                             },
                             dismissButton = {
                                 TextButton(onClick = { exportConsentOpen = false }) { Text("Cancelar") }
@@ -303,13 +306,17 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun authenticate(onAuthenticated: (() -> Unit)? = null) {
+    private fun authenticate(
+        onAuthenticated: (() -> Unit)? = null,
+        onAuthenticationError: (() -> Unit)? = null
+    ) {
         val manager = BiometricManager.from(this)
         val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
             BiometricManager.Authenticators.DEVICE_CREDENTIAL
         if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
             if (onAuthenticated != null) {
                 Toast.makeText(this, "No se puede confirmar la autenticación en este momento.", Toast.LENGTH_LONG).show()
+                onAuthenticationError?.invoke()
             }
             return
         }
@@ -318,6 +325,10 @@ class MainActivity : FragmentActivity() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     unlocked = true
                     onAuthenticated?.invoke()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    if (onAuthenticated != null) onAuthenticationError?.invoke()
                 }
             })
         val info = BiometricPrompt.PromptInfo.Builder()
