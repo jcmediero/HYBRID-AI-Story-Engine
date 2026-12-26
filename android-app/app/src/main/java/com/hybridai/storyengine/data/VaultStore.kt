@@ -263,8 +263,16 @@ class VaultStore internal constructor(
             val encrypted = encrypt(migratedJson)
             val committed = migrationCommitOverride?.invoke(encrypted)
                 ?: preferences.edit().putString("stories", encrypted).commit()
-            check(committed) {
-                "No se pudo confirmar la migración duradera de los identificadores de historias."
+            if (!committed) {
+                // SharedPreferences updates its in-memory map before disk I/O. A failed
+                // commit can therefore expose the migrated value to a retry in this process.
+                // Restore the original encrypted source in memory and queue its disk rewrite
+                // before propagating failure; never let a retry mistake an unpersisted
+                // migration for a completed one.
+                preferences.edit().putString("stories", encoded).apply()
+                throw IllegalStateException(
+                    "No se pudo confirmar la migración duradera de los identificadores de historias."
+                )
             }
         }
         return StoryDeletionProjection.excludingDeleted(migrated, deletedIds)
