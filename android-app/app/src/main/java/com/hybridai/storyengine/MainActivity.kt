@@ -116,6 +116,7 @@ class MainActivity : FragmentActivity() {
                     ) { uri ->
                         if (uri == null) {
                             exportInProgress = false
+                            inspectionAttempt += 1
                             Toast.makeText(context, "Exportación cancelada. La bóveda no se ha modificado.", Toast.LENGTH_SHORT).show()
                         } else {
                             // Do not keep plaintext story metadata while the external picker is open.
@@ -132,6 +133,7 @@ class MainActivity : FragmentActivity() {
                                         }
                                         withContext(Dispatchers.Main.immediate) {
                                             exportInProgress = false
+                                            inspectionAttempt += 1
                                             exportResult.onSuccess { result ->
                                                 when (result) {
                                                     StoryIndexRecoveryDocumentWriter.Result.Verified ->
@@ -165,6 +167,7 @@ class MainActivity : FragmentActivity() {
                                 },
                                 onAuthenticationError = {
                                     exportInProgress = false
+                                    inspectionAttempt += 1
                                     Toast.makeText(
                                         context,
                                         "No se confirmó la exportación. El selector podría haber creado un documento vacío; revísalo o elimínalo manualmente. La bóveda original no se modificó.",
@@ -279,10 +282,14 @@ class MainActivity : FragmentActivity() {
                                     onClick = {
                                         exportConsentOpen = false
                                         exportInProgress = true
+                                        // The inspection report contains parsed plaintext story metadata.
+                                        // Drop it before opening the external document picker.
+                                        inspection = null
                                         runCatching {
                                             createDocumentLauncher.launch("hybrid-ai-story-index-recovery.json")
                                         }.onFailure {
                                             exportInProgress = false
+                                            inspectionAttempt += 1
                                             Toast.makeText(
                                                 context,
                                                 "No se pudo abrir el selector de documentos. La bóveda no se modificó.",
