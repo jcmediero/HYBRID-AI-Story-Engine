@@ -122,7 +122,11 @@ class MainActivity : FragmentActivity() {
                             Toast.makeText(context, "Exportación cancelada. La bóveda no se ha modificado.", Toast.LENGTH_SHORT).show()
                         } else if (payload == null) {
                             exportInProgress = false
-                            Toast.makeText(context, "No se pudo preparar la exportación. La bóveda no se ha modificado.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(
+                                context,
+                                "No se pudo recuperar el contenido de la exportación. El selector podría haber creado un documento vacío; revísalo o elimínalo manualmente. La bóveda original no se ha modificado.",
+                                Toast.LENGTH_LONG
+                            ).show()
                         } else {
                             lifecycleScope.launch(Dispatchers.IO) {
                                 val result = documentWriter.write(uri, payload)
