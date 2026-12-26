@@ -269,9 +269,14 @@ class VaultStore internal constructor(
                 // Restore the original encrypted source in memory and queue its disk rewrite
                 // before propagating failure; never let a retry mistake an unpersisted
                 // migration for a completed one.
-                preferences.edit().putString("stories", encoded).apply()
+                val restored = preferences.edit().putString("stories", encoded).commit()
+                if (!restored) {
+                    throw IllegalStateException(
+                        "Falló la migración y tampoco se pudo confirmar la restauración duradera del índice original."
+                    )
+                }
                 throw IllegalStateException(
-                    "No se pudo confirmar la migración duradera de los identificadores de historias."
+                    "No se pudo confirmar la migración duradera de los identificadores de historias; se restauró el índice original."
                 )
             }
         }
