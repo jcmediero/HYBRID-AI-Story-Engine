@@ -149,7 +149,7 @@ class AndroidVaultStoreStoryIndexInspectionTest {
         val encoded = encryptForTest("""[{"id":"story-1","title":"Valid"}]""", aesKey)
         preferences.edit().putString("stories", encoded).commit()
         val before = preferences.all.toMap()
-        val incompatibleKey = SecretKeySpec(ByteArray(32) { (it + 6).toByte() }, "HmacSHA256")
+        val incompatibleKey = SecretKeySpec(ByteArray(15) { (it + 6).toByte() }, "AES")
 
         val result = VaultStore(context).inspectStoryIndexForRecovery { incompatibleKey }
 
