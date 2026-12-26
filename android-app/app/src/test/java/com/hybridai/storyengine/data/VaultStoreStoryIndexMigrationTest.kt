@@ -113,7 +113,11 @@ class VaultStoreStoryIndexMigrationTest {
             alias = "unused-test-alias",
             encryptOverride = { it },
             decryptOverride = { it },
-            migrationCommitOverride = { false }
+            migrationCommitOverride = { attemptedValue ->
+                // Model SharedPreferences' in-memory update before a failed disk commit.
+                preferences.edit().putString("stories", attemptedValue).apply()
+                false
+            }
         )
 
         assertThrows(IllegalStateException::class.java) {
