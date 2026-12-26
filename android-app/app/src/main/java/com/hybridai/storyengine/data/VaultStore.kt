@@ -121,7 +121,9 @@ class VaultStore internal constructor(
     preferencesName: String,
     private val alias: String,
     private val encryptOverride: ((String) -> String)? = null,
-    private val decryptOverride: ((String) -> String)? = null
+    private val decryptOverride: ((String) -> String)? = null,
+    /** Test seam for verifying fail-closed behavior when the migration commit is rejected. */
+    private val migrationCommitOverride: ((String) -> Boolean)? = null
 ) {
     /** Preserve the app's public production constructor and storage contract. */
     constructor(context: Context) : this(
@@ -179,9 +181,33 @@ class VaultStore internal constructor(
 
         val plaintext = try {
             decryptWithKey(encoded, key)
-        } catch (_: Exception) {
+        } catch (_: IllegalArgumentException) {
+            // Invalid Base64 or a payload too short to contain the GCM IV and tag.
             return@synchronized StoryIndexVaultInspection.Unreadable(
                 StoryIndexVaultInspection.UnreadableReason.ENCRYPTED_BLOB
+            )
+        } catch (_: BadPaddingException) {
+            // Includes AEADBadTagException: authentication failed for this ciphertext.
+            return@synchronized StoryIndexVaultInspection.Unreadable(
+                StoryIndexVaultInspection.UnreadableReason.ENCRYPTED_BLOB
+            )
+        } catch (_: IllegalBlockSizeException) {
+            return@synchronized StoryIndexVaultInspection.Unreadable(
+                StoryIndexVaultInspection.UnreadableReason.ENCRYPTED_BLOB
+            )
+        } catch (_: GeneralSecurityException) {
+            // Cipher/provider/key initialization failures are not evidence of corrupt data.
+            return@synchronized StoryIndexVaultInspection.Unreadable(
+                StoryIndexVaultInspection.UnreadableReason.KEY_UNAVAILABLE
+            )
+        } catch (_: java.security.ProviderException) {
+            return@synchronized StoryIndexVaultInspection.Unreadable(
+                StoryIndexVaultInspection.UnreadableReason.KEY_UNAVAILABLE
+            )
+        } catch (_: Exception) {
+            // Unknown crypto-path failures must not be mislabeled as authenticated corruption.
+            return@synchronized StoryIndexVaultInspection.Unreadable(
+                StoryIndexVaultInspection.UnreadableReason.KEY_UNAVAILABLE
             )
         }
 
@@ -233,7 +259,9 @@ class VaultStore internal constructor(
                 deletedStoryIds = deletedIds
             )
             val encrypted = encrypt(migratedJson)
-            check(preferences.edit().putString("stories", encrypted).commit()) {
+            val committed = migrationCommitOverride?.invoke(encrypted)
+                ?: preferences.edit().putString("stories", encrypted).commit()
+            check(committed) {
                 "No se pudo confirmar la migración duradera de los identificadores de historias."
             }
         }
