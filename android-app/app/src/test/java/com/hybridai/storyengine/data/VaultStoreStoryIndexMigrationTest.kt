@@ -7,6 +7,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -100,6 +101,25 @@ class VaultStoreStoryIndexMigrationTest {
             persisted.getJSONObject(it).getString("id") == "deleted-3"
         })
         assertEquals(setOf("deleted-3"), preferences.getStringSet("deleted_story_ids", emptySet()))
+    }
+
+    @Test
+    fun rejectedMigrationCommitPropagatesAndPreservesOriginalIndex() {
+        val original = """[{"id":" ","title":"Legacy","future":{"keep":true}}]"""
+        preferences.edit().putString("stories", original).commit()
+        val rejectingVault = VaultStore(
+            context = context,
+            preferencesName = preferencesName,
+            alias = "unused-test-alias",
+            encryptOverride = { it },
+            decryptOverride = { it },
+            migrationCommitOverride = { false }
+        )
+
+        assertThrows(IllegalStateException::class.java) {
+            rejectingVault.readStories()
+        }
+        assertEquals(original, preferences.getString("stories", null))
     }
 
     @Test
