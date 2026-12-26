@@ -192,8 +192,10 @@ class VaultStore internal constructor(
                 StoryIndexVaultInspection.UnreadableReason.ENCRYPTED_BLOB
             )
         } catch (_: IllegalBlockSizeException) {
+            // Some Android Keystore/provider failures surface during doFinal as
+            // IllegalBlockSizeException. Do not label these as authenticated corruption.
             return@synchronized StoryIndexVaultInspection.Unreadable(
-                StoryIndexVaultInspection.UnreadableReason.ENCRYPTED_BLOB
+                StoryIndexVaultInspection.UnreadableReason.KEY_UNAVAILABLE
             )
         } catch (_: GeneralSecurityException) {
             // Cipher/provider/key initialization failures are not evidence of corrupt data.
@@ -306,11 +308,82 @@ class VaultStore internal constructor(
         return encrypt(array.toString())
     }
 
+    /**
+     * Re-encode known fields while carrying forward unknown fields from the current source
+     * document. This must be used for ordinary list writes and deletion as well as ID migration:
+     * otherwise the first later edit would erase forward-compatible metadata.
+     */
+    private fun encodeStoriesPreservingUnknownFields(stories: List<Story>): String {
+        val source = preferences.getString("stories", null)?.let { JSONArray(decrypt(it)) }
+        val sourceById = buildMap<String, JSONObject> {
+            if (source != null) {
+                for (index in 0 until source.length()) {
+                    val record = source.getJSONObject(index)
+                    val id = record.opt("id") as? String ?: continue
+                    if (id.isNotBlank()) put(id, record)
+                }
+            }
+        }
+
+        val output = JSONArray()
+        stories.forEach { story ->
+            val record = sourceById[story.id]?.let { JSONObject(it.toString()) } ?: JSONObject()
+            record.put("id", story.id)
+                .put("title", story.title)
+                .put("premise", story.premise)
+                .put("characterName", story.characterName)
+                .put("characterDescription", story.characterDescription)
+                .put("characterBackground", story.characterBackground)
+                .put("storyline", story.storyline)
+                .put("narratorStyleProfile", story.narratorStyleProfile)
+                .put("narratorTone", story.narratorTone)
+                .put("narratorIntensity", story.narratorIntensity)
+                .put("narratorPresenceMode", story.narratorPresenceMode)
+                .put("narratorPresencePersona", story.narratorPresencePersona)
+                .put("narratorFourthWall", story.narratorFourthWall)
+                .put("narratorCharacterName", story.narratorCharacterName)
+                .put("narratorCharacterDescription", story.narratorCharacterDescription)
+                .put("characters", encodeCharactersPreservingUnknownFields(
+                    story.characters,
+                    record.optJSONArray("characters")
+                ))
+            output.put(record)
+        }
+        return encrypt(output.toString())
+    }
+
+    private fun encodeCharactersPreservingUnknownFields(
+        characters: List<StoryCharacter>,
+        source: JSONArray?
+    ): JSONArray {
+        val sourceById = buildMap<String, JSONObject> {
+            if (source != null) {
+                for (index in 0 until source.length()) {
+                    val record = source.optJSONObject(index) ?: continue
+                    val id = record.opt("id") as? String ?: continue
+                    if (id.isNotBlank()) put(id, record)
+                }
+            }
+        }
+        return JSONArray().apply {
+            characters.forEach { character ->
+                val canonical = StoryCharacterJson.encode(listOf(character)).getJSONObject(0)
+                val record = sourceById[character.id]?.let { JSONObject(it.toString()) } ?: JSONObject()
+                val keys = canonical.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    record.put(key, canonical.get(key))
+                }
+                put(record)
+            }
+        }
+    }
+
     private fun persistStories(stories: List<Story>): List<Story> {
         // A stale UI snapshot must never resurrect a story after its deletion.
         val deletedIds = preferences.getStringSet("deleted_story_ids", emptySet()).orEmpty().toSet()
         val persistedStories = StoryDeletionProjection.excludingDeleted(stories, deletedIds)
-        preferences.edit().putString("stories", encodeStories(persistedStories)).apply()
+        preferences.edit().putString("stories", encodeStoriesPreservingUnknownFields(persistedStories)).apply()
         return persistedStories
     }
 
@@ -333,7 +406,7 @@ class VaultStore internal constructor(
         val invalidatedGeneration = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId)).first.generation
         val editor = preferences.edit()
             .putStringSet("deleted_story_ids", deletedIds)
-            .putString("stories", encodeStories(remainingStories))
+.putString("stories", encodeStoriesPreservingUnknownFields(remainingStories))
             .putLong("memory_update_generation_$storyId", invalidatedGeneration)
             .remove("messages_$storyId")
             .remove("messages_manifest_$storyId")
