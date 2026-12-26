@@ -218,10 +218,20 @@ class VaultStore internal constructor(
         val array = JSONArray(json)
         val decoded = PersistedStoryDecoder.decode(array)
         val migrated = decoded.stories
-        if (decoded.requiresIdMigration) {
-            persistStories(migrated)
-        }
         val deletedIds = preferences.getStringSet("deleted_story_ids", emptySet()).orEmpty().toSet()
+        if (decoded.requiresIdMigration) {
+            // Migrate only the missing IDs in the parsed source document. Re-encoding
+            // from Story would silently discard fields introduced by newer app versions.
+            val migratedJson = StoryIndexMigration.encodePreservingUnknownFields(
+                source = array,
+                migratedStories = migrated,
+                deletedStoryIds = deletedIds
+            )
+            val encrypted = encrypt(migratedJson)
+            check(preferences.edit().putString("stories", encrypted).commit()) {
+                "No se pudo confirmar la migración duradera de los identificadores de historias."
+            }
+        }
         return StoryDeletionProjection.excludingDeleted(migrated, deletedIds)
     }
 
