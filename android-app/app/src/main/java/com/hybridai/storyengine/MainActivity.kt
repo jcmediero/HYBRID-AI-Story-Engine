@@ -108,6 +108,7 @@ class MainActivity : FragmentActivity() {
                     var exportConsentOpen by remember { mutableStateOf(false) }
                     var migrationConsentOpen by remember { mutableStateOf(false) }
                     var exportInProgress by remember { mutableStateOf(false) }
+                    var launchExportPicker by remember { mutableStateOf(false) }
                     val documentWriter = remember(context.applicationContext) {
                         StoryIndexRecoveryDocumentWriter.forContext(context.applicationContext)
                     }
@@ -199,6 +200,23 @@ class MainActivity : FragmentActivity() {
                         }
                     }
 
+                    LaunchedEffect(launchExportPicker) {
+                        if (launchExportPicker) {
+                            launchExportPicker = false
+                            runCatching {
+                                createDocumentLauncher.launch("hybrid-ai-story-index-recovery.json")
+                            }.onFailure {
+                                exportInProgress = false
+                                inspectionAttempt += 1
+                                Toast.makeText(
+                                    context,
+                                    "No se pudo abrir el selector de documentos. La bóveda no se modificó.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    }
+
                     if (!unlocked) {
                         LockedScreen { authenticate() }
                     } else {
@@ -283,19 +301,9 @@ class MainActivity : FragmentActivity() {
                                         exportConsentOpen = false
                                         exportInProgress = true
                                         // The inspection report contains parsed plaintext story metadata.
-                                        // Drop it before opening the external document picker.
+                                        // Clear it and let Compose apply the empty state before launching the picker.
                                         inspection = null
-                                        runCatching {
-                                            createDocumentLauncher.launch("hybrid-ai-story-index-recovery.json")
-                                        }.onFailure {
-                                            exportInProgress = false
-                                            inspectionAttempt += 1
-                                            Toast.makeText(
-                                                context,
-                                                "No se pudo abrir el selector de documentos. La bóveda no se modificó.",
-                                                Toast.LENGTH_LONG
-                                            ).show()
-                                        }
+                                        launchExportPicker = true
                                     },
                                     enabled = !exportInProgress
                                 ) { Text("Elegir destino y autenticar") }
