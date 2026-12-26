@@ -116,7 +116,9 @@ internal object VaultStorageContract {
 class VaultStore internal constructor(
     context: Context,
     preferencesName: String,
-    private val alias: String
+    private val alias: String,
+    private val encryptOverride: ((String) -> String)? = null,
+    private val decryptOverride: ((String) -> String)? = null
 ) {
     /** Preserve the app's public production constructor and storage contract. */
     constructor(context: Context) : this(
@@ -1199,6 +1201,7 @@ class VaultStore internal constructor(
     }
 
     private fun encrypt(value: String): String {
+        encryptOverride?.let { return it(value) }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         val encrypted = cipher.doFinal(value.toByteArray(StandardCharsets.UTF_8))
@@ -1206,7 +1209,7 @@ class VaultStore internal constructor(
     }
 
     private fun decrypt(encoded: String): String =
-        decryptWithKey(encoded, getOrCreateKey())
+        decryptOverride?.invoke(encoded) ?: decryptWithKey(encoded, getOrCreateKey())
 
     internal fun decryptWithKey(encoded: String, key: SecretKey): String {
         val packed = Base64.decode(encoded, Base64.NO_WRAP)
