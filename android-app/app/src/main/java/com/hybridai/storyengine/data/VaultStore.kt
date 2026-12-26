@@ -292,30 +292,6 @@ class VaultStore internal constructor(
         }
     }
 
-    private fun encodeStories(stories: List<Story>): String {
-        val array = JSONArray()
-        stories.forEach { story ->
-            array.put(JSONObject()
-                .put("id", story.id)
-                .put("title", story.title)
-                .put("premise", story.premise)
-                .put("characterName", story.characterName)
-                .put("characterDescription", story.characterDescription)
-                .put("characterBackground", story.characterBackground)
-                .put("storyline", story.storyline)
-                .put("narratorStyleProfile", story.narratorStyleProfile)
-                .put("narratorTone", story.narratorTone)
-                .put("narratorIntensity", story.narratorIntensity)
-                .put("narratorPresenceMode", story.narratorPresenceMode)
-                .put("narratorPresencePersona", story.narratorPresencePersona)
-                .put("narratorFourthWall", story.narratorFourthWall)
-                .put("narratorCharacterName", story.narratorCharacterName)
-                .put("narratorCharacterDescription", story.narratorCharacterDescription)
-                .put("characters", StoryCharacterJson.encode(story.characters)))
-        }
-        return encrypt(array.toString())
-    }
-
     /**
      * Re-encode known fields while carrying forward unknown fields from the current source
      * document. This must be used for ordinary list writes and deletion as well as ID migration:
