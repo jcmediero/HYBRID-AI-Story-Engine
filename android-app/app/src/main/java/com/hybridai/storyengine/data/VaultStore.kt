@@ -12,6 +12,9 @@ import java.nio.charset.StandardCharsets
 import java.io.StringReader
 import java.util.UUID
 import javax.crypto.Cipher
+import javax.crypto.BadPaddingException
+import javax.crypto.IllegalBlockSizeException
+import java.security.GeneralSecurityException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
