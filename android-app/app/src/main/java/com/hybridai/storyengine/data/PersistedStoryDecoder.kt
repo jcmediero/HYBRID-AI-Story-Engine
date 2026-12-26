@@ -55,8 +55,12 @@ internal object PersistedStoryDecoder {
                 requiresIdMigration = true
                 if (generateMissingIds) UUID.randomUUID().toString() else ""
             }
-            require(seenIds.add(id)) {
-                "Identificador de historia duplicado: $id."
+            // Blank IDs are migration placeholders when generation is disabled.
+            // They are not persisted identities and must not collide with one another.
+            if (id.isNotBlank()) {
+                require(seenIds.add(id)) {
+                    "Identificador de historia duplicado: $id."
+                }
             }
             val characters = if (!item.has("characters") || item.isNull("characters")) {
                 emptyList()
