@@ -798,8 +798,9 @@ class VaultStore internal constructor(
         return assigned
     }
 
-    fun readOrchestratorRecoveryCursor(storyId: String): Long =
+    fun readOrchestratorRecoveryCursor(storyId: String): Long = synchronized(memoryUpdateLock) {
         preferences.getLong("orchestrator_recovery_cursor_$storyId", 0L)
+    }
 
     /** Read one consistent, per-story recovery snapshot for process-resume handling. */
     fun readOrchestratorRecoverySnapshot(storyId: String): OrchestratorRecoverySnapshot =
