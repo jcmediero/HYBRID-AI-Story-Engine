@@ -10,6 +10,8 @@ import android.widget.Toast
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
@@ -33,6 +35,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import java.time.Instant
 import com.hybridai.storyengine.data.ModelRepository
 import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.ChatSegmentKind
@@ -41,6 +44,11 @@ import com.hybridai.storyengine.data.StoryDeletionProjection
 import com.hybridai.storyengine.data.StoryCharacter
 import com.hybridai.storyengine.data.StoryCharacterCatalog
 import com.hybridai.storyengine.data.VaultStore
+import com.hybridai.storyengine.data.StoryIndexVaultInspection
+import com.hybridai.storyengine.data.StoryIndexStartupRoute
+import com.hybridai.storyengine.data.StoryIndexStartupRouter
+import com.hybridai.storyengine.data.StoryIndexRecoveryExportCodec
+import com.hybridai.storyengine.data.StoryIndexRecoveryDocumentWriter
 import com.hybridai.storyengine.data.DiagnosticReportRead
 import com.hybridai.storyengine.data.PerStoryPersistenceQueue
 import com.hybridai.storyengine.data.MessageArchiveLayout
@@ -74,7 +82,7 @@ import com.hybridai.storyengine.engine.GenerationLimitException
 import com.hybridai.storyengine.engine.PromptBudgetExceededException
 import com.hybridai.storyengine.engine.shouldResumeDeferredBackgroundWork
 
-private val activityPersistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+private val processIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 private data class HistoryMemorySnapshot(
     val story: StoryMemory,
@@ -93,24 +101,257 @@ class MainActivity : FragmentActivity() {
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize()) {
-                    if (unlocked) StoryHome(vault, lifecycleScope) else LockedScreen { authenticate() }
+                    val context = LocalContext.current
+                    var inspection by remember { mutableStateOf<StoryIndexVaultInspection?>(null) }
+                    var inspectionAttempt by remember { mutableIntStateOf(0) }
+                    var recoveryGateResolved by remember { mutableStateOf(false) }
+                    var exportConsentOpen by remember { mutableStateOf(false) }
+                    var migrationConsentOpen by remember { mutableStateOf(false) }
+                    var exportInProgress by remember { mutableStateOf(false) }
+                    var launchExportPicker by remember { mutableStateOf(false) }
+                    val documentWriter = remember(context.applicationContext) {
+                        StoryIndexRecoveryDocumentWriter.forContext(context.applicationContext)
+                    }
+                    val createDocumentLauncher = rememberLauncherForActivityResult(
+                        ActivityResultContracts.CreateDocument("application/json")
+                    ) { uri ->
+                        if (uri == null) {
+                            exportInProgress = false
+                            inspectionAttempt += 1
+                            Toast.makeText(context, "Exportación cancelada. La bóveda no se ha modificado.", Toast.LENGTH_SHORT).show()
+                        } else {
+                            // Do not keep plaintext story metadata while the external picker is open.
+                            // Re-authenticate and inspect the current encrypted index only after a URI is returned.
+                            authenticate(
+                                onAuthenticated = {
+                                    processIoScope.launch {
+                                        val exportResult = runCatching {
+                                            val report = (vault.inspectStoryIndexForRecovery()
+                                                as? StoryIndexVaultInspection.Scanned)?.report
+                                                ?: throw IllegalStateException("El índice ya no está disponible para exportación.")
+                                            val payload = StoryIndexRecoveryExportCodec.encode(report, Instant.now().toString())
+                                            documentWriter.write(uri, payload)
+                                        }
+                                        withContext(Dispatchers.Main.immediate) {
+                                            exportInProgress = false
+                                            inspectionAttempt += 1
+                                            exportResult.onSuccess { result ->
+                                                when (result) {
+                                                    StoryIndexRecoveryDocumentWriter.Result.Verified ->
+                                                        Toast.makeText(
+                                                            context.applicationContext,
+                                                            "Inspección escrita y verificada al reabrir el documento. No incluye conversaciones ni memorias; no es una copia completa.",
+                                                            Toast.LENGTH_LONG
+                                                        ).show()
+                                                    StoryIndexRecoveryDocumentWriter.Result.AcceptedUnverified ->
+                                                        Toast.makeText(
+                                                            context.applicationContext,
+                                                            "El proveedor aceptó la escritura, pero no permitió verificar el documento al reabrirlo. No incluye conversaciones ni memorias; no es una copia completa.",
+                                                            Toast.LENGTH_LONG
+                                                        ).show()
+                                                    StoryIndexRecoveryDocumentWriter.Result.Failed ->
+                                                        Toast.makeText(
+                                                            context.applicationContext,
+                                                            "No se completó o verificó la exportación. El proveedor podría haber creado un archivo vacío o parcial; revísalo o elimínalo manualmente. La bóveda original no se modificó.",
+                                                            Toast.LENGTH_LONG
+                                                        ).show()
+                                                }
+                                            }.onFailure {
+                                                Toast.makeText(
+                                                    context.applicationContext,
+                                                    "No se pudo preparar la exportación tras volver a inspeccionar la bóveda. El documento elegido podría estar vacío; revísalo o elimínalo manualmente. La bóveda original no se modificó.",
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            }
+                                        }
+                                    }
+                                },
+                                onAuthenticationError = {
+                                    exportInProgress = false
+                                    inspectionAttempt += 1
+                                    Toast.makeText(
+                                        context,
+                                        "No se confirmó la exportación. El selector podría haber creado un documento vacío; revísalo o elimínalo manualmente. La bóveda original no se modificó.",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            )
+                        }
+                    }
+
+                    LaunchedEffect(unlocked, inspectionAttempt) {
+                        if (unlocked) {
+                            inspection = null
+                            recoveryGateResolved = false
+                            inspection = withContext(Dispatchers.IO) {
+                                runCatching { vault.inspectStoryIndexForRecovery() }
+                                    .getOrElse {
+                                        StoryIndexVaultInspection.Unreadable(
+                                            StoryIndexVaultInspection.UnreadableReason.RECORD_SCAN
+                                        )
+                                    }
+                            }
+                        } else {
+                            inspection = null
+                            recoveryGateResolved = false
+                            exportConsentOpen = false
+                            migrationConsentOpen = false
+                            exportInProgress = false
+                        }
+                    }
+
+                    LaunchedEffect(launchExportPicker) {
+                        if (launchExportPicker) {
+                            launchExportPicker = false
+                            runCatching {
+                                createDocumentLauncher.launch("hybrid-ai-story-index-recovery.json")
+                            }.onFailure {
+                                exportInProgress = false
+                                inspectionAttempt += 1
+                                Toast.makeText(
+                                    context,
+                                    "No se pudo abrir el selector de documentos. La bóveda no se modificó.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    }
+
+                    if (!unlocked) {
+                        LockedScreen { authenticate() }
+                    } else {
+                        val currentInspection = inspection
+                        when (StoryIndexStartupRouter.decide(currentInspection, recoveryGateResolved)) {
+                            StoryIndexStartupRoute.INSPECTING -> {
+                                Column(
+                                    Modifier.fillMaxSize().padding(24.dp),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    CircularProgressIndicator()
+                                    Spacer(Modifier.height(12.dp))
+                                    Text("Comprobando el índice cifrado sin modificarlo…")
+                                }
+                            }
+                            StoryIndexStartupRoute.STORY_HOME -> StoryHome(vault, lifecycleScope)
+                            StoryIndexStartupRoute.RECOVERY_GATE -> {
+                                if (currentInspection != null) {
+                                    RecoveryGateScreen(
+                                        inspection = currentInspection,
+                                        exportInProgress = exportInProgress,
+                                        onExport = { exportConsentOpen = true },
+                                        onContinue = {
+                                            val migrationCount =
+                                                (currentInspection as? StoryIndexVaultInspection.Scanned)
+                                                    ?.report?.needsIdMigrationCount ?: 0
+                                            if (migrationCount > 0) migrationConsentOpen = true
+                                            else recoveryGateResolved = true
+                                        },
+                                        onRetry = { inspectionAttempt += 1 },
+                                        onLock = { unlocked = false }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (migrationConsentOpen) {
+                        AlertDialog(
+                            onDismissRequest = { migrationConsentOpen = false },
+                            title = { Text("Confirmar migración de identificadores") },
+                            text = {
+                                Text(
+                                    "El lector normal podrá crear IDs nuevos para registros antiguos sin identificador y guardar el índice actualizado. Esto modificará la bóveda. Si también hay registros inválidos o duplicados, la lectura puede fallar sin completar la migración. La inspección no ha cambiado nada. ¿Quieres continuar?"
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(
+                                    onClick = {
+                                        migrationConsentOpen = false
+                                        recoveryGateResolved = true
+                                    }
+                                ) { Text("Migrar y continuar") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { migrationConsentOpen = false }) { Text("Cancelar") }
+                            }
+                        )
+                    }
+
+                    if (exportConsentOpen) {
+                        AlertDialog(
+                            onDismissRequest = { exportConsentOpen = false },
+                            title = { Text("Exportar inspección de la bóveda") },
+                            text = {
+                                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                                    Text("El archivo contendrá datos legibles de las historias y sus personajes.")
+                                    Spacer(Modifier.height(8.dp))
+                                    Text("No incluye conversaciones, fragmentos de mensajes ni memorias narrativas. No es una copia de seguridad completa.")
+                                    Spacer(Modifier.height(8.dp))
+                                    Text("El archivo se guardará en el destino que elijas. Si seleccionas un proveedor como Drive, ese proveedor podría sincronizarlo fuera del dispositivo.")
+                                    Spacer(Modifier.height(8.dp))
+                                    Text("El selector puede crear el documento antes de que empiece la escritura. Si la aplicación se interrumpe, revisa y elimina manualmente cualquier archivo vacío o incompleto.")
+                                    Spacer(Modifier.height(8.dp))
+                                    Text("No desinstales la aplicación ni borres sus datos confiando en este archivo para conservar tus conversaciones.")
+                                }
+                            },
+                            confirmButton = {
+                                TextButton(
+                                    onClick = {
+                                        exportConsentOpen = false
+                                        exportInProgress = true
+                                        // The inspection report contains parsed plaintext story metadata.
+                                        // Clear it and let Compose apply the empty state before launching the picker.
+                                        inspection = null
+                                        launchExportPicker = true
+                                    },
+                                    enabled = !exportInProgress
+                                ) { Text("Elegir destino y autenticar") }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { exportConsentOpen = false }) { Text("Cancelar") }
+                            }
+                        )
+                    }
                 }
             }
         }
     }
 
-    private fun authenticate() {
+    private fun authenticate(
+        onAuthenticated: (() -> Unit)? = null,
+        onAuthenticationError: (() -> Unit)? = null
+    ) {
         val manager = BiometricManager.from(this)
         val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
             BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) return
+        if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
+            if (onAuthenticated != null) {
+                Toast.makeText(this, "No se puede confirmar la autenticación en este momento.", Toast.LENGTH_LONG).show()
+                onAuthenticationError?.invoke()
+            }
+            return
+        }
         val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
             object : BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { unlocked = true }
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    unlocked = true
+                    onAuthenticated?.invoke()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    if (onAuthenticated != null) onAuthenticationError?.invoke()
+                }
             })
         val info = BiometricPrompt.PromptInfo.Builder()
-            .setTitle("Desbloquear HYBRID AI")
-            .setSubtitle("Tus historias permanecen almacenadas en este dispositivo")
+            .setTitle(
+                if (onAuthenticated != null) "Confirmar exportación de inspección"
+                else "Desbloquear HYBRID AI"
+            )
+            .setSubtitle(
+                if (onAuthenticated != null) "Confirma para guardar metadatos legibles de tus historias"
+                else "Tus historias permanecen almacenadas en este dispositivo"
+            )
             .setAllowedAuthenticators(authenticators).build()
         prompt.authenticate(info)
     }
@@ -119,7 +360,7 @@ class MainActivity : FragmentActivity() {
 @Composable private fun LockedScreen(onUnlock: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(28.dp), verticalArrangement = Arrangement.Center) {
         Text("HYBRID AI", style = MaterialTheme.typography.headlineLarge)
-        Text("Story Engine · Alpha 1.5.0-alpha.81", style = MaterialTheme.typography.titleMedium)
+        Text("Story Engine · ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(12.dp))
         Text("Bóveda local cifrada. Sin permiso de Internet.")
         Spacer(Modifier.height(24.dp))
@@ -201,7 +442,7 @@ class MainActivity : FragmentActivity() {
 
     fun recordActivity(storyId: String, event: String, details: String = "") {
         val entry = ActivityLogEntry(event = event, details = details.take(2500))
-        activityPersistenceScope.launch {
+        processIoScope.launch {
             try {
                 val updated = vault.appendActivityEvent(storyId, entry)
                 withContext(Dispatchers.Main.immediate) {
@@ -938,7 +1179,7 @@ class MainActivity : FragmentActivity() {
                     NarrativeDiscoveryPhase.shouldReviewMemory(playerTurnCount)
                 if (scheduledMemoryReviewDue && !orchestratorLoaded) {
                     // Preserve early discovery events for a later Orchestrator connection.
-                    activityPersistenceScope.launch {
+                    processIoScope.launch {
                         try {
                             messagePersistenceQueue.execute(story.id) {
                                 vault.beginMemoryUpdate(story.id)

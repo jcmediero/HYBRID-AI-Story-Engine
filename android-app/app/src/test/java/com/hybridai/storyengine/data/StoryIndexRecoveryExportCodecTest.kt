@@ -50,6 +50,7 @@ class StoryIndexRecoveryExportCodecTest {
         assertEquals(1, summary.getInt("needsIdMigrationCount"))
         assertEquals(1, summary.getInt("invalidCount"))
         assertEquals(2, summary.getInt("duplicateIdCount"))
+        assertEquals(2, summary.getInt("schemaInvalidCount"))
 
         val legacy = records.getJSONObject(1)
         assertEquals("NEEDS_ID_MIGRATION", legacy.getString("status"))

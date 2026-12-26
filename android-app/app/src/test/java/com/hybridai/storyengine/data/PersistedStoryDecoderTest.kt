@@ -78,6 +78,20 @@ class PersistedStoryDecoderTest {
     }
 
     @Test
+    fun multipleMissingIdsRemainMigrationPlaceholdersWhenGenerationIsDisabled() {
+        val result = PersistedStoryDecoder.decode(
+            JSONArray()
+                .put(JSONObject().put("title", "Legacy A"))
+                .put(JSONObject().put("title", "Legacy B").put("id", " "))
+                .put(JSONObject().put("title", "Stable").put("id", "stable-id")),
+            generateMissingIds = false
+        )
+
+        assertTrue(result.requiresIdMigration)
+        assertEquals(listOf("", "", "stable-id"), result.stories.map { it.id })
+    }
+
+    @Test
     fun rejectsNonStringRequiredTitle() {
         val array = JSONArray().put(JSONObject().put("title", 42))
         assertThrows(IllegalArgumentException::class.java) {

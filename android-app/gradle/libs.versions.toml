@@ -3,6 +3,7 @@ core = "1.15.0"
 activityCompose = "1.10.0"
 composeBom = "2025.01.00"
 biometric = "1.1.0"
+fragment = "1.3.6"
 coroutines = "1.10.1"
 
 [libraries]
@@ -15,4 +16,5 @@ androidx-compose-ui-graphics = { group = "androidx.compose.ui", name = "ui-graph
 androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
 androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
+androidx-fragment = { group = "androidx.fragment", name = "fragment", version.ref = "fragment" }
 androidx-compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }

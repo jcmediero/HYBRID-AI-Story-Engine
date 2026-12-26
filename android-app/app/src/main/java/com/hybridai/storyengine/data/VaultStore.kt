@@ -12,6 +12,9 @@ import java.nio.charset.StandardCharsets
 import java.io.StringReader
 import java.util.UUID
 import javax.crypto.Cipher
+import javax.crypto.BadPaddingException
+import javax.crypto.IllegalBlockSizeException
+import java.security.GeneralSecurityException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
@@ -116,7 +119,11 @@ internal object VaultStorageContract {
 class VaultStore internal constructor(
     context: Context,
     preferencesName: String,
-    private val alias: String
+    private val alias: String,
+    private val encryptOverride: ((String) -> String)? = null,
+    private val decryptOverride: ((String) -> String)? = null,
+    /** Test seam for verifying fail-closed behavior when the migration commit is rejected. */
+    private val migrationCommitOverride: ((String) -> Boolean)? = null
 ) {
     /** Preserve the app's public production constructor and storage contract. */
     constructor(context: Context) : this(
@@ -174,9 +181,35 @@ class VaultStore internal constructor(
 
         val plaintext = try {
             decryptWithKey(encoded, key)
-        } catch (_: Exception) {
+        } catch (_: IllegalArgumentException) {
+            // Invalid Base64 or a payload too short to contain the GCM IV and tag.
             return@synchronized StoryIndexVaultInspection.Unreadable(
                 StoryIndexVaultInspection.UnreadableReason.ENCRYPTED_BLOB
+            )
+        } catch (_: BadPaddingException) {
+            // Includes AEADBadTagException: authentication failed for this ciphertext.
+            return@synchronized StoryIndexVaultInspection.Unreadable(
+                StoryIndexVaultInspection.UnreadableReason.ENCRYPTED_BLOB
+            )
+        } catch (_: IllegalBlockSizeException) {
+            // Some Android Keystore/provider failures surface during doFinal as
+            // IllegalBlockSizeException. Do not label these as authenticated corruption.
+            return@synchronized StoryIndexVaultInspection.Unreadable(
+                StoryIndexVaultInspection.UnreadableReason.KEY_UNAVAILABLE
+            )
+        } catch (_: GeneralSecurityException) {
+            // Cipher/provider/key initialization failures are not evidence of corrupt data.
+            return@synchronized StoryIndexVaultInspection.Unreadable(
+                StoryIndexVaultInspection.UnreadableReason.KEY_UNAVAILABLE
+            )
+        } catch (_: java.security.ProviderException) {
+            return@synchronized StoryIndexVaultInspection.Unreadable(
+                StoryIndexVaultInspection.UnreadableReason.KEY_UNAVAILABLE
+            )
+        } catch (_: Exception) {
+            // Unknown crypto-path failures must not be mislabeled as authenticated corruption.
+            return@synchronized StoryIndexVaultInspection.Unreadable(
+                StoryIndexVaultInspection.UnreadableReason.KEY_UNAVAILABLE
             )
         }
 
@@ -218,10 +251,35 @@ class VaultStore internal constructor(
         val array = JSONArray(json)
         val decoded = PersistedStoryDecoder.decode(array)
         val migrated = decoded.stories
-        if (decoded.requiresIdMigration) {
-            persistStories(migrated)
-        }
         val deletedIds = preferences.getStringSet("deleted_story_ids", emptySet()).orEmpty().toSet()
+        if (decoded.requiresIdMigration) {
+            // Migrate only the missing IDs in the parsed source document. Re-encoding
+            // from Story would silently discard fields introduced by newer app versions.
+            val migratedJson = StoryIndexMigration.encodePreservingUnknownFields(
+                source = array,
+                migratedStories = migrated,
+                deletedStoryIds = deletedIds
+            )
+            val encrypted = encrypt(migratedJson)
+            val committed = migrationCommitOverride?.invoke(encrypted)
+                ?: preferences.edit().putString("stories", encrypted).commit()
+            if (!committed) {
+                // SharedPreferences updates its in-memory map before disk I/O. A failed
+                // commit can therefore expose the migrated value to a retry in this process.
+                // Restore the original encrypted source in memory and queue its disk rewrite
+                // before propagating failure; never let a retry mistake an unpersisted
+                // migration for a completed one.
+                val restored = preferences.edit().putString("stories", encoded).commit()
+                if (!restored) {
+                    throw IllegalStateException(
+                        "Falló la migración y tampoco se pudo confirmar la restauración duradera del índice original."
+                    )
+                }
+                throw IllegalStateException(
+                    "No se pudo confirmar la migración duradera de los identificadores de historias; se restauró el índice original."
+                )
+            }
+        }
         return StoryDeletionProjection.excludingDeleted(migrated, deletedIds)
     }
 
@@ -239,11 +297,27 @@ class VaultStore internal constructor(
         }
     }
 
-    private fun encodeStories(stories: List<Story>): String {
-        val array = JSONArray()
+    /**
+     * Re-encode known fields while carrying forward unknown fields from the current source
+     * document. This must be used for ordinary list writes and deletion as well as ID migration:
+     * otherwise the first later edit would erase forward-compatible metadata.
+     */
+    private fun encodeStoriesPreservingUnknownFields(stories: List<Story>): String {
+        val source = preferences.getString("stories", null)?.let { JSONArray(decrypt(it)) }
+        val sourceById = buildMap<String, JSONObject> {
+            if (source != null) {
+                for (index in 0 until source.length()) {
+                    val record = source.getJSONObject(index)
+                    val id = record.opt("id") as? String ?: continue
+                    if (id.isNotBlank()) put(id, record)
+                }
+            }
+        }
+
+        val output = JSONArray()
         stories.forEach { story ->
-            array.put(JSONObject()
-                .put("id", story.id)
+            val record = sourceById[story.id]?.let { JSONObject(it.toString()) } ?: JSONObject()
+            record.put("id", story.id)
                 .put("title", story.title)
                 .put("premise", story.premise)
                 .put("characterName", story.characterName)
@@ -258,16 +332,47 @@ class VaultStore internal constructor(
                 .put("narratorFourthWall", story.narratorFourthWall)
                 .put("narratorCharacterName", story.narratorCharacterName)
                 .put("narratorCharacterDescription", story.narratorCharacterDescription)
-                .put("characters", StoryCharacterJson.encode(story.characters)))
+                .put("characters", encodeCharactersPreservingUnknownFields(
+                    story.characters,
+                    record.optJSONArray("characters")
+                ))
+            output.put(record)
         }
-        return encrypt(array.toString())
+        return encrypt(output.toString())
+    }
+
+    private fun encodeCharactersPreservingUnknownFields(
+        characters: List<StoryCharacter>,
+        source: JSONArray?
+    ): JSONArray {
+        val sourceById = buildMap<String, JSONObject> {
+            if (source != null) {
+                for (index in 0 until source.length()) {
+                    val record = source.optJSONObject(index) ?: continue
+                    val id = record.opt("id") as? String ?: continue
+                    if (id.isNotBlank()) put(id, record)
+                }
+            }
+        }
+        return JSONArray().apply {
+            characters.forEach { character ->
+                val canonical = StoryCharacterJson.encode(listOf(character)).getJSONObject(0)
+                val record = sourceById[character.id]?.let { JSONObject(it.toString()) } ?: JSONObject()
+                val keys = canonical.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    record.put(key, canonical.get(key))
+                }
+                put(record)
+            }
+        }
     }
 
     private fun persistStories(stories: List<Story>): List<Story> {
         // A stale UI snapshot must never resurrect a story after its deletion.
         val deletedIds = preferences.getStringSet("deleted_story_ids", emptySet()).orEmpty().toSet()
         val persistedStories = StoryDeletionProjection.excludingDeleted(stories, deletedIds)
-        preferences.edit().putString("stories", encodeStories(persistedStories)).apply()
+        preferences.edit().putString("stories", encodeStoriesPreservingUnknownFields(persistedStories)).apply()
         return persistedStories
     }
 
@@ -290,7 +395,7 @@ class VaultStore internal constructor(
         val invalidatedGeneration = MemoryUpdateLedger.begin(readMemoryUpdateState(storyId)).first.generation
         val editor = preferences.edit()
             .putStringSet("deleted_story_ids", deletedIds)
-            .putString("stories", encodeStories(remainingStories))
+.putString("stories", encodeStoriesPreservingUnknownFields(remainingStories))
             .putLong("memory_update_generation_$storyId", invalidatedGeneration)
             .remove("messages_$storyId")
             .remove("messages_manifest_$storyId")
@@ -755,8 +860,9 @@ class VaultStore internal constructor(
         return assigned
     }
 
-    fun readOrchestratorRecoveryCursor(storyId: String): Long =
+    fun readOrchestratorRecoveryCursor(storyId: String): Long = synchronized(memoryUpdateLock) {
         preferences.getLong("orchestrator_recovery_cursor_$storyId", 0L)
+    }
 
     /** Read one consistent, per-story recovery snapshot for process-resume handling. */
     fun readOrchestratorRecoverySnapshot(storyId: String): OrchestratorRecoverySnapshot =
@@ -1189,6 +1295,7 @@ class VaultStore internal constructor(
     }
 
     private fun encrypt(value: String): String {
+        encryptOverride?.let { return it(value) }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         val encrypted = cipher.doFinal(value.toByteArray(StandardCharsets.UTF_8))
@@ -1196,7 +1303,7 @@ class VaultStore internal constructor(
     }
 
     private fun decrypt(encoded: String): String =
-        decryptWithKey(encoded, getOrCreateKey())
+        decryptOverride?.invoke(encoded) ?: decryptWithKey(encoded, getOrCreateKey())
 
     internal fun decryptWithKey(encoded: String, key: SecretKey): String {
         val packed = Base64.decode(encoded, Base64.NO_WRAP)
