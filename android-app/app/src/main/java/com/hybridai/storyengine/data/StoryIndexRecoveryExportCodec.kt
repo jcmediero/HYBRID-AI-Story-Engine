@@ -76,6 +76,7 @@ internal object StoryIndexRecoveryExportCodec {
             .put("needsIdMigrationCount", report.needsIdMigrationCount)
             .put("invalidCount", report.invalidCount)
             .put("duplicateIdCount", report.duplicateIdCount)
+            .put("schemaInvalidCount", report.schemaInvalidCount)
 
         val root = JSONObject()
             .put("format", FORMAT)
@@ -213,5 +214,6 @@ internal object StoryIndexRecoveryExportCodec {
         check(summary.optInt("needsIdMigrationCount", -1) == report.needsIdMigrationCount)
         check(summary.optInt("invalidCount", -1) == report.invalidCount)
         check(summary.optInt("duplicateIdCount", -1) == report.duplicateIdCount)
+        check(summary.optInt("schemaInvalidCount", -1) == report.schemaInvalidCount)
     }
 }
