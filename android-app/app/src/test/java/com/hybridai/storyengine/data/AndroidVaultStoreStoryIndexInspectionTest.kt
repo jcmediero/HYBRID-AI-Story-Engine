@@ -126,6 +126,43 @@ class AndroidVaultStoreStoryIndexInspectionTest {
     }
 
     @Test
+    fun shortBase64PayloadIsClassifiedAsCorruptWithoutMutation() {
+        val malformed = Base64.encodeToString(ByteArray(12) { it.toByte() }, Base64.NO_WRAP)
+        preferences.edit().putString("stories", malformed).commit()
+        val before = preferences.all.toMap()
+        val key = SecretKeySpec(ByteArray(32) { (it + 4).toByte() }, "AES")
+
+        val result = VaultStore(context).inspectStoryIndexForRecovery { key }
+
+        assertEquals(
+            StoryIndexVaultInspection.Unreadable(
+                StoryIndexVaultInspection.UnreadableReason.ENCRYPTED_BLOB
+            ),
+            result
+        )
+        assertEquals(before, preferences.all)
+    }
+
+    @Test
+    fun cipherKeyInitializationFailureIsNotClassifiedAsCorruptCiphertext() {
+        val aesKey = SecretKeySpec(ByteArray(32) { (it + 6).toByte() }, "AES")
+        val encoded = encryptForTest("""[{"id":"story-1","title":"Valid"}]""", aesKey)
+        preferences.edit().putString("stories", encoded).commit()
+        val before = preferences.all.toMap()
+        val incompatibleKey = SecretKeySpec(ByteArray(32) { (it + 6).toByte() }, "HmacSHA256")
+
+        val result = VaultStore(context).inspectStoryIndexForRecovery { incompatibleKey }
+
+        assertEquals(
+            StoryIndexVaultInspection.Unreadable(
+                StoryIndexVaultInspection.UnreadableReason.KEY_UNAVAILABLE
+            ),
+            result
+        )
+        assertEquals(before, preferences.all)
+    }
+
+    @Test
     fun authenticatedNonJsonPlaintextIsClassifiedWithoutMutation() {
         val key = SecretKeySpec(ByteArray(32) { (it + 1).toByte() }, "AES")
         val encoded = encryptForTest("not a JSON array", key)
