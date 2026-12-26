@@ -82,7 +82,7 @@ import com.hybridai.storyengine.engine.GenerationLimitException
 import com.hybridai.storyengine.engine.PromptBudgetExceededException
 import com.hybridai.storyengine.engine.shouldResumeDeferredBackgroundWork
 
-private val activityPersistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+private val processIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 private data class HistoryMemorySnapshot(
     val story: StoryMemory,
@@ -122,47 +122,44 @@ class MainActivity : FragmentActivity() {
                             // Re-authenticate and inspect the current encrypted index only after a URI is returned.
                             authenticate(
                                 onAuthenticated = {
-                                    lifecycleScope.launch {
-                                        val payloadResult = runCatching {
-                                            withContext(Dispatchers.IO) {
-                                                val report = (vault.inspectStoryIndexForRecovery()
-                                                    as? StoryIndexVaultInspection.Scanned)?.report
-                                                    ?: throw IllegalStateException("El índice ya no está disponible para exportación.")
-                                                StoryIndexRecoveryExportCodec.encode(report, Instant.now().toString())
-                                            }
+                                    processIoScope.launch {
+                                        val exportResult = runCatching {
+                                            val report = (vault.inspectStoryIndexForRecovery()
+                                                as? StoryIndexVaultInspection.Scanned)?.report
+                                                ?: throw IllegalStateException("El índice ya no está disponible para exportación.")
+                                            val payload = StoryIndexRecoveryExportCodec.encode(report, Instant.now().toString())
+                                            documentWriter.write(uri, payload)
                                         }
-                                        payloadResult.onSuccess { payload ->
-                                            val result = withContext(Dispatchers.IO) {
-                                                documentWriter.write(uri, payload)
-                                            }
+                                        withContext(Dispatchers.Main.immediate) {
                                             exportInProgress = false
-                                            when (result) {
-                                                StoryIndexRecoveryDocumentWriter.Result.Verified ->
-                                                    Toast.makeText(
-                                                        context,
-                                                        "Inspección escrita y verificada al reabrir el documento. No incluye conversaciones ni memorias; no es una copia completa.",
-                                                        Toast.LENGTH_LONG
-                                                    ).show()
-                                                StoryIndexRecoveryDocumentWriter.Result.AcceptedUnverified ->
-                                                    Toast.makeText(
-                                                        context,
-                                                        "El proveedor aceptó la escritura, pero no permitió verificar el documento al reabrirlo. No incluye conversaciones ni memorias; no es una copia completa.",
-                                                        Toast.LENGTH_LONG
-                                                    ).show()
-                                                StoryIndexRecoveryDocumentWriter.Result.Failed ->
-                                                    Toast.makeText(
-                                                        context,
-                                                        "No se completó o verificó la exportación. El proveedor podría haber creado un archivo vacío o parcial; revísalo o elimínalo manualmente. La bóveda original no se modificó.",
-                                                        Toast.LENGTH_LONG
-                                                    ).show()
+                                            exportResult.onSuccess { result ->
+                                                when (result) {
+                                                    StoryIndexRecoveryDocumentWriter.Result.Verified ->
+                                                        Toast.makeText(
+                                                            context.applicationContext,
+                                                            "Inspección escrita y verificada al reabrir el documento. No incluye conversaciones ni memorias; no es una copia completa.",
+                                                            Toast.LENGTH_LONG
+                                                        ).show()
+                                                    StoryIndexRecoveryDocumentWriter.Result.AcceptedUnverified ->
+                                                        Toast.makeText(
+                                                            context.applicationContext,
+                                                            "El proveedor aceptó la escritura, pero no permitió verificar el documento al reabrirlo. No incluye conversaciones ni memorias; no es una copia completa.",
+                                                            Toast.LENGTH_LONG
+                                                        ).show()
+                                                    StoryIndexRecoveryDocumentWriter.Result.Failed ->
+                                                        Toast.makeText(
+                                                            context.applicationContext,
+                                                            "No se completó o verificó la exportación. El proveedor podría haber creado un archivo vacío o parcial; revísalo o elimínalo manualmente. La bóveda original no se modificó.",
+                                                            Toast.LENGTH_LONG
+                                                        ).show()
+                                                }
+                                            }.onFailure {
+                                                Toast.makeText(
+                                                    context.applicationContext,
+                                                    "No se pudo preparar la exportación tras volver a inspeccionar la bóveda. El documento elegido podría estar vacío; revísalo o elimínalo manualmente. La bóveda original no se modificó.",
+                                                    Toast.LENGTH_LONG
+                                                ).show()
                                             }
-                                        }.onFailure {
-                                            exportInProgress = false
-                                            Toast.makeText(
-                                                context,
-                                                "No se pudo preparar la exportación tras volver a inspeccionar la bóveda. El documento elegido podría estar vacío; revísalo o elimínalo manualmente. La bóveda original no se modificó.",
-                                                Toast.LENGTH_LONG
-                                            ).show()
                                         }
                                     }
                                 },
@@ -430,7 +427,7 @@ class MainActivity : FragmentActivity() {
 
     fun recordActivity(storyId: String, event: String, details: String = "") {
         val entry = ActivityLogEntry(event = event, details = details.take(2500))
-        activityPersistenceScope.launch {
+        processIoScope.launch {
             try {
                 val updated = vault.appendActivityEvent(storyId, entry)
                 withContext(Dispatchers.Main.immediate) {
@@ -1167,7 +1164,7 @@ class MainActivity : FragmentActivity() {
                     NarrativeDiscoveryPhase.shouldReviewMemory(playerTurnCount)
                 if (scheduledMemoryReviewDue && !orchestratorLoaded) {
                     // Preserve early discovery events for a later Orchestrator connection.
-                    activityPersistenceScope.launch {
+                    processIoScope.launch {
                         try {
                             messagePersistenceQueue.execute(story.id) {
                                 vault.beginMemoryUpdate(story.id)
