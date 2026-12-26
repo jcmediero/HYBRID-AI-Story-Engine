@@ -106,6 +106,26 @@ class AndroidVaultStoreStoryIndexInspectionTest {
     }
 
     @Test
+    fun malformedBase64VaultBlobIsClassifiedAsCorruptWithoutMutation() {
+        val malformed = "%%%not-base64%%%"
+        preferences.edit().putString("stories", malformed).commit()
+        val before = preferences.all.toMap()
+
+        val result = VaultStore(context).inspectStoryIndexForRecovery {
+            SecretKeySpec(ByteArray(32) { (it + 5).toByte() }, "AES")
+        }
+
+        assertEquals(
+            StoryIndexVaultInspection.Unreadable(
+                StoryIndexVaultInspection.UnreadableReason.ENCRYPTED_BLOB
+            ),
+            result
+        )
+        assertEquals(before, preferences.all)
+        assertEquals(malformed, preferences.getString("stories", null))
+    }
+
+    @Test
     fun authenticatedNonJsonPlaintextIsClassifiedWithoutMutation() {
         val key = SecretKeySpec(ByteArray(32) { (it + 1).toByte() }, "AES")
         val encoded = encryptForTest("not a JSON array", key)
