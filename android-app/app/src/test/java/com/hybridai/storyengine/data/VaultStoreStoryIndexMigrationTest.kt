@@ -123,6 +123,70 @@ class VaultStoreStoryIndexMigrationTest {
     }
 
     @Test
+    fun ordinaryStoryUpdatePreservesUnknownStoryAndCharacterFields() {
+        val original = JSONArray().put(
+            JSONObject()
+                .put("id", "story-1")
+                .put("title", "Before")
+                .put("premise", "Premise")
+                .put("futureMetadata", JSONObject().put("revision", 19))
+                .put("characters", JSONArray().put(
+                    JSONObject()
+                        .put("id", "npc-1")
+                        .put("name", "Liana")
+                        .put("aliases", JSONArray())
+                        .put("futureCharacterField", JSONObject().put("enabled", true))
+                ))
+        ).toString()
+        preferences.edit().putString("stories", original).commit()
+
+        val existing = vault.readStories().single()
+        vault.writeStories(listOf(existing.copy(title = "After")))
+
+        val persisted = JSONArray(preferences.getString("stories", null)).getJSONObject(0)
+        assertEquals("After", persisted.getString("title"))
+        assertEquals(19, persisted.getJSONObject("futureMetadata").getInt("revision"))
+        assertTrue(
+            persisted.getJSONArray("characters").getJSONObject(0)
+                .getJSONObject("futureCharacterField").getBoolean("enabled")
+        )
+    }
+
+    @Test
+    fun deletingOneStoryPreservesUnknownFieldsOnRemainingStories() {
+        val original = JSONArray()
+            .put(JSONObject().put("id", "delete-me").put("title", "Delete").put("premise", "P"))
+            .put(
+                JSONObject()
+                    .put("id", "keep-me")
+                    .put("title", "Keep")
+                    .put("premise", "P")
+                    .put("futureMetadata", JSONArray().put("retain"))
+                    .put("characters", JSONArray().put(
+                        JSONObject()
+                            .put("id", "npc-2")
+                            .put("name", "Az")
+                            .put("aliases", JSONArray())
+                            .put("futureCharacterField", "retain")
+                    ))
+            )
+            .toString()
+        preferences.edit().putString("stories", original).commit()
+
+        vault.deleteStory("delete-me")
+
+        val persisted = JSONArray(preferences.getString("stories", null))
+        assertEquals(1, persisted.length())
+        val remaining = persisted.getJSONObject(0)
+        assertEquals("keep-me", remaining.getString("id"))
+        assertEquals("retain", remaining.getJSONArray("futureMetadata").getString(0))
+        assertEquals(
+            "retain",
+            remaining.getJSONArray("characters").getJSONObject(0).getString("futureCharacterField")
+        )
+    }
+
+    @Test
     fun readingIndexWithoutMigrationDoesNotRewriteOriginalJson() {
         val original = """[{"id":"stable","title":"Stable","future":{"keep":true}}]"""
         preferences.edit().putString("stories", original).commit()
