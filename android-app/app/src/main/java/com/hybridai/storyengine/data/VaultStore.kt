@@ -651,7 +651,18 @@ class VaultStore internal constructor(
     internal fun inspectMessageArchiveForDiagnostics(
         storyId: String
     ): MessageArchiveDiagnosticSnapshot = synchronized(memoryUpdateLock) {
-        messageArchive.inspectForDiagnostics(storyId)
+        // This path must never call decrypt(), because decrypt() falls back to
+        // getOrCreateKey() and could create a replacement key when the original is absent.
+        // Resolve the existing key only, and only if a manifest is actually present.
+        val readOnlyDecrypt: (String) -> String = decryptOverride ?: { encoded ->
+            val existingKey = try {
+                getExistingKey()
+            } catch (_: Exception) {
+                throw MessageArchiveDiagnosticKeyUnavailableException()
+            } ?: throw MessageArchiveDiagnosticKeyUnavailableException()
+            decryptWithKey(encoded, existingKey)
+        }
+        messageArchive.inspectForDiagnostics(storyId, readOnlyDecrypt)
     }
 
     /** Latest bounded page. Invoke from Dispatchers.IO; migrates legacy data on first access. */
