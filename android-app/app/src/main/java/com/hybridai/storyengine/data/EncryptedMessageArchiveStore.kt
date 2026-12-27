@@ -66,7 +66,8 @@ internal data class MessageArchiveDiagnosticSnapshot(
     val issue: String?,
     val alternateStoryChunkKeyCount: Int = 0,
     val storyRelatedArchiveKeyCount: Int = 0,
-    val globalMessageChunkKeyCount: Int = 0
+    val globalMessageChunkKeyCount: Int = 0,
+    val alternateReferencedChunkKeyMatchCount: Int = 0
 ) {
     fun toSafeReport(storyId: String): String = buildString {
         appendLine("HYBRID AI · Diagnóstico de archivo de mensajes (solo lectura)")
@@ -86,7 +87,8 @@ internal data class MessageArchiveDiagnosticSnapshot(
         appendLine("Claves alternativas de bloques asociadas a esta historia: $alternateStoryChunkKeyCount")
         appendLine("Claves de archivo asociadas a esta historia: $storyRelatedArchiveKeyCount")
         appendLine("Claves globales cuyo nombre contiene 'chunk': $globalMessageChunkKeyCount")
-        append("No incluye texto de mensajes, contenido de bloques ni identificadores de bloque. No modifica la bóveda.")
+        appendLine("Referencias localizadas bajo otras claves (solo coincidencia de nombre): $alternateReferencedChunkKeyMatchCount")
+        append("No incluye texto de mensajes, contenido de bloques, identificadores ni nombres de claves. No modifica la bóveda.")
     }
 }
 
@@ -365,6 +367,13 @@ internal class EncryptedMessageArchiveStore(
             }
         }
         val missingReferences = (validReferences - existingReferences).coerceAtLeast(0)
+        // Search only preference key names for exact chunk-ID tokens. This can
+        // reveal a key-prefix/layout mismatch without reading alternate values.
+        val alternateReferencedChunkKeyMatchCount = referencedChunkIds.distinct().count { id ->
+            val expectedKey = chunkKey(storyId, id)
+            val token = Regex("(^|[^A-Za-z0-9])${Regex.escape(id)}($|[^A-Za-z0-9])")
+            allKeys.any { key -> key != expectedKey && token.containsMatchIn(key) }
+        }
         val declaredCount = (json.opt("messageCount") as? Number)?.toInt()
         val issue = when {
             rawSchema !is Number -> "SCHEMA_MISSING_OR_NOT_NUMERIC"
@@ -390,7 +399,8 @@ internal class EncryptedMessageArchiveStore(
             issue = issue,
             alternateStoryChunkKeyCount = alternateStoryChunkKeyCount,
             storyRelatedArchiveKeyCount = storyRelatedArchiveKeyCount,
-            globalMessageChunkKeyCount = globalMessageChunkKeyCount
+            globalMessageChunkKeyCount = globalMessageChunkKeyCount,
+            alternateReferencedChunkKeyMatchCount = alternateReferencedChunkKeyMatchCount
         )
     }
 
