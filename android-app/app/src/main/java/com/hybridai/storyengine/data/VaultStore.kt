@@ -133,7 +133,6 @@ class VaultStore internal constructor(
     )
 
     private val preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
-    private val legacyArchiveChunkDirectory = java.io.File(context.filesDir, "message_archive_chunks")
 
     fun readStories(): List<Story> = synchronized(memoryUpdateLock) { readStoriesStrict() }
 
@@ -665,8 +664,7 @@ class VaultStore internal constructor(
         }
         messageArchive.inspectForDiagnostics(
             storyId = storyId,
-            decryptManifest = readOnlyDecrypt,
-            fileChunkDirectory = legacyArchiveChunkDirectory
+            decryptManifest = readOnlyDecrypt
         )
     }
 
