@@ -643,6 +643,17 @@ class VaultStore internal constructor(
         JSONArray(decrypt(legacy)).length()
     }
 
+    /**
+     * Read-only support inspection for a single message archive. Unlike normal
+     * history reads, this bypasses strict manifest decoding and never migrates,
+     * repairs, deletes, or rewrites any archive value.
+     */
+    internal fun inspectMessageArchiveForDiagnostics(
+        storyId: String
+    ): MessageArchiveDiagnosticSnapshot = synchronized(memoryUpdateLock) {
+        messageArchive.inspectForDiagnostics(storyId)
+    }
+
     /** Latest bounded page. Invoke from Dispatchers.IO; migrates legacy data on first access. */
     internal fun readLatestMessagePage(storyId: String, limit: Int = MessageArchiveLayout.DEFAULT_PAGE_SIZE): MessageArchivePage =
         synchronized(memoryUpdateLock) {
