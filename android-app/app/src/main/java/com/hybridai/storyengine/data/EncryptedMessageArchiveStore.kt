@@ -290,7 +290,12 @@ internal class EncryptedMessageArchiveStore(
             )
 
         val plaintext = try {
-            decrypt(encoded)
+            decryptManifest(encoded)
+        } catch (_: MessageArchiveDiagnosticKeyUnavailableException) {
+            return MessageArchiveDiagnosticSnapshot(
+                true, false, null, false, null, null, 0, 0, 0,
+                storedKeys.size, legacyPresent, "KEY_UNAVAILABLE"
+            )
         } catch (_: Exception) {
             return MessageArchiveDiagnosticSnapshot(
                 true, false, null, false, null, null, 0, 0, 0,
