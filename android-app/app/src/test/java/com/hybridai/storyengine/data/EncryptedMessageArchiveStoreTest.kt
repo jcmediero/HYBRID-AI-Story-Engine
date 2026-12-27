@@ -193,4 +193,59 @@ class EncryptedMessageArchiveStoreTest {
         assertEquals(2, archive.manifest("typed")!!.messageCount)
     }
 
+    @Test
+    fun diagnosticsExposeUnsupportedSchemaAndMissingChunksWithoutMutation() {
+        val storage = MemoryStorage()
+        storage.values["messages_manifest_story"] =
+            """cipher:{"schema":2,"archiveId":"archive-1","chunks":["present","missing"],"messageCount":7,"nextSequence":7}"""
+        storage.values["messages_chunk_story_present"] = "cipher:[]"
+        storage.values["messages_story"] = "cipher:legacy"
+        val before = storage.values.toMap()
+
+        val result = store(storage).inspectForDiagnostics("story")
+
+        assertTrue(result.manifestPresent)
+        assertTrue(result.manifestDecrypted)
+        assertEquals("2", result.schemaValue)
+        assertTrue(result.archiveIdPresent)
+        assertEquals(7, result.declaredMessageCount)
+        assertEquals(2, result.declaredChunkCount)
+        assertEquals(2, result.validChunkReferenceCount)
+        assertEquals(1, result.existingReferencedChunkCount)
+        assertEquals(1, result.missingReferencedChunkCount)
+        assertEquals(1, result.storedChunkCount)
+        assertTrue(result.legacyBlobPresent)
+        assertEquals("UNSUPPORTED_SCHEMA", result.issue)
+        assertEquals(before, storage.values)
+    }
+
+    @Test
+    fun diagnosticsReportUndecryptableManifestWithoutTouchingStoredValues() {
+        val storage = MemoryStorage()
+        storage.values["messages_manifest_story"] = "not-ciphertext"
+        storage.values["messages_chunk_story_orphan"] = "cipher:[]"
+        val before = storage.values.toMap()
+
+        val result = store(storage).inspectForDiagnostics("story")
+
+        assertTrue(result.manifestPresent)
+        assertFalse(result.manifestDecrypted)
+        assertEquals(1, result.storedChunkCount)
+        assertEquals("MANIFEST_DECRYPTION_FAILED", result.issue)
+        assertEquals(before, storage.values)
+    }
+
+    @Test
+    fun diagnosticsDistinguishLegacyOnlyArchiveFromMissingArchive() {
+        val storage = MemoryStorage()
+        storage.values["messages_story"] = "cipher:legacy"
+
+        val result = store(storage).inspectForDiagnostics("story")
+
+        assertFalse(result.manifestPresent)
+        assertTrue(result.legacyBlobPresent)
+        assertEquals("LEGACY_ONLY", result.issue)
+        assertEquals("NO_ARCHIVE_DATA", store(MemoryStorage()).inspectForDiagnostics("story").issue)
+    }
+
 }
