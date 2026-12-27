@@ -6,6 +6,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.json.JSONObject
+import java.io.File
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.security.MessageDigest
 
 class EncryptedMessageArchiveStoreTest {
     private class MemoryStorage : MessageArchiveStorage {
@@ -217,6 +222,45 @@ class EncryptedMessageArchiveStoreTest {
         assertTrue(result.legacyBlobPresent)
         assertEquals("UNSUPPORTED_SCHEMA", result.issue)
         assertEquals(before, storage.values)
+    }
+
+    @Test
+    fun diagnosticsFindFileBackedChunksForUnsupportedSchemaWithoutMutation() {
+        val storage = MemoryStorage()
+        storage.values["messages_manifest_story"] =
+            """cipher:{"schema":2,"archiveId":"archive-2","chunks":["chunk-a","chunk-b"],"messageCount":2,"nextSequence":2}"""
+        val beforePreferences = storage.values.toMap()
+        val directory = Files.createTempDirectory("archive-file-diagnostic-integration").toFile()
+        try {
+            val key = "messages_chunk_story_chunk-a"
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(key.toByteArray(StandardCharsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+            val entry = File(directory, digest + ".entry")
+            entry.writeText(
+                JSONObject().put("key", key).put("type", "string").put("value", "encrypted-chunk").toString(),
+                StandardCharsets.UTF_8
+            )
+            val beforeFiles = directory.listFiles()!!.associate { it.name to it.readBytes().toList() }
+
+            val result = store(storage).inspectForDiagnostics(
+                storyId = "story",
+                fileChunkDirectory = directory
+            )
+
+            assertEquals("UNSUPPORTED_SCHEMA", result.issue)
+            assertEquals(0, result.existingReferencedChunkCount)
+            assertEquals(2, result.missingReferencedChunkCount)
+            assertEquals(2, result.fileStorageDiagnostic?.referencedChunkCount)
+            assertEquals(1, result.fileStorageDiagnostic?.existingReferencedChunkCount)
+            assertEquals(1, result.fileStorageDiagnostic?.missingReferencedChunkCount)
+            assertNull(result.fileStorageDiagnostic?.issue)
+            assertEquals(beforePreferences, storage.values)
+            val afterFiles = directory.listFiles()!!.associate { it.name to it.readBytes().toList() }
+            assertEquals(beforeFiles, afterFiles)
+        } finally {
+            directory.deleteRecursively()
+        }
     }
 
     @Test
