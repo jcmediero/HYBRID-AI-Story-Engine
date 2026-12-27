@@ -236,9 +236,11 @@ class EncryptedMessageArchiveStoreTest {
         assertEquals(1, result.alternateStoryChunkKeyCount)
         assertEquals(2, result.storyRelatedArchiveKeyCount)
         assertEquals(2, result.globalMessageChunkKeyCount)
+        assertEquals(1, result.alternateReferencedChunkKeyMatchCount)
         assertEquals(before, storage.values)
         val report = result.toSafeReport("story")
         assertFalse(report.contains("legacy_archive_chunk_story_chunk-a"))
+        assertFalse(report.contains("chunk-a"))
         assertFalse(report.contains("cipher:payload"))
     }
 
