@@ -46,6 +46,39 @@ internal class SharedPreferencesMessageArchiveStorage(
  * Old chunks are removed only after that commit succeeds, so an interrupted write
  * leaves the previously committed history readable.
  */
+internal data class MessageArchiveDiagnosticSnapshot(
+    val manifestPresent: Boolean,
+    val manifestDecrypted: Boolean,
+    val schemaValue: String?,
+    val archiveIdPresent: Boolean,
+    val declaredMessageCount: Int?,
+    val declaredChunkCount: Int?,
+    val validChunkReferenceCount: Int,
+    val existingReferencedChunkCount: Int,
+    val missingReferencedChunkCount: Int,
+    val storedChunkCount: Int,
+    val legacyBlobPresent: Boolean,
+    val issue: String?
+) {
+    fun toSafeReport(storyId: String): String = buildString {
+        appendLine("HYBRID AI · Diagnóstico de archivo de mensajes (solo lectura)")
+        appendLine("ID de historia (prefijo): ${storyId.take(8)}")
+        appendLine("Manifiesto presente: $manifestPresent")
+        appendLine("Manifiesto descifrado: $manifestDecrypted")
+        appendLine("Schema almacenado: ${schemaValue ?: "no disponible"}")
+        appendLine("Archive ID presente: $archiveIdPresent")
+        appendLine("Mensajes declarados: ${declaredMessageCount ?: "no disponible"}")
+        appendLine("Bloques declarados: ${declaredChunkCount ?: "no disponible"}")
+        appendLine("Referencias de bloque válidas: $validChunkReferenceCount")
+        appendLine("Bloques referenciados existentes: $existingReferencedChunkCount")
+        appendLine("Bloques referenciados ausentes: $missingReferencedChunkCount")
+        appendLine("Bloques almacenados para la historia: $storedChunkCount")
+        appendLine("Archivo legacy presente: $legacyBlobPresent")
+        appendLine("Incidencia: ${issue ?: "ninguna detectada en metadatos"}")
+        append("No incluye texto de mensajes, contenido de bloques ni identificadores de bloque. No modifica la bóveda.")
+    }
+}
+
 internal class EncryptedMessageArchiveStore(
     private val storage: MessageArchiveStorage,
     private val encrypt: (String) -> String,
@@ -224,6 +257,96 @@ internal class EncryptedMessageArchiveStore(
         val removals = storage.keysWithPrefix(chunkPrefix(storyId)) +
             manifestKey(storyId) + legacyMessagesKey(storyId) + additionalKeys
         return storage.commit(emptyMap(), removals)
+    }
+
+    /**
+     * Reads only archive metadata for support diagnostics. It deliberately bypasses
+     * MessageArchiveManifest.decode so unsupported schema values remain observable.
+     * No message text is decrypted and no storage value is written or removed.
+     */
+    fun inspectForDiagnostics(storyId: String): MessageArchiveDiagnosticSnapshot {
+        val prefix = chunkPrefix(storyId)
+        val storedKeys = storage.keysWithPrefix(prefix)
+        val legacyPresent = storage.getString(legacyMessagesKey(storyId)) != null
+        val encoded = storage.getString(manifestKey(storyId))
+            ?: return MessageArchiveDiagnosticSnapshot(
+                manifestPresent = false,
+                manifestDecrypted = false,
+                schemaValue = null,
+                archiveIdPresent = false,
+                declaredMessageCount = null,
+                declaredChunkCount = null,
+                validChunkReferenceCount = 0,
+                existingReferencedChunkCount = 0,
+                missingReferencedChunkCount = 0,
+                storedChunkCount = storedKeys.size,
+                legacyBlobPresent = legacyPresent,
+                issue = if (legacyPresent) "LEGACY_ONLY" else "NO_ARCHIVE_DATA"
+            )
+
+        val plaintext = try {
+            decrypt(encoded)
+        } catch (_: Exception) {
+            return MessageArchiveDiagnosticSnapshot(
+                true, false, null, false, null, null, 0, 0, 0,
+                storedKeys.size, legacyPresent, "MANIFEST_DECRYPTION_FAILED"
+            )
+        }
+        val json = try {
+            JSONObject(plaintext)
+        } catch (_: Exception) {
+            return MessageArchiveDiagnosticSnapshot(
+                true, true, null, false, null, null, 0, 0, 0,
+                storedKeys.size, legacyPresent, "MANIFEST_JSON_INVALID"
+            )
+        }
+
+        val rawSchema = json.opt("schema")
+        val schemaValue = when (rawSchema) {
+            null, JSONObject.NULL -> null
+            is String, is Number, is Boolean -> rawSchema.toString().take(40)
+            else -> "non-scalar"
+        }
+        val chunks = json.optJSONArray("chunks")
+        var validReferences = 0
+        var existingReferences = 0
+        var invalidReferences = 0
+        if (chunks != null) {
+            for (index in 0 until chunks.length()) {
+                val id = chunks.opt(index) as? String
+                if (id.isNullOrBlank()) {
+                    invalidReferences++
+                } else {
+                    validReferences++
+                    if (storage.getString(chunkKey(storyId, id)) != null) existingReferences++
+                }
+            }
+        }
+        val missingReferences = (validReferences - existingReferences).coerceAtLeast(0)
+        val declaredCount = (json.opt("messageCount") as? Number)?.toInt()
+        val issue = when {
+            rawSchema !is Number -> "SCHEMA_MISSING_OR_NOT_NUMERIC"
+            rawSchema.toInt() != MessageArchiveManifest.CURRENT_SCHEMA -> "UNSUPPORTED_SCHEMA"
+            chunks == null -> "CHUNK_LIST_MISSING_OR_INVALID"
+            invalidReferences > 0 -> "INVALID_CHUNK_REFERENCES"
+            missingReferences > 0 -> "REFERENCED_CHUNKS_MISSING"
+            declaredCount == null -> "MESSAGE_COUNT_MISSING_OR_INVALID"
+            else -> null
+        }
+        return MessageArchiveDiagnosticSnapshot(
+            manifestPresent = true,
+            manifestDecrypted = true,
+            schemaValue = schemaValue,
+            archiveIdPresent = json.optString("archiveId").isNotBlank(),
+            declaredMessageCount = declaredCount,
+            declaredChunkCount = chunks?.length(),
+            validChunkReferenceCount = validReferences,
+            existingReferencedChunkCount = existingReferences,
+            missingReferencedChunkCount = missingReferences,
+            storedChunkCount = storedKeys.size,
+            legacyBlobPresent = legacyPresent,
+            issue = issue
+        )
     }
 
     fun manifest(storyId: String): MessageArchiveManifest? = readManifest(storyId)
