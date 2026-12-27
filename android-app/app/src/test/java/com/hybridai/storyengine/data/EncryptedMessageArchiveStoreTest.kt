@@ -286,9 +286,12 @@ class EncryptedMessageArchiveStoreTest {
         storage.values["messages_chunk_story_existing"] = "cipher:[]"
         val before = storage.values.toMap()
 
-        val result = store(storage).inspectForDiagnostics("story") {
-            throw MessageArchiveDiagnosticKeyUnavailableException()
-        }
+        val result = store(storage).inspectForDiagnostics(
+            storyId = "story",
+            decryptManifest = {
+                throw MessageArchiveDiagnosticKeyUnavailableException()
+            }
+        )
 
         assertTrue(result.manifestPresent)
         assertFalse(result.manifestDecrypted)
