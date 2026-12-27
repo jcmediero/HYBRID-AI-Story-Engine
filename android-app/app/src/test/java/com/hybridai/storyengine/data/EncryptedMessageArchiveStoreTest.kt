@@ -236,6 +236,23 @@ class EncryptedMessageArchiveStoreTest {
     }
 
     @Test
+    fun diagnosticsReportUnavailableKeystoreKeyWithoutTouchingStoredValues() {
+        val storage = MemoryStorage()
+        storage.values["messages_manifest_story"] = "cipher:manifest"
+        storage.values["messages_chunk_story_existing"] = "cipher:[]"
+        val before = storage.values.toMap()
+
+        val result = store(storage).inspectForDiagnostics("story") {
+            throw MessageArchiveDiagnosticKeyUnavailableException()
+        }
+
+        assertTrue(result.manifestPresent)
+        assertFalse(result.manifestDecrypted)
+        assertEquals("KEY_UNAVAILABLE", result.issue)
+        assertEquals(before, storage.values)
+    }
+
+    @Test
     fun diagnosticsDistinguishLegacyOnlyArchiveFromMissingArchive() {
         val storage = MemoryStorage()
         storage.values["messages_story"] = "cipher:legacy"
