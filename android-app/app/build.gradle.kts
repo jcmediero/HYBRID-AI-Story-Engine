@@ -11,8 +11,8 @@ android {
         applicationId = "com.hybridai.storyengine"
         minSdk = 28
         targetSdk = 35
-        versionCode = 100
-        versionName = "1.5.0-alpha.84"
+        versionCode = 101
+        versionName = "1.5.0-alpha.85"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += listOf("arm64-v8a") }
         externalNativeBuild { cmake { cppFlags += "-std=c++17" } }
