@@ -282,12 +282,15 @@ internal class EncryptedMessageArchiveStore(
         val prefix = chunkPrefix(storyId)
         val storedKeys = storage.keysWithPrefix(prefix)
         val allKeys = storage.allKeys()
+        // Match the complete story-ID token, not an arbitrary substring. Without
+        // delimiters, an ID such as "story" also matches "other-story".
+        val storyIdToken = Regex("(^|_)${Regex.escape(storyId)}(_|$)", RegexOption.IGNORE_CASE)
         val alternateStoryChunkKeyCount = allKeys.count {
-            it.contains(storyId, ignoreCase = true) &&
+            storyIdToken.containsMatchIn(it) &&
                 it.contains("chunk", ignoreCase = true) && !it.startsWith(prefix)
         }
         val storyRelatedArchiveKeyCount = allKeys.count {
-            it.contains(storyId, ignoreCase = true) &&
+            storyIdToken.containsMatchIn(it) &&
                 (it.contains("message", ignoreCase = true) ||
                     it.contains("chat", ignoreCase = true) ||
                     it.contains("archive", ignoreCase = true))
