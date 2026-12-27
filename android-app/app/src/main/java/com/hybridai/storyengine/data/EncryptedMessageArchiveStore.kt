@@ -371,8 +371,7 @@ internal class EncryptedMessageArchiveStore(
         // reveal a key-prefix/layout mismatch without reading alternate values.
         val alternateReferencedChunkKeyMatchCount = referencedChunkIds.distinct().count { id ->
             val expectedKey = chunkKey(storyId, id)
-            val token = Regex("(^|[^A-Za-z0-9])${Regex.escape(id)}($|[^A-Za-z0-9])")
-            allKeys.any { key -> key != expectedKey && token.containsMatchIn(key) }
+            allKeys.any { key -> key != expectedKey && key.contains(id) }
         }
         val declaredCount = (json.opt("messageCount") as? Number)?.toInt()
         val issue = when {
