@@ -1,7 +1,6 @@
 package com.hybridai.storyengine.data
 
 import android.content.SharedPreferences
-import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -11,6 +10,7 @@ internal interface MessageArchiveStorage {
     fun getString(key: String): String?
     fun commit(updates: Map<String, Any>, removals: Set<String> = emptySet()): Boolean
     fun keysWithPrefix(prefix: String): Set<String>
+    fun allKeys(): Set<String>
 }
 
 internal class SharedPreferencesMessageArchiveStorage(
@@ -37,6 +37,8 @@ internal class SharedPreferencesMessageArchiveStorage(
 
     override fun keysWithPrefix(prefix: String): Set<String> =
         preferences.all.keys.filterTo(linkedSetOf()) { it.startsWith(prefix) }
+
+    override fun allKeys(): Set<String> = preferences.all.keys.toSet()
 }
 
 /**
@@ -62,7 +64,9 @@ internal data class MessageArchiveDiagnosticSnapshot(
     val storedChunkCount: Int,
     val legacyBlobPresent: Boolean,
     val issue: String?,
-    val fileStorageDiagnostic: MessageArchiveFileStorageDiagnostic? = null
+    val alternateStoryChunkKeyCount: Int = 0,
+    val storyRelatedArchiveKeyCount: Int = 0,
+    val globalMessageChunkKeyCount: Int = 0
 ) {
     fun toSafeReport(storyId: String): String = buildString {
         appendLine("HYBRID AI · Diagnóstico de archivo de mensajes (solo lectura)")
@@ -79,7 +83,9 @@ internal data class MessageArchiveDiagnosticSnapshot(
         appendLine("Bloques almacenados en SharedPreferences para la historia: $storedChunkCount")
         appendLine("Archivo legacy presente: $legacyBlobPresent")
         appendLine("Incidencia: ${issue ?: "ninguna detectada en metadatos"}")
-        fileStorageDiagnostic?.appendTo(this)
+        appendLine("Claves alternativas de bloques asociadas a esta historia: $alternateStoryChunkKeyCount")
+        appendLine("Claves de archivo asociadas a esta historia: $storyRelatedArchiveKeyCount")
+        appendLine("Claves globales cuyo nombre contiene 'chunk': $globalMessageChunkKeyCount")
         append("No incluye texto de mensajes, contenido de bloques ni identificadores de bloque. No modifica la bóveda.")
     }
 }
@@ -271,11 +277,22 @@ internal class EncryptedMessageArchiveStore(
      */
     fun inspectForDiagnostics(
         storyId: String,
-        decryptManifest: (String) -> String = decrypt,
-        fileChunkDirectory: File? = null
+        decryptManifest: (String) -> String = decrypt
     ): MessageArchiveDiagnosticSnapshot {
         val prefix = chunkPrefix(storyId)
         val storedKeys = storage.keysWithPrefix(prefix)
+        val allKeys = storage.allKeys()
+        val alternateStoryChunkKeyCount = allKeys.count {
+            it.contains(storyId, ignoreCase = true) &&
+                it.contains("chunk", ignoreCase = true) && !it.startsWith(prefix)
+        }
+        val storyRelatedArchiveKeyCount = allKeys.count {
+            it.contains(storyId, ignoreCase = true) &&
+                (it.contains("message", ignoreCase = true) ||
+                    it.contains("chat", ignoreCase = true) ||
+                    it.contains("archive", ignoreCase = true))
+        }
+        val globalMessageChunkKeyCount = allKeys.count { it.contains("chunk", ignoreCase = true) }
         val legacyPresent = storage.getString(legacyMessagesKey(storyId)) != null
         val encoded = storage.getString(manifestKey(storyId))
             ?: return MessageArchiveDiagnosticSnapshot(
@@ -290,7 +307,10 @@ internal class EncryptedMessageArchiveStore(
                 missingReferencedChunkCount = 0,
                 storedChunkCount = storedKeys.size,
                 legacyBlobPresent = legacyPresent,
-                issue = if (legacyPresent) "LEGACY_ONLY" else "NO_ARCHIVE_DATA"
+                issue = if (legacyPresent) "LEGACY_ONLY" else "NO_ARCHIVE_DATA",
+                alternateStoryChunkKeyCount = alternateStoryChunkKeyCount,
+                storyRelatedArchiveKeyCount = storyRelatedArchiveKeyCount,
+                globalMessageChunkKeyCount = globalMessageChunkKeyCount
             )
 
         val plaintext = try {
@@ -298,12 +318,14 @@ internal class EncryptedMessageArchiveStore(
         } catch (_: MessageArchiveDiagnosticKeyUnavailableException) {
             return MessageArchiveDiagnosticSnapshot(
                 true, false, null, false, null, null, 0, 0, 0,
-                storedKeys.size, legacyPresent, "KEY_UNAVAILABLE"
+                storedKeys.size, legacyPresent, "KEY_UNAVAILABLE",
+                alternateStoryChunkKeyCount, storyRelatedArchiveKeyCount, globalMessageChunkKeyCount
             )
         } catch (_: Exception) {
             return MessageArchiveDiagnosticSnapshot(
                 true, false, null, false, null, null, 0, 0, 0,
-                storedKeys.size, legacyPresent, "MANIFEST_DECRYPTION_FAILED"
+                storedKeys.size, legacyPresent, "MANIFEST_DECRYPTION_FAILED",
+                alternateStoryChunkKeyCount, storyRelatedArchiveKeyCount, globalMessageChunkKeyCount
             )
         }
         val json = try {
@@ -311,7 +333,8 @@ internal class EncryptedMessageArchiveStore(
         } catch (_: Exception) {
             return MessageArchiveDiagnosticSnapshot(
                 true, true, null, false, null, null, 0, 0, 0,
-                storedKeys.size, legacyPresent, "MANIFEST_JSON_INVALID"
+                storedKeys.size, legacyPresent, "MANIFEST_JSON_INVALID",
+                alternateStoryChunkKeyCount, storyRelatedArchiveKeyCount, globalMessageChunkKeyCount
             )
         }
 
@@ -362,9 +385,9 @@ internal class EncryptedMessageArchiveStore(
             storedChunkCount = storedKeys.size,
             legacyBlobPresent = legacyPresent,
             issue = issue,
-            fileStorageDiagnostic = fileChunkDirectory?.let {
-                MessageArchiveFileStorageDiagnosticReader.inspect(it, storyId, referencedChunkIds)
-            }
+            alternateStoryChunkKeyCount = alternateStoryChunkKeyCount,
+            storyRelatedArchiveKeyCount = storyRelatedArchiveKeyCount,
+            globalMessageChunkKeyCount = globalMessageChunkKeyCount
         )
     }
 
