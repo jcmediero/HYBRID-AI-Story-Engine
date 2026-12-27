@@ -46,6 +46,8 @@ internal class SharedPreferencesMessageArchiveStorage(
  * Old chunks are removed only after that commit succeeds, so an interrupted write
  * leaves the previously committed history readable.
  */
+internal class MessageArchiveDiagnosticKeyUnavailableException : Exception()
+
 internal data class MessageArchiveDiagnosticSnapshot(
     val manifestPresent: Boolean,
     val manifestDecrypted: Boolean,
@@ -264,7 +266,10 @@ internal class EncryptedMessageArchiveStore(
      * MessageArchiveManifest.decode so unsupported schema values remain observable.
      * No message text is decrypted and no storage value is written or removed.
      */
-    fun inspectForDiagnostics(storyId: String): MessageArchiveDiagnosticSnapshot {
+    fun inspectForDiagnostics(
+        storyId: String,
+        decryptManifest: (String) -> String = decrypt
+    ): MessageArchiveDiagnosticSnapshot {
         val prefix = chunkPrefix(storyId)
         val storedKeys = storage.keysWithPrefix(prefix)
         val legacyPresent = storage.getString(legacyMessagesKey(storyId)) != null
