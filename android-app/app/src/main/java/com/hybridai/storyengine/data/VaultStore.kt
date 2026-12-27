@@ -662,7 +662,11 @@ class VaultStore internal constructor(
             } ?: throw MessageArchiveDiagnosticKeyUnavailableException()
             decryptWithKey(encoded, existingKey)
         }
-        messageArchive.inspectForDiagnostics(storyId, readOnlyDecrypt)
+        messageArchive.inspectForDiagnostics(
+            storyId = storyId,
+            decryptManifest = readOnlyDecrypt,
+            fileChunkDirectory = java.io.File(context.filesDir, "message_archive_chunks")
+        )
     }
 
     /** Latest bounded page. Invoke from Dispatchers.IO; migrates legacy data on first access. */
