@@ -1,6 +1,7 @@
 package com.hybridai.storyengine.data
 
 import android.content.SharedPreferences
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -60,7 +61,8 @@ internal data class MessageArchiveDiagnosticSnapshot(
     val missingReferencedChunkCount: Int,
     val storedChunkCount: Int,
     val legacyBlobPresent: Boolean,
-    val issue: String?
+    val issue: String?,
+    val fileStorageDiagnostic: MessageArchiveFileStorageDiagnostic? = null
 ) {
     fun toSafeReport(storyId: String): String = buildString {
         appendLine("HYBRID AI · Diagnóstico de archivo de mensajes (solo lectura)")
@@ -77,6 +79,7 @@ internal data class MessageArchiveDiagnosticSnapshot(
         appendLine("Bloques almacenados para la historia: $storedChunkCount")
         appendLine("Archivo legacy presente: $legacyBlobPresent")
         appendLine("Incidencia: ${issue ?: "ninguna detectada en metadatos"}")
+        fileStorageDiagnostic?.appendTo(this)
         append("No incluye texto de mensajes, contenido de bloques ni identificadores de bloque. No modifica la bóveda.")
     }
 }
@@ -268,7 +271,8 @@ internal class EncryptedMessageArchiveStore(
      */
     fun inspectForDiagnostics(
         storyId: String,
-        decryptManifest: (String) -> String = decrypt
+        decryptManifest: (String) -> String = decrypt,
+        fileChunkDirectory: File? = null
     ): MessageArchiveDiagnosticSnapshot {
         val prefix = chunkPrefix(storyId)
         val storedKeys = storage.keysWithPrefix(prefix)
@@ -321,6 +325,7 @@ internal class EncryptedMessageArchiveStore(
         var validReferences = 0
         var existingReferences = 0
         var invalidReferences = 0
+        val referencedChunkIds = mutableListOf<String>()
         if (chunks != null) {
             for (index in 0 until chunks.length()) {
                 val id = chunks.opt(index) as? String
@@ -328,6 +333,7 @@ internal class EncryptedMessageArchiveStore(
                     invalidReferences++
                 } else {
                     validReferences++
+                    referencedChunkIds += id
                     if (storage.getString(chunkKey(storyId, id)) != null) existingReferences++
                 }
             }
@@ -355,7 +361,10 @@ internal class EncryptedMessageArchiveStore(
             missingReferencedChunkCount = missingReferences,
             storedChunkCount = storedKeys.size,
             legacyBlobPresent = legacyPresent,
-            issue = issue
+            issue = issue,
+            fileStorageDiagnostic = fileChunkDirectory?.let {
+                MessageArchiveFileStorageDiagnosticReader.inspect(it, storyId, referencedChunkIds)
+            }
         )
     }
 
