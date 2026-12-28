@@ -189,6 +189,53 @@ class NarratorHistoryPrivacyFilterTest {
     }
 
     @Test
+    fun emptyCharacterCatalogDoesNotExposeExplicitlyPrivateStoredMessages() {
+        val noCharacters = story.copy(characters = emptyList())
+        val messages = listOf(
+            ChatMessage(
+                role = "user",
+                text = "Azazel, dime algo al oído.",
+                privateReaders = listOf("Azazel")
+            ),
+            ChatMessage(
+                role = "assistant",
+                text = "La ruta norte está comprometida.",
+                privateReaders = listOf("Azazel")
+            ),
+            ChatMessage(
+                role = "user",
+                text = "La muralla está reforzada.",
+                privateReaders = emptyList()
+            ),
+            ChatMessage(
+                role = "assistant",
+                text = "Los guardias han terminado.",
+                privateReaders = emptyList()
+            )
+        )
+
+        val filtered = NarratorHistoryPrivacyFilter.filter(messages, noCharacters, emptyList())
+
+        assertEquals(
+            listOf("La muralla está reforzada.", "Los guardias han terminado."),
+            filtered.map { it.text }
+        )
+    }
+
+    @Test
+    fun emptyCharacterCatalogFailsClosedForLegacyExplicitWhispers() {
+        val noCharacters = story.copy(characters = emptyList())
+        val messages = listOf(
+            ChatMessage(role = "user", text = "Azazel, dime algo al oído."),
+            ChatMessage(role = "assistant", text = "La ruta norte está comprometida.")
+        )
+
+        val filtered = NarratorHistoryPrivacyFilter.filter(messages, noCharacters, emptyList())
+
+        assertTrue(filtered.isEmpty())
+    }
+
+    @Test
     fun persistedPrivateReadersAreAuthoritativeAndEmptyScopeIsPublic() {
         val messages = listOf(
             ChatMessage(
