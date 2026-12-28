@@ -10,7 +10,7 @@ class OrchestratorPromptInstructionsTest {
         listOf(
             "character=ficha",
             "character=ficha; world/event/chronology/location/plot/protagonist: known_by vacío=público, lista=lectores;",
-            "relationship/secret/knowledge privados",
+            "relationship/secret/knowledge: owner=sujeto",
             "known_by=testigos",
             "presencia≠conocimiento",
             "secretos no se comparten por proximidad",
@@ -28,7 +28,7 @@ class OrchestratorPromptInstructionsTest {
             "diálogo NPC sin corroborar=provisional",
             "event/chronology",
             "corrected sustituye anterior",
-            "No inventes ETA",
+            "no inventes ETA",
             "character_developments",
             "memory_blocks",
             "máx. 2 bloques/1 evolución",
