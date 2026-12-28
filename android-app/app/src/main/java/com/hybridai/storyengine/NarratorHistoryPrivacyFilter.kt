@@ -18,7 +18,7 @@ internal object NarratorHistoryPrivacyFilter {
         story: Story,
         currentDirectlyAddressedCharacterNames: List<String>
     ): List<ChatMessage> {
-        if (messages.isEmpty() || story.characters.isEmpty()) return messages
+        if (messages.isEmpty()) return messages
 
         val currentReaders = currentDirectlyAddressedCharacterNames
             .map(::canonicalKey)
