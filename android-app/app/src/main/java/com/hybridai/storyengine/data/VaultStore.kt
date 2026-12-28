@@ -673,7 +673,7 @@ class VaultStore internal constructor(
         val fileSnapshot = FileMessageArchiveDiagnostic.inspect(
             directory = File(appFilesDirectory, "message_archive_chunks"),
             storyId = storyId,
-            referencedChunkIds = snapshot.referencedChunkIds
+            referencedChunkIds = snapshot.referencedChunkIdsForInspection
         )
         snapshot.copy(
             fileBackedDirectoryPresent = fileSnapshot.directoryPresent,
