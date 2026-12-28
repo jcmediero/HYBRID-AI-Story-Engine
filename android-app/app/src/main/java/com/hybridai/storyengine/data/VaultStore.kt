@@ -768,7 +768,15 @@ class VaultStore internal constructor(
         val saved = if (isAppend) {
             messageArchive.append(storyId, assigned.drop(existing.size), extraValues = metadata)
         } else {
-            messageArchive.replace(storyId, assigned, extraValues = metadata)
+            messageArchive.replace(
+                storyId = storyId,
+                messages = assigned,
+                extraValues = metadata,
+                // This rewrite publishes a compatibility blob in the same commit.
+                // Keep it after publication; migration-only replace calls retain the
+                // default cleanup behavior and remove legacy data after verification.
+                removeLegacyKeyAfterCommit = false
+            )
         }
         check(saved) { "No se pudo confirmar el archivo cifrado del historial." }
         assigned
