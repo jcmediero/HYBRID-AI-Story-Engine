@@ -10,7 +10,7 @@ import java.security.MessageDigest
  *
  * It intentionally does not instantiate FileMessageArchiveStorage: its normal
  * reads replay transaction.json, which would mutate storage. This inspector
- * only reads entry metadata (logical key and type), never the encrypted value.
+ * uses only entry key/type metadata; it never decrypts or reports stored values.
  */
 internal data class FileMessageArchiveDiagnosticSnapshot(
     val directoryPresent: Boolean,
