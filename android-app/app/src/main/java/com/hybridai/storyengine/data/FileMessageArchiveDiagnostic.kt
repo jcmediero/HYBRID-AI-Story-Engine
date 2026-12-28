@@ -72,7 +72,9 @@ internal object FileMessageArchiveDiagnostic {
                     val record = JSONObject(file.readText(StandardCharsets.UTF_8))
                     val key = record.optString("key")
                     val type = record.optString("type")
-                    if (key.isBlank() || type != "string" || file.name != entryFileName(key)) {
+                    if (key.isBlank() || type != "string" || !record.has("value") ||
+                        file.name != entryFileName(key)
+                    ) {
                         invalidEntries++
                     } else {
                         logicalKeys += key
