@@ -617,13 +617,7 @@ class VaultStore internal constructor(
                 speakerName = item.optString("speakerName", ""),
                 speakerId = item.optString("speakerId", ""),
                 sequence = item.optLong("sequence", 0L),
-                privateReaders = if (item.isNull("privateReaders")) null else {
-                    val readers = item.optJSONArray("privateReaders")
-                        ?: throw IllegalArgumentException("Invalid stored message privacy scope.")
-                    (0 until readers.length()).map { readers.getString(it) }
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                }
+                privateReaders = MessagePrivacyScopeCodec.decode(item)
             )
         }
         val repair = MessageSequenceRepair.repair(
@@ -858,9 +852,7 @@ class VaultStore internal constructor(
                 .put("speakerName", message.speakerName)
                 .put("speakerId", message.speakerId)
                 .put("sequence", message.sequence)
-                .put("privateReaders", message.privateReaders?.let { readers ->
-                    JSONArray().also { array -> readers.forEach(array::put) }
-                } ?: JSONObject.NULL))
+                .put("privateReaders", MessagePrivacyScopeCodec.encode(message.privateReaders)))
         }
         val metadata = mutableMapOf<String, Any>(
             "message_sequence_counter_$storyId" to nextCounter,
