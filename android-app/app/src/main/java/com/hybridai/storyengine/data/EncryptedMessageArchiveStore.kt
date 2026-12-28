@@ -68,7 +68,6 @@ internal data class MessageArchiveDiagnosticSnapshot(
     val storyRelatedArchiveKeyCount: Int = 0,
     val globalMessageChunkKeyCount: Int = 0,
     val alternateReferencedChunkKeyMatchCount: Int = 0,
-    internal val referencedChunkIds: List<String> = emptyList(),
     val fileBackedDirectoryPresent: Boolean = false,
     val fileBackedStoredChunkCount: Int = 0,
     val fileBackedReferencedChunkCount: Int = 0,
@@ -77,6 +76,10 @@ internal data class MessageArchiveDiagnosticSnapshot(
     val fileBackedTransactionJournalPresent: Boolean = false,
     val fileBackedIssue: String? = null
 ) {
+    // Kept outside the data-class constructor so generated toString/copy output
+    // cannot accidentally expose opaque chunk IDs in diagnostics or logs.
+    internal var referencedChunkIdsForInspection: List<String> = emptyList()
+
     fun toSafeReport(storyId: String): String = buildString {
         appendLine("HYBRID AI · Diagnóstico de archivo de mensajes (solo lectura)")
         appendLine("ID de historia (prefijo): ${storyId.take(8)}")
@@ -417,9 +420,10 @@ internal class EncryptedMessageArchiveStore(
             alternateStoryChunkKeyCount = alternateStoryChunkKeyCount,
             storyRelatedArchiveKeyCount = storyRelatedArchiveKeyCount,
             globalMessageChunkKeyCount = globalMessageChunkKeyCount,
-            alternateReferencedChunkKeyMatchCount = alternateReferencedChunkKeyMatchCount,
-            referencedChunkIds = referencedChunkIds.distinct()
-        )
+            alternateReferencedChunkKeyMatchCount = alternateReferencedChunkKeyMatchCount
+        ).also { snapshot ->
+            snapshot.referencedChunkIdsForInspection = referencedChunkIds.distinct()
+        }
     }
 
     fun manifest(storyId: String): MessageArchiveManifest? = readManifest(storyId)
