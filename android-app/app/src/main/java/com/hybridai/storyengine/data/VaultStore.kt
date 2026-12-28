@@ -9,6 +9,7 @@ import android.util.JsonToken
 import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
+import java.io.File
 import java.io.StringReader
 import java.util.UUID
 import javax.crypto.Cipher
@@ -133,6 +134,7 @@ class VaultStore internal constructor(
     )
 
     private val preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+    private val appFilesDirectory = context.filesDir
 
     fun readStories(): List<Story> = synchronized(memoryUpdateLock) { readStoriesStrict() }
 
@@ -662,9 +664,25 @@ class VaultStore internal constructor(
             } ?: throw MessageArchiveDiagnosticKeyUnavailableException()
             decryptWithKey(encoded, existingKey)
         }
-        messageArchive.inspectForDiagnostics(
+        val snapshot = messageArchive.inspectForDiagnostics(
             storyId = storyId,
             decryptManifest = readOnlyDecrypt
+        )
+        // Inspect the historical file-backed chunk directory without using
+        // FileMessageArchiveStorage, whose normal reads replay pending journals.
+        val fileSnapshot = FileMessageArchiveDiagnostic.inspect(
+            directory = File(appFilesDirectory, "message_archive_chunks"),
+            storyId = storyId,
+            referencedChunkIds = snapshot.referencedChunkIds
+        )
+        snapshot.copy(
+            fileBackedDirectoryPresent = fileSnapshot.directoryPresent,
+            fileBackedStoredChunkCount = fileSnapshot.storedStoryChunkCount,
+            fileBackedReferencedChunkCount = fileSnapshot.referencedChunkCount,
+            fileBackedMissingReferencedChunkCount = fileSnapshot.missingReferencedChunkCount,
+            fileBackedInvalidEntryCount = fileSnapshot.invalidEntryCount,
+            fileBackedTransactionJournalPresent = fileSnapshot.transactionJournalPresent,
+            fileBackedIssue = fileSnapshot.issue
         )
     }
 
