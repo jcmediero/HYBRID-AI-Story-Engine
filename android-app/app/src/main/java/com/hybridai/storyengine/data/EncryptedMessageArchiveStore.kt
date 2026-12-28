@@ -67,7 +67,15 @@ internal data class MessageArchiveDiagnosticSnapshot(
     val alternateStoryChunkKeyCount: Int = 0,
     val storyRelatedArchiveKeyCount: Int = 0,
     val globalMessageChunkKeyCount: Int = 0,
-    val alternateReferencedChunkKeyMatchCount: Int = 0
+    val alternateReferencedChunkKeyMatchCount: Int = 0,
+    internal val referencedChunkIds: List<String> = emptyList(),
+    val fileBackedDirectoryPresent: Boolean = false,
+    val fileBackedStoredChunkCount: Int = 0,
+    val fileBackedReferencedChunkCount: Int = 0,
+    val fileBackedMissingReferencedChunkCount: Int = 0,
+    val fileBackedInvalidEntryCount: Int = 0,
+    val fileBackedTransactionJournalPresent: Boolean = false,
+    val fileBackedIssue: String? = null
 ) {
     fun toSafeReport(storyId: String): String = buildString {
         appendLine("HYBRID AI · Diagnóstico de archivo de mensajes (solo lectura)")
@@ -88,7 +96,14 @@ internal data class MessageArchiveDiagnosticSnapshot(
         appendLine("Claves de archivo asociadas a esta historia: $storyRelatedArchiveKeyCount")
         appendLine("Claves globales cuyo nombre contiene 'chunk': $globalMessageChunkKeyCount")
         appendLine("Referencias localizadas bajo otras claves (solo coincidencia de nombre): $alternateReferencedChunkKeyMatchCount")
-        append("No incluye texto de mensajes, contenido de bloques, identificadores ni nombres de claves. No modifica la bóveda.")
+        appendLine("Directorio histórico de bloques privados presente: $fileBackedDirectoryPresent")
+        appendLine("Bloques en archivos privados para esta historia: $fileBackedStoredChunkCount")
+        appendLine("Referencias localizadas en archivos privados: $fileBackedReferencedChunkCount")
+        appendLine("Referencias ausentes en archivos privados: $fileBackedMissingReferencedChunkCount")
+        appendLine("Entradas de archivo no legibles: $fileBackedInvalidEntryCount")
+        appendLine("Diario de transacción de archivos pendiente: $fileBackedTransactionJournalPresent")
+        appendLine("Incidencia del almacenamiento en archivos: ${fileBackedIssue ?: "ninguna detectada"}")
+        append("No incluye texto de mensajes, contenido de bloques, identificadores ni nombres de claves. No modifica la bóveda ni reproduce diarios pendientes.")
     }
 }
 
@@ -402,7 +417,8 @@ internal class EncryptedMessageArchiveStore(
             alternateStoryChunkKeyCount = alternateStoryChunkKeyCount,
             storyRelatedArchiveKeyCount = storyRelatedArchiveKeyCount,
             globalMessageChunkKeyCount = globalMessageChunkKeyCount,
-            alternateReferencedChunkKeyMatchCount = alternateReferencedChunkKeyMatchCount
+            alternateReferencedChunkKeyMatchCount = alternateReferencedChunkKeyMatchCount,
+            referencedChunkIds = referencedChunkIds.distinct()
         )
     }
 
