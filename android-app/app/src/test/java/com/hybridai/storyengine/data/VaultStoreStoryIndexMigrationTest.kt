@@ -202,13 +202,16 @@ class VaultStoreStoryIndexMigrationTest {
             )
         )
 
-        val written = vault.writeArchivedMessages("story-compat", messages)
+        vault.writeArchivedMessages("story-compat", messages)
+        val rewritten = messages.map { it.copy(text = "Hola corregido") }
 
-        assertEquals(messages, written)
+        val written = vault.writeArchivedMessages("story-compat", rewritten)
+
+        assertEquals(rewritten, written)
         val legacy = preferences.getString("messages_story-compat", null)
         assertTrue("Compatibility blob should remain after archive rewrite.", !legacy.isNullOrBlank())
-        assertTrue(legacy!!.contains("Hola"))
-        assertEquals(messages, vault.readAllArchivedMessages("story-compat"))
+        assertTrue(legacy!!.contains("Hola corregido"))
+        assertEquals(rewritten, vault.readAllArchivedMessages("story-compat"))
     }
 
     @Test
