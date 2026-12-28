@@ -266,13 +266,13 @@ class VaultStoreStoryIndexMigrationTest {
                 role = "user",
                 text = "Azazel, esto queda entre nosotros.",
                 sequence = 1L,
-                privateReaders = listOf("Alexander", "Azazel")
+                privateReaders = listOf("Azazel")
             ),
             ChatMessage(
                 role = "assistant",
                 text = "El pacto seguirá oculto.",
                 sequence = 2L,
-                privateReaders = listOf("Alexander", "Azazel")
+                privateReaders = listOf("Azazel")
             ),
             ChatMessage(
                 role = "user",
@@ -289,13 +289,18 @@ class VaultStoreStoryIndexMigrationTest {
         assertEquals(messages, written)
         assertEquals(messages, restored)
         assertEquals(
-            listOf("Alexander", "Azazel"),
+            listOf("Azazel"),
             (0 until 2).map { index ->
                 val readers = legacy.getJSONObject(index).getJSONArray("privateReaders")
                 (0 until readers.length()).map(readers::getString)
             }.first()
         )
-        assertTrue(legacy.getJSONObject(2).getJSONArray("privateReaders").length() == 0)
+        assertEquals(
+            listOf("Azazel"),
+            (0 until legacy.getJSONObject(1).getJSONArray("privateReaders").length())
+                .map(legacy.getJSONObject(1).getJSONArray("privateReaders")::getString)
+        )
+        assertEquals(0, legacy.getJSONObject(2).getJSONArray("privateReaders").length())
     }
 
     @Test
