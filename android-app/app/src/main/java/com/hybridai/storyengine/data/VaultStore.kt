@@ -385,6 +385,9 @@ class VaultStore internal constructor(
     }
 
     fun deleteStory(storyId: String): List<Story> = synchronized(memoryUpdateLock) {
+        // Never let the ordinary delete path destroy an archive whose format or
+        // historical file-backed state this build cannot safely interpret.
+        ensureMessageArchiveSafeToDeleteLocked(storyId)
         // Read the latest persisted list inside the same lock. A list snapshot
         // captured by Compose before queued writes finish could otherwise drop
         // unrelated story edits when the delete commits.
@@ -579,6 +582,11 @@ class VaultStore internal constructor(
             return
         }
 
+        // A missing manifest is not proof of an empty archive. Historical
+        // chunks may still exist in SharedPreferences or the private file store.
+        // Do not publish an empty manifest over evidence of an older archive.
+        ensureNoUnreferencedArchiveDataBeforeInitializationLocked(storyId)
+
         val legacy = preferences.getString("messages_$storyId", null)
         if (legacy == null) {
             check(messageArchive.replace(storyId, emptyList())) {
@@ -632,6 +640,79 @@ class VaultStore internal constructor(
             removeLegacyKeyAfterCommit = true
         )) {
             "No se pudo confirmar la migración del historial. El historial antiguo se conserva."
+        }
+    }
+
+    /**
+     * Fail closed before publishing an empty archive when any historical chunk
+     * evidence remains without its manifest. This is intentionally conservative:
+     * a false positive blocks initialization, while a false negative could hide data.
+     */
+    private fun ensureNoUnreferencedArchiveDataBeforeInitializationLocked(storyId: String) {
+        val preferenceChunks = preferences.all.keys.any {
+            it.startsWith("messages_chunk_${storyId}_")
+        }
+        val fileSnapshot = FileMessageArchiveDiagnostic.inspect(
+            directory = File(appFilesDirectory, "message_archive_chunks"),
+            storyId = storyId,
+            referencedChunkIds = emptyList()
+        )
+        check(!preferenceChunks && fileSnapshot.storedStoryChunkCount == 0 &&
+            !fileSnapshot.transactionJournalPresent &&
+            (fileSnapshot.issue == null || fileSnapshot.issue == "DIRECTORY_MISSING")
+        ) {
+            "Hay datos históricos de mensajes sin un manifiesto verificable. Se bloquea la inicialización vacía para protegerlos."
+        }
+    }
+
+    /**
+     * Deletion is allowed only when an existing manifest is understood by this
+     * build and no historical file-backed chunks/journal remain outside its
+     * current storage implementation. Never create a Keystore key to decide.
+     */
+    private fun ensureMessageArchiveSafeToDeleteLocked(storyId: String) {
+        val manifestKey = "messages_manifest_$storyId"
+        if (preferences.contains(manifestKey)) {
+            val encoded = try {
+                preferences.getString(manifestKey, null)
+            } catch (_: ClassCastException) {
+                null
+            } ?: throw IllegalStateException(
+                "No se puede eliminar: el manifiesto del historial no es legible."
+            )
+            val existingKey = getExistingKey()
+                ?: throw IllegalStateException(
+                    "No se puede eliminar: la clave de cifrado existente no está disponible."
+                )
+            val plaintext = try {
+                decryptWithKey(encoded, existingKey)
+            } catch (_: Exception) {
+                throw IllegalStateException(
+                    "No se puede eliminar: no se ha podido validar el manifiesto cifrado."
+                )
+            }
+            try {
+                MessageArchiveManifest.decode(plaintext)
+            } catch (_: Exception) {
+                throw IllegalStateException(
+                    "No se puede eliminar: el formato del historial no es compatible con esta versión."
+                )
+            }
+        }
+
+        val preferenceChunksRemain = preferences.all.keys.any {
+            it.startsWith("messages_chunk_${storyId}_")
+        }
+        val fileSnapshot = FileMessageArchiveDiagnostic.inspect(
+            directory = File(appFilesDirectory, "message_archive_chunks"),
+            storyId = storyId,
+            referencedChunkIds = emptyList()
+        )
+        check(!preferenceChunksRemain && fileSnapshot.storedStoryChunkCount == 0 &&
+            !fileSnapshot.transactionJournalPresent &&
+            (fileSnapshot.issue == null || fileSnapshot.issue == "DIRECTORY_MISSING")
+        ) {
+            "No se puede eliminar: quedan datos históricos de mensajes que esta versión no puede gestionar con seguridad."
         }
     }
 
