@@ -191,6 +191,27 @@ class VaultStoreStoryIndexMigrationTest {
     }
 
     @Test
+    fun archiveRewriteRetainsPublishedLegacyCompatibilityBlob() {
+        val messages = listOf(
+            ChatMessage(
+                id = "message-1",
+                role = "user",
+                text = "Hola",
+                timestamp = 1L,
+                sequence = 1L
+            )
+        )
+
+        val written = vault.writeArchivedMessages("story-compat", messages)
+
+        assertEquals(messages, written)
+        val legacy = preferences.getString("messages_story-compat", null)
+        assertTrue("Compatibility blob should remain after archive rewrite.", !legacy.isNullOrBlank())
+        assertTrue(legacy!!.contains("Hola"))
+        assertEquals(messages, vault.readAllArchivedMessages("story-compat"))
+    }
+
+    @Test
     fun readingIndexWithoutMigrationDoesNotRewriteOriginalJson() {
         val original = """[{"id":"stable","title":"Stable","future":{"keep":true}}]"""
         preferences.edit().putString("stories", original).commit()
