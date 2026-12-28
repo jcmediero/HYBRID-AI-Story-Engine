@@ -486,6 +486,23 @@ class MainActivity : FragmentActivity() {
             }
     }
 
+    fun copyArchiveDiagnostic(story: Story) {
+        scope.launch {
+            val report = runCatching {
+                withContext(Dispatchers.IO) {
+                    vault.inspectMessageArchiveForDiagnostics(story.id).toSafeReport(story.id)
+                }
+            }
+            report.onSuccess { content ->
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("Diagnóstico de archivo de mensajes", content))
+                Toast.makeText(context, "Diagnóstico del historial copiado. No incluye mensajes ni modifica la bóveda.", Toast.LENGTH_LONG).show()
+            }.onFailure { error ->
+                notice = error.message ?: "No se pudo inspeccionar el archivo de mensajes."
+            }
+        }
+    }
+
     fun copyHomeReport(story: Story) {
         when (val result = vault.readDiagnosticReport(story.id)) {
             DiagnosticReportRead.Missing -> {
@@ -2545,6 +2562,7 @@ class MainActivity : FragmentActivity() {
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = { copyHomeReport(story) }) { Text("Copiar informe") }
+                    TextButton(onClick = { copyArchiveDiagnostic(story) }) { Text("Diagnóstico chat") }
                     TextButton(onClick = { storyToDelete = story }) { Text("Eliminar") }
                 }
             }

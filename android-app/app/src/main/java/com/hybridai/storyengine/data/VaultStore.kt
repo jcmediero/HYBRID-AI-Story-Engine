@@ -9,6 +9,7 @@ import android.util.JsonToken
 import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.charset.StandardCharsets
+import java.io.File
 import java.io.StringReader
 import java.util.UUID
 import javax.crypto.Cipher
@@ -133,6 +134,7 @@ class VaultStore internal constructor(
     )
 
     private val preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+    private val appFilesDirectory = context.filesDir
 
     fun readStories(): List<Story> = synchronized(memoryUpdateLock) { readStoriesStrict() }
 
@@ -643,6 +645,47 @@ class VaultStore internal constructor(
         JSONArray(decrypt(legacy)).length()
     }
 
+    /**
+     * Read-only support inspection for a single message archive. Unlike normal
+     * history reads, this bypasses strict manifest decoding and never migrates,
+     * repairs, deletes, or rewrites any archive value.
+     */
+    internal fun inspectMessageArchiveForDiagnostics(
+        storyId: String
+    ): MessageArchiveDiagnosticSnapshot = synchronized(memoryUpdateLock) {
+        // This path must never call decrypt(), because decrypt() falls back to
+        // getOrCreateKey() and could create a replacement key when the original is absent.
+        // Resolve the existing key only, and only if a manifest is actually present.
+        val readOnlyDecrypt: (String) -> String = decryptOverride ?: { encoded ->
+            val existingKey = try {
+                getExistingKey()
+            } catch (_: Exception) {
+                throw MessageArchiveDiagnosticKeyUnavailableException()
+            } ?: throw MessageArchiveDiagnosticKeyUnavailableException()
+            decryptWithKey(encoded, existingKey)
+        }
+        val snapshot = messageArchive.inspectForDiagnostics(
+            storyId = storyId,
+            decryptManifest = readOnlyDecrypt
+        )
+        // Inspect the historical file-backed chunk directory without using
+        // FileMessageArchiveStorage, whose normal reads replay pending journals.
+        val fileSnapshot = FileMessageArchiveDiagnostic.inspect(
+            directory = File(appFilesDirectory, "message_archive_chunks"),
+            storyId = storyId,
+            referencedChunkIds = snapshot.referencedChunkIdsForInspection
+        )
+        snapshot.copy(
+            fileBackedDirectoryPresent = fileSnapshot.directoryPresent,
+            fileBackedStoredChunkCount = fileSnapshot.storedStoryChunkCount,
+            fileBackedReferencedChunkCount = fileSnapshot.referencedChunkCount,
+            fileBackedMissingReferencedChunkCount = fileSnapshot.missingReferencedChunkCount,
+            fileBackedInvalidEntryCount = fileSnapshot.invalidEntryCount,
+            fileBackedTransactionJournalPresent = fileSnapshot.transactionJournalPresent,
+            fileBackedIssue = fileSnapshot.issue
+        )
+    }
+
     /** Latest bounded page. Invoke from Dispatchers.IO; migrates legacy data on first access. */
     internal fun readLatestMessagePage(storyId: String, limit: Int = MessageArchiveLayout.DEFAULT_PAGE_SIZE): MessageArchivePage =
         synchronized(memoryUpdateLock) {
@@ -743,7 +786,15 @@ class VaultStore internal constructor(
         val saved = if (isAppend) {
             messageArchive.append(storyId, assigned.drop(existing.size), extraValues = metadata)
         } else {
-            messageArchive.replace(storyId, assigned, extraValues = metadata)
+            messageArchive.replace(
+                storyId = storyId,
+                messages = assigned,
+                extraValues = metadata,
+                // This rewrite publishes a compatibility blob in the same commit.
+                // Keep it after publication; migration-only replace calls retain the
+                // default cleanup behavior and remove legacy data after verification.
+                removeLegacyKeyAfterCommit = false
+            )
         }
         check(saved) { "No se pudo confirmar el archivo cifrado del historial." }
         assigned

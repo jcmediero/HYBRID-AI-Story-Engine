@@ -10,6 +10,7 @@ internal interface MessageArchiveStorage {
     fun getString(key: String): String?
     fun commit(updates: Map<String, Any>, removals: Set<String> = emptySet()): Boolean
     fun keysWithPrefix(prefix: String): Set<String>
+    fun allKeys(): Set<String>
 }
 
 internal class SharedPreferencesMessageArchiveStorage(
@@ -36,6 +37,8 @@ internal class SharedPreferencesMessageArchiveStorage(
 
     override fun keysWithPrefix(prefix: String): Set<String> =
         preferences.all.keys.filterTo(linkedSetOf()) { it.startsWith(prefix) }
+
+    override fun allKeys(): Set<String> = preferences.all.keys.toSet()
 }
 
 /**
@@ -46,6 +49,67 @@ internal class SharedPreferencesMessageArchiveStorage(
  * Old chunks are removed only after that commit succeeds, so an interrupted write
  * leaves the previously committed history readable.
  */
+internal class MessageArchiveDiagnosticKeyUnavailableException : Exception()
+
+internal data class MessageArchiveDiagnosticSnapshot(
+    val manifestPresent: Boolean,
+    val manifestDecrypted: Boolean,
+    val schemaValue: String?,
+    val archiveIdPresent: Boolean,
+    val declaredMessageCount: Int?,
+    val declaredChunkCount: Int?,
+    val validChunkReferenceCount: Int,
+    val existingReferencedChunkCount: Int,
+    val missingReferencedChunkCount: Int,
+    val storedChunkCount: Int,
+    val legacyBlobPresent: Boolean,
+    val issue: String?,
+    val alternateStoryChunkKeyCount: Int = 0,
+    val storyRelatedArchiveKeyCount: Int = 0,
+    val globalMessageChunkKeyCount: Int = 0,
+    val alternateReferencedChunkKeyMatchCount: Int = 0,
+    val fileBackedDirectoryPresent: Boolean = false,
+    val fileBackedStoredChunkCount: Int = 0,
+    val fileBackedReferencedChunkCount: Int = 0,
+    val fileBackedMissingReferencedChunkCount: Int = 0,
+    val fileBackedInvalidEntryCount: Int = 0,
+    val fileBackedTransactionJournalPresent: Boolean = false,
+    val fileBackedIssue: String? = null
+) {
+    // Kept outside the data-class constructor so generated toString/copy output
+    // cannot accidentally expose opaque chunk IDs in diagnostics or logs.
+    internal var referencedChunkIdsForInspection: List<String> = emptyList()
+
+    fun toSafeReport(storyId: String): String = buildString {
+        appendLine("HYBRID AI · Diagnóstico de archivo de mensajes (solo lectura)")
+        appendLine("ID de historia (prefijo): ${storyId.take(8)}")
+        appendLine("Manifiesto presente: $manifestPresent")
+        appendLine("Manifiesto descifrado: $manifestDecrypted")
+        appendLine("Schema almacenado: ${schemaValue ?: "no disponible"}")
+        appendLine("Archive ID presente: $archiveIdPresent")
+        appendLine("Mensajes declarados: ${declaredMessageCount ?: "no disponible"}")
+        appendLine("Bloques declarados: ${declaredChunkCount ?: "no disponible"}")
+        appendLine("Referencias de bloque válidas: $validChunkReferenceCount")
+        appendLine("Bloques referenciados existentes en SharedPreferences: $existingReferencedChunkCount")
+        appendLine("Bloques referenciados ausentes en SharedPreferences: $missingReferencedChunkCount")
+        appendLine("Bloques almacenados en SharedPreferences para la historia: $storedChunkCount")
+        appendLine("Archivo legacy presente: $legacyBlobPresent")
+        appendLine("Incidencia: ${issue ?: "ninguna detectada en metadatos"}")
+        appendLine("Claves alternativas de bloques asociadas a esta historia: $alternateStoryChunkKeyCount")
+        appendLine("Claves de archivo asociadas a esta historia: $storyRelatedArchiveKeyCount")
+        appendLine("Claves globales cuyo nombre contiene 'chunk': $globalMessageChunkKeyCount")
+        appendLine("Referencias localizadas bajo otras claves (solo coincidencia de nombre): $alternateReferencedChunkKeyMatchCount")
+        appendLine("Directorio histórico de bloques privados presente: $fileBackedDirectoryPresent")
+        appendLine("Bloques en archivos privados para esta historia: $fileBackedStoredChunkCount")
+        appendLine("Referencias localizadas en archivos privados: $fileBackedReferencedChunkCount")
+        appendLine("Referencias ausentes en archivos privados: $fileBackedMissingReferencedChunkCount")
+        appendLine("Entradas de archivo no legibles: $fileBackedInvalidEntryCount")
+        appendLine("Diario de transacción de archivos pendiente: $fileBackedTransactionJournalPresent")
+        appendLine("Incidencia del almacenamiento en archivos: ${fileBackedIssue ?: "ninguna detectada"}")
+        append("No incluye texto de mensajes, contenido de bloques, identificadores ni nombres de claves. No modifica la bóveda ni reproduce diarios pendientes.")
+    }
+}
+
 internal class EncryptedMessageArchiveStore(
     private val storage: MessageArchiveStorage,
     private val encrypt: (String) -> String,
@@ -224,6 +288,142 @@ internal class EncryptedMessageArchiveStore(
         val removals = storage.keysWithPrefix(chunkPrefix(storyId)) +
             manifestKey(storyId) + legacyMessagesKey(storyId) + additionalKeys
         return storage.commit(emptyMap(), removals)
+    }
+
+    /**
+     * Reads only archive metadata for support diagnostics. It deliberately bypasses
+     * MessageArchiveManifest.decode so unsupported schema values remain observable.
+     * No message text is decrypted and no storage value is written or removed.
+     */
+    fun inspectForDiagnostics(
+        storyId: String,
+        decryptManifest: (String) -> String = decrypt
+    ): MessageArchiveDiagnosticSnapshot {
+        val prefix = chunkPrefix(storyId)
+        val storedKeys = storage.keysWithPrefix(prefix)
+        val allKeys = storage.allKeys()
+        // Match the complete story-ID token, not an arbitrary substring. Without
+        // delimiters, an ID such as "story" also matches "other-story".
+        val storyIdToken = Regex("(^|_)${Regex.escape(storyId)}(_|$)", RegexOption.IGNORE_CASE)
+        val alternateStoryChunkKeyCount = allKeys.count {
+            storyIdToken.containsMatchIn(it) &&
+                it.contains("chunk", ignoreCase = true) && !it.startsWith(prefix)
+        }
+        val storyRelatedArchiveKeyCount = allKeys.count {
+            storyIdToken.containsMatchIn(it) &&
+                (it.contains("message", ignoreCase = true) ||
+                    it.contains("chat", ignoreCase = true) ||
+                    it.contains("archive", ignoreCase = true))
+        }
+        val globalMessageChunkKeyCount = allKeys.count { it.contains("chunk", ignoreCase = true) }
+        val legacyPresent = storage.getString(legacyMessagesKey(storyId)) != null
+        val encoded = storage.getString(manifestKey(storyId))
+            ?: return MessageArchiveDiagnosticSnapshot(
+                manifestPresent = false,
+                manifestDecrypted = false,
+                schemaValue = null,
+                archiveIdPresent = false,
+                declaredMessageCount = null,
+                declaredChunkCount = null,
+                validChunkReferenceCount = 0,
+                existingReferencedChunkCount = 0,
+                missingReferencedChunkCount = 0,
+                storedChunkCount = storedKeys.size,
+                legacyBlobPresent = legacyPresent,
+                issue = if (legacyPresent) "LEGACY_ONLY" else "NO_ARCHIVE_DATA",
+                alternateStoryChunkKeyCount = alternateStoryChunkKeyCount,
+                storyRelatedArchiveKeyCount = storyRelatedArchiveKeyCount,
+                globalMessageChunkKeyCount = globalMessageChunkKeyCount
+            )
+
+        val plaintext = try {
+            decryptManifest(encoded)
+        } catch (_: MessageArchiveDiagnosticKeyUnavailableException) {
+            return MessageArchiveDiagnosticSnapshot(
+                true, false, null, false, null, null, 0, 0, 0,
+                storedKeys.size, legacyPresent, "KEY_UNAVAILABLE",
+                alternateStoryChunkKeyCount, storyRelatedArchiveKeyCount, globalMessageChunkKeyCount
+            )
+        } catch (_: Exception) {
+            return MessageArchiveDiagnosticSnapshot(
+                true, false, null, false, null, null, 0, 0, 0,
+                storedKeys.size, legacyPresent, "MANIFEST_DECRYPTION_FAILED",
+                alternateStoryChunkKeyCount, storyRelatedArchiveKeyCount, globalMessageChunkKeyCount
+            )
+        }
+        val json = try {
+            JSONObject(plaintext)
+        } catch (_: Exception) {
+            return MessageArchiveDiagnosticSnapshot(
+                true, true, null, false, null, null, 0, 0, 0,
+                storedKeys.size, legacyPresent, "MANIFEST_JSON_INVALID",
+                alternateStoryChunkKeyCount, storyRelatedArchiveKeyCount, globalMessageChunkKeyCount
+            )
+        }
+
+        val rawSchema = json.opt("schema")
+        val schemaValue = when (rawSchema) {
+            null, JSONObject.NULL -> null
+            is String, is Number, is Boolean -> rawSchema.toString().take(40)
+            else -> "non-scalar"
+        }
+        val chunks = json.optJSONArray("chunks")
+        var validReferences = 0
+        var existingReferences = 0
+        var invalidReferences = 0
+        val referencedChunkIds = mutableListOf<String>()
+        if (chunks != null) {
+            for (index in 0 until chunks.length()) {
+                val id = chunks.opt(index) as? String
+                if (id.isNullOrBlank()) {
+                    invalidReferences++
+                } else {
+                    validReferences++
+                    referencedChunkIds += id
+                    if (storage.getString(chunkKey(storyId, id)) != null) existingReferences++
+                }
+            }
+        }
+        val missingReferences = (validReferences - existingReferences).coerceAtLeast(0)
+        // Search only preference key names for exact chunk-ID tokens. This can
+        // reveal a key-prefix/layout mismatch without reading alternate values.
+        val alternateReferencedChunkKeyMatchCount = referencedChunkIds.distinct().count { id ->
+            val expectedKey = chunkKey(storyId, id)
+            // Chunk IDs are complete underscore-delimited tokens in preference keys.
+            // A substring match can mistake a different ID with a shared prefix for this chunk.
+            val idToken = Regex("(^|_)${Regex.escape(id)}(_|$)", RegexOption.IGNORE_CASE)
+            allKeys.any { key -> key != expectedKey && idToken.containsMatchIn(key) }
+        }
+        val declaredCount = (json.opt("messageCount") as? Number)?.toInt()
+        val issue = when {
+            rawSchema !is Number -> "SCHEMA_MISSING_OR_NOT_NUMERIC"
+            rawSchema.toInt() != MessageArchiveManifest.CURRENT_SCHEMA -> "UNSUPPORTED_SCHEMA"
+            chunks == null -> "CHUNK_LIST_MISSING_OR_INVALID"
+            invalidReferences > 0 -> "INVALID_CHUNK_REFERENCES"
+            missingReferences > 0 -> "REFERENCED_CHUNKS_MISSING"
+            declaredCount == null -> "MESSAGE_COUNT_MISSING_OR_INVALID"
+            else -> null
+        }
+        return MessageArchiveDiagnosticSnapshot(
+            manifestPresent = true,
+            manifestDecrypted = true,
+            schemaValue = schemaValue,
+            archiveIdPresent = json.optString("archiveId").isNotBlank(),
+            declaredMessageCount = declaredCount,
+            declaredChunkCount = chunks?.length(),
+            validChunkReferenceCount = validReferences,
+            existingReferencedChunkCount = existingReferences,
+            missingReferencedChunkCount = missingReferences,
+            storedChunkCount = storedKeys.size,
+            legacyBlobPresent = legacyPresent,
+            issue = issue,
+            alternateStoryChunkKeyCount = alternateStoryChunkKeyCount,
+            storyRelatedArchiveKeyCount = storyRelatedArchiveKeyCount,
+            globalMessageChunkKeyCount = globalMessageChunkKeyCount,
+            alternateReferencedChunkKeyMatchCount = alternateReferencedChunkKeyMatchCount
+        ).also { snapshot ->
+            snapshot.referencedChunkIdsForInspection = referencedChunkIds.distinct()
+        }
     }
 
     fun manifest(storyId: String): MessageArchiveManifest? = readManifest(storyId)
