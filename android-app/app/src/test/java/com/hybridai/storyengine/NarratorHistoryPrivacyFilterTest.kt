@@ -153,6 +153,42 @@ class NarratorHistoryPrivacyFilterTest {
     }
 
     @Test
+    fun orchestratorProjectionCarriesStoredAndLegacyPrivateScopesWithoutMutation() {
+        val messages = listOf(
+            ChatMessage(
+                role = "user",
+                text = "Azazel, dime algo al oído.",
+                sequence = 1L,
+                privateReaders = listOf("Azazel")
+            ),
+            ChatMessage(
+                role = "assistant",
+                text = "La ruta norte está comprometida.",
+                sequence = 2L
+            ),
+            ChatMessage(
+                role = "user",
+                text = "Belfish, ¿qué opinas de la frontera?",
+                sequence = 3L,
+                privateReaders = emptyList()
+            ),
+            ChatMessage(
+                role = "assistant",
+                text = "La muralla está reforzada.",
+                sequence = 4L
+            )
+        )
+
+        val projected = projectOrchestratorRecoveryMessages(messages, story)
+
+        assertEquals(listOf("Alexander", "Azazel"), projected[0].privateReaders)
+        assertEquals(listOf("Alexander", "Azazel"), projected[1].privateReaders)
+        assertTrue(projected[2].privateReaders.isEmpty())
+        assertTrue(projected[3].privateReaders.isEmpty())
+        assertEquals(null, messages[1].privateReaders)
+    }
+
+    @Test
     fun persistedPrivateReadersAreAuthoritativeAndEmptyScopeIsPublic() {
         val messages = listOf(
             ChatMessage(
