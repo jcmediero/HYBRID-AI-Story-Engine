@@ -44,12 +44,10 @@ internal data class OrchestratorRecoveryBatch(
 )
 
 internal object OrchestratorRecoveryPlanner {
-    private fun privacyKey(message: RecoveryMessage): String =
+    private fun privacyKey(message: RecoveryMessage): Set<String> =
         message.privateReaders.map { it.trim().lowercase() }
             .filter { it.isNotBlank() }
-            .distinct()
-            .sorted()
-            .joinToString("|")
+            .toSet()
 
     fun hasPendingRecovery(
         messages: List<RecoveryMessage>,
