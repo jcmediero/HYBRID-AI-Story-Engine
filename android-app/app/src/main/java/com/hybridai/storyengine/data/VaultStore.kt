@@ -89,7 +89,9 @@ data class ChatMessage(
     /** Stable story-scoped identity used for future portrait and Character Studio lookup. */
     val speakerId: String = "",
     /** Monotonic per-story identity used by Orchestrator recovery; zero means legacy/unassigned. */
-    val sequence: Long = 0L
+    val sequence: Long = 0L,
+    /** Durable privacy scope; null means legacy/unclassified, empty means public. */
+    val privateReaders: List<String>? = null
 )
 
 data class HistoryMutationResult(
@@ -614,7 +616,14 @@ class VaultStore internal constructor(
                 ),
                 speakerName = item.optString("speakerName", ""),
                 speakerId = item.optString("speakerId", ""),
-                sequence = item.optLong("sequence", 0L)
+                sequence = item.optLong("sequence", 0L),
+                privateReaders = if (item.isNull("privateReaders")) null else {
+                    val readers = item.optJSONArray("privateReaders")
+                        ?: throw IllegalArgumentException("Invalid stored message privacy scope.")
+                    (0 until readers.length()).map { readers.getString(it) }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                }
             )
         }
         val repair = MessageSequenceRepair.repair(
@@ -848,7 +857,10 @@ class VaultStore internal constructor(
                 .put("segmentKind", message.segmentKind)
                 .put("speakerName", message.speakerName)
                 .put("speakerId", message.speakerId)
-                .put("sequence", message.sequence))
+                .put("sequence", message.sequence)
+                .put("privateReaders", message.privateReaders?.let { readers ->
+                    JSONArray().also { array -> readers.forEach(array::put) }
+                } ?: JSONObject.NULL))
         }
         val metadata = mutableMapOf<String, Any>(
             "message_sequence_counter_$storyId" to nextCounter,
