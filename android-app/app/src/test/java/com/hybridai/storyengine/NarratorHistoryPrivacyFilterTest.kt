@@ -223,6 +223,25 @@ class NarratorHistoryPrivacyFilterTest {
     }
 
     @Test
+    fun orchestratorProjectionRejectsPrivateLegacyMessagesWithoutResolvableRecipient() {
+        val noCharacters = story.copy(characters = emptyList())
+        val messages = listOf(
+            ChatMessage(
+                role = "user",
+                text = "Azazel, dime algo al oído.",
+                sequence = 1L
+            )
+        )
+
+        try {
+            projectOrchestratorRecoveryMessages(messages, noCharacters)
+            throw AssertionError("Expected unresolved private audience rejection")
+        } catch (_: IllegalArgumentException) {
+            // Expected: unresolved private content must not be reclassified as public.
+        }
+    }
+
+    @Test
     fun emptyCharacterCatalogFailsClosedForLegacyExplicitWhispers() {
         val noCharacters = story.copy(characters = emptyList())
         val messages = listOf(
