@@ -153,6 +153,42 @@ class NarratorHistoryPrivacyFilterTest {
     }
 
     @Test
+    fun persistedPrivateReadersAreAuthoritativeAndEmptyScopeIsPublic() {
+        val messages = listOf(
+            ChatMessage(
+                role = "user",
+                text = "Texto histórico reservado.",
+                privateReaders = listOf("Azazel")
+            ),
+            ChatMessage(
+                role = "assistant",
+                text = "Respuesta reservada.",
+                privateReaders = listOf("Azazel")
+            ),
+            ChatMessage(
+                role = "user",
+                text = "Intervención pública.",
+                privateReaders = emptyList()
+            ),
+            ChatMessage(
+                role = "assistant",
+                text = "Respuesta pública.",
+                privateReaders = emptyList()
+            )
+        )
+
+        val unauthorized = NarratorHistoryPrivacyFilter.filter(
+            messages, story, listOf("Belfish")
+        )
+        val authorized = NarratorHistoryPrivacyFilter.filter(
+            messages, story, listOf("Azazel")
+        )
+
+        assertEquals(listOf("Intervención pública.", "Respuesta pública."), unauthorized.map { it.text })
+        assertEquals(messages, authorized)
+    }
+
+    @Test
     fun deletingPrivatePromptAlsoRemovesItsReplyButKeepsLaterPublicTurns() {
         val messages = history() + listOf(
             ChatMessage(role = "user", text = "Belfish, ¿qué opinas de la frontera?"),

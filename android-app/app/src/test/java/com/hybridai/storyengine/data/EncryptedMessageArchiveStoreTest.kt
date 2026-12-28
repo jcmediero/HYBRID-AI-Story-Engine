@@ -63,6 +63,20 @@ class EncryptedMessageArchiveStoreTest {
     }
 
     @Test
+    fun replaceAndReadAllPreservesPersistedPrivateReaders() {
+        val storage = MemoryStorage()
+        val archive = store(storage)
+        val privateMessage = message(1L).copy(privateReaders = listOf("Alexander", "Azazel"))
+        val publicMessage = message(2L).copy(privateReaders = emptyList())
+
+        assertTrue(archive.replace("privacy", listOf(privateMessage, publicMessage)))
+
+        val restored = archive.readAll("privacy")!!
+        assertEquals(listOf("Alexander", "Azazel"), restored[0].privateReaders)
+        assertEquals(emptyList<String>(), restored[1].privateReaders)
+    }
+
+    @Test
     fun latestAndOlderPagesReadOnlyTheRequestedTailInOrder() {
         val archive = store(MemoryStorage())
         val messages = (1L..65L).map(::message)
