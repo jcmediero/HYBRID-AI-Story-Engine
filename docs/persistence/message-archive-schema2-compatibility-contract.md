@@ -53,7 +53,8 @@ Files:
 
 Observed behavior:
 - `MessageArchiveManifest.CURRENT_SCHEMA == 2`.
-- Schema 2 adds `chunkFirstSequences` and `chunkLastSequences` arrays, one range per chunk.
+- Schema 2 adds `chunkFirstSequences` and `chunkLastSequences` arrays, one range per chunk when the index is present.
+- The historical decoder permits those arrays to be absent. The historical reader then reads all chunks, rebuilds the ranges and publishes an upgraded manifest. A new compatibility reader must classify a missing range index separately, derive it in memory only after validating every chunk, and never persist it during a read.
 - The historical `HybridMessageArchiveStorage` routes `messages_chunk_*` keys to private file storage and other archive metadata/manifests to SharedPreferences.
 - Historical reads prefer the private-file value and fall back to SharedPreferences when the file value is absent.
 - Historical `VaultStore.ensureMessageArchiveLocked()` invokes `migrateChunks(prefix)` before reading the manifest. That migration moves matching SharedPreferences chunks to files after read-back comparison and then removes the preference copies.
@@ -84,7 +85,9 @@ Implement a dedicated, side-effect-free compatibility reader rather than relaxin
 
 - Accept schema 1 and schema 2 explicitly.
 - Schema 1 has no sequence-range index.
-- Schema 2 carries first/last sequence arrays; validate their cardinality, positivity, strict monotonicity and non-overlap against decoded chunks.
+- For schema 2, validate any supplied first/last sequence arrays for cardinality, positivity, strict monotonicity and non-overlap against decoded chunks.
+- If both schema 2 range arrays are absent, derive ranges in memory only after every referenced chunk has been decoded and validated. Do not write an upgraded manifest during reading.
+- If only one range array is present, or either supplied array is malformed or has inconsistent cardinality, fail closed.
 - Preserve the original encrypted manifest and its exact plaintext representation during the read-only phase.
 - Do not auto-upgrade schema 1 to schema 2 during a read.
 - Reject unsupported future schema values without mutation.
