@@ -373,7 +373,7 @@ internal class EncryptedMessageArchiveStore(
             val expectedKey = chunkKey(storyId, id)
             // Chunk IDs are complete underscore-delimited tokens in preference keys.
             // A substring match can mistake a different ID with a shared prefix for this chunk.
-            val idToken = Regex("(^|_)\${Regex.escape(id)}(_|$)", RegexOption.IGNORE_CASE)
+            val idToken = Regex("(^|_)${Regex.escape(id)}(_|$)", RegexOption.IGNORE_CASE)
             allKeys.any { key -> key != expectedKey && idToken.containsMatchIn(key) }
         }
         val declaredCount = (json.opt("messageCount") as? Number)?.toInt()
