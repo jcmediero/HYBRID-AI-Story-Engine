@@ -1151,7 +1151,7 @@ class MainActivity : FragmentActivity() {
             streamingStatus = "Guardando conversación…"
             var narratorPhase = false
             var continueRecoveryAfterTurn = false
-            var turnPrivateReaders = emptyList<String>()
+            var turnPrivateReaders: List<String>? = emptyList()
             try {
                 // The UI holds only the latest page. Every new turn reconstructs its
                 // canonical full history from the encrypted archive before mutation.
@@ -1319,11 +1319,14 @@ class MainActivity : FragmentActivity() {
                 )
                 // Persist the exact audience boundary with the player turn. Manual
                 // continuation reuses the stored boundary when available.
-                val privateScopeForTurn = if (addUserMessage || replayExistingUserTurn) {
-                    privateInteractionTargets
+                val storedPlayerScope = updated.lastOrNull { it.role == "user" }?.privateReaders
+                val unresolvedPrivateIntent =
+                    NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(sceneControlInput) &&
+                        privateInteractionTargets.isEmpty()
+                val privateScopeForTurn: List<String>? = if (addUserMessage || replayExistingUserTurn) {
+                    if (unresolvedPrivateIntent) null else privateInteractionTargets
                 } else {
-                    updated.lastOrNull { it.role == "user" }?.privateReaders
-                        ?: privateInteractionTargets
+                    storedPlayerScope ?: if (unresolvedPrivateIntent) null else privateInteractionTargets
                 }
                 turnPrivateReaders = privateScopeForTurn
                 if ((addUserMessage || replayExistingUserTurn) && updated.lastOrNull()?.role == "user") {
