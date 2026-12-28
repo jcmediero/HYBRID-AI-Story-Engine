@@ -227,6 +227,7 @@ class EncryptedMessageArchiveStoreTest {
         storage.values["messages_manifest_story"] =
             """cipher:{"schema":2,"archiveId":"archive-2","chunks":["chunk-a"],"messageCount":1,"nextSequence":1}"""
         storage.values["legacy_archive_chunk_story_chunk-a"] = "cipher:payload"
+        storage.values["legacy_archive_chunk_story_chunk-a-extra"] = "cipher:unrelated"
         storage.values["messages_chunk_other-story_chunk-b"] = "cipher:other"
         val before = storage.values.toMap()
 
