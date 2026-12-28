@@ -10,7 +10,9 @@ internal data class RecoveryMessage(
     val text: String,
     val isIncomplete: Boolean = false,
     val segmentKind: String = if (role == "user") ChatSegmentKind.PLAYER.key else ChatSegmentKind.NARRATION.key,
-    val speakerName: String = ""
+    val speakerName: String = "",
+    /** Canonical authorized readers for this event; empty means public. */
+    val privateReaders: List<String> = emptyList()
 )
 
 internal fun RecoveryMessage.toOrchestratorTranscript(textOverride: String = text): String {
@@ -21,7 +23,14 @@ internal fun RecoveryMessage.toOrchestratorTranscript(textOverride: String = tex
         ChatSegmentKind.NARRATOR_CHARACTER -> "NARRADOR-PERSONAJE ${speakerName.ifBlank { "Narrador" }}: $textOverride"
         ChatSegmentKind.NARRATION -> "NARRADOR: $textOverride"
     }
-    return "[MENSAJE #$sequence] $attributed"
+    val authorizedReaders = privateReaders.map { it.trim() }
+        .filter { it.isNotBlank() }
+        .distinct()
+        .takeIf { it.isNotEmpty() }
+        ?.joinToString(", ")
+        ?.let { " [LECTORES AUTORIZADOS PARA ESTE CONTENIDO PRIVADO: $it]" }
+        .orEmpty()
+    return "[MENSAJE #$sequence] $attributed$authorizedReaders"
 }
 
 internal data class OrchestratorRecoveryBatch(
@@ -35,6 +44,13 @@ internal data class OrchestratorRecoveryBatch(
 )
 
 internal object OrchestratorRecoveryPlanner {
+    private fun privacyKey(message: RecoveryMessage): String =
+        message.privateReaders.map { it.trim().lowercase() }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .sorted()
+            .joinToString("|")
+
     fun hasPendingRecovery(
         messages: List<RecoveryMessage>,
         lastProcessedSequence: Long,
@@ -70,6 +86,9 @@ internal object OrchestratorRecoveryPlanner {
         var batchChars = 0
         for (message in pending) {
             if (batch.size >= maxBatchSize) break
+            // Never mix public and private turns, or two different private audiences,
+            // in a single model update.
+            if (batch.isNotEmpty() && privacyKey(message) != privacyKey(batch.first())) break
             val messageChars = message.toOrchestratorTranscript().length
             // Never split or silently skip a message: an oversized first message is
             // retained intact so the caller can defer it rather than advance the cursor.
@@ -78,9 +97,16 @@ internal object OrchestratorRecoveryPlanner {
             batchChars += messageChars
             if (batchChars >= maxBatchChars) break
         }
+        val batchPrivacyKey = batch.firstOrNull()?.let(::privacyKey).orEmpty()
+        val safeRecentContext = complete.takeLast(recentContextSize).filter { message ->
+            val scope = privacyKey(message)
+            // Public batches see public context only. A private batch may additionally
+            // see private context for exactly the same audience.
+            scope.isEmpty() || (batchPrivacyKey.isNotEmpty() && scope == batchPrivacyKey)
+        }
         return OrchestratorRecoveryBatch(
             pendingMessages = batch,
-            recentContext = complete.takeLast(recentContextSize),
+            recentContext = safeRecentContext,
             nextCursor = batch.lastOrNull()?.sequence ?: lastProcessedSequence,
             hasMorePending = pending.size > batch.size
         )
