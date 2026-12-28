@@ -6,6 +6,7 @@ internal object OrchestratorPromptInstructions {
         "Continuidad, no escenas; pendientes, no rumores. NPC saben lo aprendido: known_by=testigos/receptores; presencia no prueba conocimiento; secretos no se comparten por cercanía. " +
         "character=ficha; world/event/chronology/location/plot/protagonist: known_by vacío=público; lista=lectores. relationship/secret/knowledge privados: owner=sujeto, known_by=lectores; vacío=nadie. " +
         "Susurro: owner=emisor; known_by=emisor+destinatario; no presentes por proximidad. " +
+        "Lote privado: no actualices memoria global ni character_developments; cada memory_block debe usar exactamente los lectores autorizados del lote en known_by; si no puedes, devuelve listas vacías. " +
         "Solo JSON; sin razonamiento. " +
         "Temporal: source_sequence [MENSAJE #N] + evidence literal única (≤120) del lote; sin ella, omite. " +
         "location: event_state=ordered|travelling|arrived|cancelled|provisional; origin/destination≤48; scene_presence=present|absent|unknown. " +
