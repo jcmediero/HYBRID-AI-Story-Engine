@@ -259,6 +259,46 @@ class VaultStoreStoryIndexMigrationTest {
     }
 
     @Test
+    fun archiveRewritePreservesPrivateReadersInArchiveAndLegacyCompatibilityBlob() {
+        val storyId = "privacy-round-trip"
+        val messages = listOf(
+            ChatMessage(
+                role = "user",
+                text = "Azazel, esto queda entre nosotros.",
+                sequence = 1L,
+                privateReaders = listOf("Alexander", "Azazel")
+            ),
+            ChatMessage(
+                role = "assistant",
+                text = "El pacto seguirá oculto.",
+                sequence = 2L,
+                privateReaders = listOf("Alexander", "Azazel")
+            ),
+            ChatMessage(
+                role = "user",
+                text = "La muralla está reforzada.",
+                sequence = 3L,
+                privateReaders = emptyList()
+            )
+        )
+
+        val written = vault.writeArchivedMessages(storyId, messages)
+        val restored = vault.readAllArchivedMessages(storyId)!!
+        val legacy = JSONArray(preferences.getString("messages_$storyId", null))
+
+        assertEquals(messages, written)
+        assertEquals(messages, restored)
+        assertEquals(
+            listOf("Alexander", "Azazel"),
+            (0 until 2).map { index ->
+                val readers = legacy.getJSONObject(index).getJSONArray("privateReaders")
+                (0 until readers.length()).map(readers::getString)
+            }.first()
+        )
+        assertTrue(legacy.getJSONObject(2).getJSONArray("privateReaders").length() == 0)
+    }
+
+    @Test
     fun readingIndexWithoutMigrationDoesNotRewriteOriginalJson() {
         val original = """[{"id":"stable","title":"Stable","future":{"keep":true}}]"""
         preferences.edit().putString("stories", original).commit()
