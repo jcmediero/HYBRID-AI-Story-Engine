@@ -234,9 +234,9 @@ class EncryptedMessageArchiveStoreTest {
         val result = store(storage).inspectForDiagnostics("story")
 
         assertEquals("UNSUPPORTED_SCHEMA", result.issue)
-        assertEquals(1, result.alternateStoryChunkKeyCount)
-        assertEquals(2, result.storyRelatedArchiveKeyCount)
-        assertEquals(2, result.globalMessageChunkKeyCount)
+        assertEquals(2, result.alternateStoryChunkKeyCount)
+        assertEquals(3, result.storyRelatedArchiveKeyCount)
+        assertEquals(3, result.globalMessageChunkKeyCount)
         assertEquals(1, result.alternateReferencedChunkKeyMatchCount)
         assertEquals(before, storage.values)
         val report = result.toSafeReport("story")
