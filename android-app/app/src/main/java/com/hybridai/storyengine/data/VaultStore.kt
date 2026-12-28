@@ -700,12 +700,15 @@ class VaultStore internal constructor(
             }
         }
 
+        val preferenceChunksRemain = preferences.all.keys.any {
+            it.startsWith("messages_chunk_${storyId}_")
+        }
         val fileSnapshot = FileMessageArchiveDiagnostic.inspect(
             directory = File(appFilesDirectory, "message_archive_chunks"),
             storyId = storyId,
             referencedChunkIds = emptyList()
         )
-        check(fileSnapshot.storedStoryChunkCount == 0 &&
+        check(!preferenceChunksRemain && fileSnapshot.storedStoryChunkCount == 0 &&
             !fileSnapshot.transactionJournalPresent &&
             (fileSnapshot.issue == null || fileSnapshot.issue == "DIRECTORY_MISSING")
         ) {
