@@ -686,7 +686,7 @@ class MainActivity : FragmentActivity() {
                         optionalSections = listOf(
                             OrchestratorPromptBudgeter.OptionalSection("PREMISA", story.premise, 200),
                             OrchestratorPromptBudgeter.OptionalSection("TRASFONDO INICIAL", story.characterBackground, 200),
-                            OrchestratorPromptBudgeter.OptionalSection("ESTADO PREVIO", previousMemory.toPromptText(), 450),
+                            OrchestratorPromptBudgeter.OptionalSection("ESTADO PREVIO", if (plan.pendingMessages.firstOrNull()?.privateReaders?.isNotEmpty() == true) "" else previousMemory.toPromptText(), 450),
                             OrchestratorPromptBudgeter.OptionalSection("BLOQUES RELEVANTES", relevantBlocks, 450),
                             OrchestratorPromptBudgeter.OptionalSection("CONTEXTO RECIENTE", recentHistory.ifBlank { "Ninguno." }, 300),
                             OrchestratorPromptBudgeter.OptionalSection("STORYLINE (guía flexible)", story.storyline, 350)
@@ -1780,7 +1780,7 @@ class MainActivity : FragmentActivity() {
                                     ),
                                     OrchestratorPromptBudgeter.OptionalSection("PREMISA", story.premise, 200),
                                     OrchestratorPromptBudgeter.OptionalSection("TRASFONDO INICIAL", story.characterBackground, 200),
-                                    OrchestratorPromptBudgeter.OptionalSection("ESTADO PREVIO", memoryBeforeTurn.toPromptText(), 450),
+                                    OrchestratorPromptBudgeter.OptionalSection("ESTADO PREVIO", if (recoveryPlan.pendingMessages.firstOrNull()?.privateReaders?.isNotEmpty() == true) "" else memoryBeforeTurn.toPromptText(), 450),
                                     OrchestratorPromptBudgeter.OptionalSection("BLOQUES RELEVANTES", orchestratorBlocks.toString(), 450),
                                     OrchestratorPromptBudgeter.OptionalSection("CONTEXTO RECIENTE", recentHistory.ifBlank { "Ninguno." }, 300),
                                     OrchestratorPromptBudgeter.OptionalSection("STORYLINE (guía flexible)", story.storyline, 350)
