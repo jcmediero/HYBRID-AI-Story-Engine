@@ -1979,7 +1979,7 @@ class MainActivity : FragmentActivity() {
                 val partialParts = splitNarrativeSegments(error.partialText, story)
                 if (narratorPhase && partialParts.isNotEmpty()) {
                     val saved = persistPartialOrReport(
-                        updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true) },
+                        updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true, privateReaders = turnPrivateReaders) },
                         story,
                         "cancelación de generación"
                     )
@@ -1996,7 +1996,7 @@ class MainActivity : FragmentActivity() {
                 val partialParts = splitNarrativeSegments(error.partialText, story)
                 if (narratorPhase && partialParts.isNotEmpty()) {
                     val saved = persistPartialOrReport(
-                        updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true) },
+                        updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true, privateReaders = turnPrivateReaders) },
                         story,
                         "límite de generación"
                     )
