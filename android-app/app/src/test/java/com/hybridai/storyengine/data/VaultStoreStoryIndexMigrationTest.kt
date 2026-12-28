@@ -215,6 +215,50 @@ class VaultStoreStoryIndexMigrationTest {
     }
 
     @Test
+    fun deletingStoryWithUnreferencedPreferenceChunksFailsWithoutMutation() {
+        val stories = JSONArray().put(
+            JSONObject().put("id", "story-protected").put("title", "Protected").put("premise", "P")
+        ).toString()
+        val orphanChunk = "ciphertext-that-must-survive"
+        preferences.edit()
+            .putString("stories", stories)
+            .putString("messages_chunk_story-protected_orphan", orphanChunk)
+            .commit()
+
+        assertThrows(IllegalStateException::class.java) {
+            vault.deleteStory("story-protected")
+        }
+
+        assertEquals(stories, preferences.getString("stories", null))
+        assertEquals(
+            orphanChunk,
+            preferences.getString("messages_chunk_story-protected_orphan", null)
+        )
+        assertFalse(
+            preferences.getStringSet("deleted_story_ids", emptySet())
+                .orEmpty().contains("story-protected")
+        )
+    }
+
+    @Test
+    fun missingManifestWithHistoricalPreferenceChunksDoesNotInitializeEmptyArchive() {
+        val orphanChunk = "ciphertext-that-must-survive"
+        preferences.edit()
+            .putString("messages_chunk_story-orphan_chunk-1", orphanChunk)
+            .commit()
+
+        assertThrows(IllegalStateException::class.java) {
+            vault.readAllArchivedMessages("story-orphan")
+        }
+
+        assertFalse(preferences.contains("messages_manifest_story-orphan"))
+        assertEquals(
+            orphanChunk,
+            preferences.getString("messages_chunk_story-orphan_chunk-1", null)
+        )
+    }
+
+    @Test
     fun readingIndexWithoutMigrationDoesNotRewriteOriginalJson() {
         val original = """[{"id":"stable","title":"Stable","future":{"keep":true}}]"""
         preferences.edit().putString("stories", original).commit()
