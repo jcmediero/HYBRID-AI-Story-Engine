@@ -618,16 +618,7 @@ class MainActivity : FragmentActivity() {
                     )
                 ) return@launch
 
-                val recoveryMessages = snapshot.messages.map { message ->
-                    RecoveryMessage(
-                        sequence = message.sequence,
-                        role = message.role,
-                        text = message.text,
-                        isIncomplete = message.isIncomplete,
-                        segmentKind = message.segmentKind,
-                        speakerName = message.speakerName
-                    )
-                }
+                val recoveryMessages = projectOrchestratorRecoveryMessages(snapshot.messages, story)
                 if (!OrchestratorRecoveryPlanner.hasPendingRecovery(
                         recoveryMessages, snapshot.recoveryCursor, snapshot.pendingFlag
                     )
@@ -1160,6 +1151,7 @@ class MainActivity : FragmentActivity() {
             streamingStatus = "Guardando conversación…"
             var narratorPhase = false
             var continueRecoveryAfterTurn = false
+            var turnPrivateReaders = emptyList<String>()
             try {
                 // The UI holds only the latest page. Every new turn reconstructs its
                 // canonical full history from the encrypted archive before mutation.
@@ -1325,6 +1317,19 @@ class MainActivity : FragmentActivity() {
                     rawCurrentInput = sceneControlInput,
                     worldEventBlocks = memoryArchiveForTurn.blocks
                 )
+                // Persist the exact audience boundary with the player turn. Manual
+                // continuation reuses the stored boundary when available.
+                val privateScopeForTurn = if (addUserMessage || replayExistingUserTurn) {
+                    privateInteractionTargets
+                } else {
+                    updated.lastOrNull { it.role == "user" }?.privateReaders
+                        ?: privateInteractionTargets
+                }
+                turnPrivateReaders = privateScopeForTurn
+                if ((addUserMessage || replayExistingUserTurn) && updated.lastOrNull()?.role == "user") {
+                    updated = updated.dropLast(1) + updated.last().copy(privateReaders = privateScopeForTurn)
+                    updated = persist(updated, story)
+                }
                 // A whisper gets only the recipient's private knowledge and identity.
                 // Other scene participants remain present but are not given access to
                 // the private target's conversation context.
@@ -1673,7 +1678,8 @@ class MainActivity : FragmentActivity() {
                             text = part.text,
                             segmentKind = part.kind,
                             speakerName = part.speakerName,
-                            speakerId = part.speakerId
+                            speakerId = part.speakerId,
+                            privateReaders = turnPrivateReaders
                         )
                     },
                     story
@@ -1709,16 +1715,7 @@ class MainActivity : FragmentActivity() {
                         val recoveryPlan = withContext(Dispatchers.IO) {
                             val cursor = vault.readOrchestratorRecoveryCursor(story.id)
                             OrchestratorRecoveryPlanner.plan(
-                                messages = persistedHistory.map { message ->
-                                    RecoveryMessage(
-                                        sequence = message.sequence,
-                                        role = message.role,
-                                        text = message.text,
-                                        isIncomplete = message.isIncomplete,
-                                        segmentKind = message.segmentKind,
-                                        speakerName = message.speakerName
-                                    )
-                                },
+                                messages = projectOrchestratorRecoveryMessages(persistedHistory, story),
                                 lastProcessedSequence = cursor,
                                 maxBatchSize = 2,
                                 maxBatchChars = 1600,
@@ -1965,7 +1962,7 @@ class MainActivity : FragmentActivity() {
                 val partialParts = splitNarrativeSegments(error.partialText, story)
                 if (narratorPhase && partialParts.isNotEmpty()) {
                     val saved = persistPartialOrReport(
-                        updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true) },
+                        updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true, privateReaders = turnPrivateReaders) },
                         story,
                         "protección térmica"
                     )
