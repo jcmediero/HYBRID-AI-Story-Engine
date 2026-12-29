@@ -44,7 +44,12 @@ internal class ReadOnlySchema2MessageArchiveReader(
         CHUNK_DECRYPTION_FAILED,
         INVALID_CHUNK_JSON,
         INVALID_MESSAGE,
-        ARCHIVE_INTEGRITY_FAILURE
+        ARCHIVE_INTEGRITY_FAILURE,
+        MANIFEST_MISSING,
+        MANIFEST_VALUE_UNREADABLE,
+        KEY_UNAVAILABLE,
+        STORY_DELETED,
+        STORY_STATE_UNREADABLE
     }
 
     init {
