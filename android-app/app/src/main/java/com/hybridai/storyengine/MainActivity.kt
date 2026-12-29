@@ -583,7 +583,7 @@ class MainActivity : FragmentActivity() {
                             }
                             val unclassified = messages.count { it.privateReaders == null }
                             val public = messages.count { it.privateReaders?.isEmpty() == true }
-                            val private = messages.count { !it.privateReaders.isNullOrEmpty() }
+                            val privateScoped = messages.count { !it.privateReaders.isNullOrEmpty() }
                             buildString {
                                 appendLine("HYBRID AI · Comprobación de recuperación schema 2 (solo lectura)")
                                 appendLine("ID de historia (prefijo): ${story.id.take(8)}")
@@ -594,7 +594,7 @@ class MainActivity : FragmentActivity() {
                                 appendLine("Bloques en SharedPreferences: $preferenceChunks")
                                 appendLine("Bloques duplicados idénticos: $identicalChunks")
                                 appendLine("Mensajes públicos explícitos: $public")
-                                appendLine("Mensajes privados con audiencia: $private")
+                                appendLine("Mensajes privados con audiencia: $privateScoped")
                                 appendLine("Mensajes con ámbito legado/no clasificado: $unclassified")
                                 appendLine("No incluye texto, nombres de audiencia ni identificadores de bloque.")
                                 append("No modifica la bóveda ni migra el archivo.")
