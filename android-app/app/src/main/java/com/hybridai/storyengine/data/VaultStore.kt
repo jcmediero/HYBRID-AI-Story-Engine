@@ -734,6 +734,70 @@ class VaultStore internal constructor(
      * history reads, this bypasses strict manifest decoding and never migrates,
      * repairs, deletes, or rewrites any archive value.
      */
+    /**
+     * Read a historical schema-2 archive through the isolated compatibility reader.
+     *
+     * This path is intentionally independent from messageArchive and all normal archive
+     * entry points: it never initializes an archive, replays a file journal, creates a
+     * Keystore key, migrates chunks, or changes any preference/file value.
+     */
+    internal fun readSchema2MessageArchiveForRecovery(
+        storyId: String
+    ): ReadOnlySchema2MessageArchiveReader.ReadResult =
+        readSchema2MessageArchiveForRecovery(storyId, ::getExistingKey)
+
+    /** Test seam supplies a software key while production always uses the existing Keystore key. */
+    internal fun readSchema2MessageArchiveForRecovery(
+        storyId: String,
+        existingKeyProvider: () -> SecretKey?
+    ): ReadOnlySchema2MessageArchiveReader.ReadResult = synchronized(memoryUpdateLock) {
+        require(storyId.isNotBlank()) { "Story ID must not be blank." }
+
+        val deleted = try {
+            isStoryDeletedLocked(storyId)
+        } catch (_: Exception) {
+            return@synchronized ReadOnlySchema2MessageArchiveReader.ReadResult.Unavailable(
+                ReadOnlySchema2MessageArchiveReader.Reason.STORY_STATE_UNREADABLE
+            )
+        }
+        if (deleted) {
+            return@synchronized ReadOnlySchema2MessageArchiveReader.ReadResult.Unavailable(
+                ReadOnlySchema2MessageArchiveReader.Reason.STORY_DELETED
+            )
+        }
+
+        val manifestKey = "messages_manifest_$storyId"
+        if (!preferences.contains(manifestKey)) {
+            return@synchronized ReadOnlySchema2MessageArchiveReader.ReadResult.Unavailable(
+                ReadOnlySchema2MessageArchiveReader.Reason.MANIFEST_MISSING
+            )
+        }
+        val encryptedManifest = try {
+            preferences.getString(manifestKey, null)
+        } catch (_: Exception) {
+            return@synchronized ReadOnlySchema2MessageArchiveReader.ReadResult.Unavailable(
+                ReadOnlySchema2MessageArchiveReader.Reason.MANIFEST_VALUE_UNREADABLE
+            )
+        } ?: return@synchronized ReadOnlySchema2MessageArchiveReader.ReadResult.Unavailable(
+            ReadOnlySchema2MessageArchiveReader.Reason.MANIFEST_VALUE_UNREADABLE
+        )
+
+        val existingKey = try {
+            existingKeyProvider()
+        } catch (_: Exception) {
+            null
+        } ?: return@synchronized ReadOnlySchema2MessageArchiveReader.ReadResult.Unavailable(
+            ReadOnlySchema2MessageArchiveReader.Reason.KEY_UNAVAILABLE
+        )
+
+        val reader = ReadOnlySchema2MessageArchiveReader(
+            directory = File(appFilesDirectory, "message_archive_chunks"),
+            readPreferenceValue = { key -> preferences.getString(key, null) },
+            decrypt = { encoded -> decryptWithKey(encoded, existingKey) }
+        )
+        reader.read(storyId, encryptedManifest)
+    }
+
     internal fun inspectMessageArchiveForDiagnostics(
         storyId: String
     ): MessageArchiveDiagnosticSnapshot = synchronized(memoryUpdateLock) {
