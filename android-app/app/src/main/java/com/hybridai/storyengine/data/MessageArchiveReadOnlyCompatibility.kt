@@ -114,6 +114,131 @@ internal data class ReadOnlyMessageArchiveManifest(
     }
 }
 
+internal object ReadOnlyMessageArchivePayload {
+    fun decodeChunk(encodedJson: String): List<ChatMessage> {
+        val tokener = JSONTokener(encodedJson)
+        val root = tokener.nextValue()
+        require(root is JSONArray) { "Archive chunk must be a JSON array." }
+        require(tokener.nextClean() == '\u0000') { "Archive chunk has trailing content." }
+
+        return (0 until root.length()).map { index ->
+            val item = root.optJSONObject(index)
+                ?: throw IllegalArgumentException("Archive message $index is not an object.")
+            val id = item.opt("id") as? String
+                ?: throw IllegalArgumentException("Archive message $index has no valid ID.")
+            require(id.isNotBlank()) { "Archive message ID cannot be blank." }
+            val role = optionalString(item, "role", "assistant")
+            val text = optionalString(item, "text", "")
+            val timestamp = optionalLong(item, "timestamp", 0L)
+            val incomplete = optionalBoolean(item, "isIncomplete", false)
+            val segmentKind = optionalString(
+                item,
+                "segmentKind",
+                if (role == "user") ChatSegmentKind.PLAYER.key else ChatSegmentKind.NARRATION.key
+            )
+            val speakerName = optionalString(item, "speakerName", "")
+            val speakerId = optionalString(item, "speakerId", "")
+            val sequence = exactLong(item.opt("sequence"), "message[$index].sequence")
+            val privateReaders = if (!item.has("privateReaders") || item.isNull("privateReaders")) {
+                null
+            } else {
+                val readers = item.opt("privateReaders") as? JSONArray
+                    ?: throw IllegalArgumentException("Message privacy scope is not an array.")
+                (0 until readers.length()).map { readerIndex ->
+                    readers.opt(readerIndex) as? String
+                        ?: throw IllegalArgumentException("Message privacy reader is not a string.")
+                }.also { values ->
+                    require(values.none { it.isBlank() } && values.distinct().size == values.size) {
+                        "Message privacy scope contains blank or duplicate readers."
+                    }
+                }
+            }
+            ChatMessage(
+                id = id,
+                role = role,
+                text = text,
+                timestamp = timestamp,
+                isIncomplete = incomplete,
+                segmentKind = segmentKind,
+                speakerName = speakerName,
+                speakerId = speakerId,
+                sequence = sequence,
+                privateReaders = privateReaders
+            )
+        }
+    }
+
+    fun validateArchive(
+        manifest: ReadOnlyMessageArchiveManifest,
+        chunks: List<List<ChatMessage>>,
+        chunkSize: Int = MessageArchiveLayout.DEFAULT_PAGE_SIZE
+    ): List<ChatMessage> {
+        require(chunkSize > 0) { "Chunk size must be positive." }
+        require(chunks.size == manifest.chunkIds.size) {
+            "Archive chunk count does not match its manifest."
+        }
+        if (manifest.messageCount == 0) {
+            require(chunks.isEmpty()) { "Empty archive unexpectedly contains chunks." }
+            require(manifest.nextSequence >= 0L) { "Archive sequence counter is invalid." }
+            return emptyList()
+        }
+        require(chunks.all { it.isNotEmpty() && it.size <= chunkSize }) {
+            "Archive contains an empty or oversized chunk."
+        }
+        require(chunks.dropLast(1).all { it.size == chunkSize }) {
+            "Only the final archive chunk may be partial."
+        }
+        val messages = chunks.flatten()
+        require(messages.size == manifest.messageCount) {
+            "Archive message count does not match its manifest."
+        }
+        var previous = 0L
+        messages.forEach { message ->
+            require(message.sequence > previous) {
+                "Archive messages are duplicated or out of sequence."
+            }
+            previous = message.sequence
+        }
+        require(previous <= manifest.nextSequence) {
+            "Archive sequence counter is behind its newest message."
+        }
+        manifest.chunkFirstSequences?.let { first ->
+            require(first == chunks.map { it.first().sequence }) {
+                "Archive first-sequence index does not match stored messages."
+            }
+        }
+        manifest.chunkLastSequences?.let { last ->
+            require(last == chunks.map { it.last().sequence }) {
+                "Archive last-sequence index does not match stored messages."
+            }
+        }
+        return messages
+    }
+
+    private fun optionalString(json: JSONObject, field: String, default: String): String {
+        if (!json.has(field) || json.isNull(field)) return default
+        return json.opt(field) as? String
+            ?: throw IllegalArgumentException("Archive field '$field' must be a string.")
+    }
+
+    private fun optionalLong(json: JSONObject, field: String, default: Long): Long {
+        if (!json.has(field) || json.isNull(field)) return default
+        return exactLong(json.opt(field), field)
+    }
+
+    private fun optionalBoolean(json: JSONObject, field: String, default: Boolean): Boolean {
+        if (!json.has(field) || json.isNull(field)) return default
+        return json.opt(field) as? Boolean
+            ?: throw IllegalArgumentException("Archive field '$field' must be boolean.")
+    }
+
+    private fun exactLong(value: Any?, field: String): Long {
+        require(value is Number) { "Archive field '$field' must be numeric." }
+        return value.toString().toLongOrNull()
+            ?: throw IllegalArgumentException("Archive field '$field' must be an exact integer.")
+    }
+}
+
 internal sealed class ReadOnlyFileChunkResult {
     data class Found(val ciphertext: String) : ReadOnlyFileChunkResult()
     object Missing : ReadOnlyFileChunkResult()
