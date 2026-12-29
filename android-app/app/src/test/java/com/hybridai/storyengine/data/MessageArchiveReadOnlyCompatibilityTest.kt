@@ -140,6 +140,86 @@ class MessageArchiveReadOnlyCompatibilityTest {
         )
     }
 
+    @Test
+    fun decodesHistoricalPrivateReadersAndPreservesNullVersusEmptyScope() {
+        val chunk = """[
+            {"id":"m1","role":"assistant","text":"private","timestamp":10,"sequence":1,"privateReaders":["Liana","Azazel"]},
+            {"id":"m2","role":"user","text":"public","timestamp":11,"sequence":2,"privateReaders":[]},
+            {"id":"m3","role":"assistant","text":"legacy","timestamp":12,"sequence":3}
+        ]"""
+
+        val messages = ReadOnlyMessageArchivePayload.decodeChunk(chunk)
+
+        assertEquals(listOf("Liana", "Azazel"), messages[0].privateReaders)
+        assertEquals(emptyList<String>(), messages[1].privateReaders)
+        assertEquals(null, messages[2].privateReaders)
+        assertEquals(ChatSegmentKind.PLAYER.key, messages[1].segmentKind)
+    }
+
+    @Test
+    fun validatesWholeArchiveCountOrderAndSequenceRanges() {
+        val manifest = ReadOnlyMessageArchiveManifest.decode(
+            """{"schema":2,"archiveId":"a","chunks":["c1","c2"],"messageCount":3,"nextSequence":3,"chunkFirstSequences":[1,3],"chunkLastSequences":[2,3]}"""
+        )
+        val chunks = listOf(
+            listOf(
+                ChatMessage(id = "m1", role = "user", text = "one", sequence = 1),
+                ChatMessage(id = "m2", role = "assistant", text = "two", sequence = 2)
+            ),
+            listOf(ChatMessage(id = "m3", role = "assistant", text = "three", sequence = 3))
+        )
+
+        val error = runCatching {
+            ReadOnlyMessageArchivePayload.validateArchive(manifest, chunks, chunkSize = 2)
+        }.exceptionOrNull()
+        // The archive layout requires every non-final chunk to be full.
+        assertTrue(error == null)
+        assertEquals(3, ReadOnlyMessageArchivePayload.validateArchive(manifest, chunks, 2).size)
+    }
+
+    @Test
+    fun rejectsPayloadWithDuplicateSequenceOrMismatchedRangeIndex() {
+        val manifest = ReadOnlyMessageArchiveManifest.decode(
+            """{"schema":2,"archiveId":"a","chunks":["c1"],"messageCount":2,"nextSequence":2,"chunkFirstSequences":[1],"chunkLastSequences":[2]}"""
+        )
+        val duplicate = listOf(
+            listOf(
+                ChatMessage(id = "m1", role = "user", text = "one", sequence = 1),
+                ChatMessage(id = "m2", role = "assistant", text = "two", sequence = 1)
+            )
+        )
+        val mismatched = listOf(
+            listOf(
+                ChatMessage(id = "m1", role = "user", text = "one", sequence = 1),
+                ChatMessage(id = "m2", role = "assistant", text = "two", sequence = 2)
+            )
+        )
+
+        assertTrue(runCatching {
+            ReadOnlyMessageArchivePayload.validateArchive(manifest, duplicate, 30)
+        }.isFailure)
+        val wrongIndex = ReadOnlyMessageArchiveManifest.decode(
+            """{"schema":2,"archiveId":"a","chunks":["c1"],"messageCount":2,"nextSequence":2,"chunkFirstSequences":[0],"chunkLastSequences":[2]}"""
+        )
+        assertTrue(runCatching {
+            ReadOnlyMessageArchivePayload.validateArchive(wrongIndex, mismatched, 30)
+        }.isFailure)
+    }
+
+    @Test
+    fun rejectsMalformedPrivacyScopeAndTrailingPayloadContent() {
+        assertTrue(runCatching {
+            ReadOnlyMessageArchivePayload.decodeChunk(
+                """[{"id":"m1","role":"assistant","text":"x","sequence":1,"privateReaders":"Liana"}]"""
+            )
+        }.isFailure)
+        assertTrue(runCatching {
+            ReadOnlyMessageArchivePayload.decodeChunk(
+                """[{"id":"m1","role":"assistant","text":"x","sequence":1}] trailing"""
+            )
+        }.isFailure)
+    }
+
     private fun assertInvalid(encoded: String) {
         try {
             ReadOnlyMessageArchiveManifest.decode(encoded)
