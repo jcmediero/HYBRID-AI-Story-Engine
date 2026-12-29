@@ -680,6 +680,7 @@ class VaultStore internal constructor(
             storyId = storyId,
             referencedChunkIds = snapshot.referencedChunkIdsForInspection
         )
+        val recovery = inspectMessageArchiveForRecovery(storyId)
         snapshot.copy(
             fileBackedDirectoryPresent = fileSnapshot.directoryPresent,
             fileBackedStoredChunkCount = fileSnapshot.storedStoryChunkCount,
@@ -687,7 +688,12 @@ class VaultStore internal constructor(
             fileBackedMissingReferencedChunkCount = fileSnapshot.missingReferencedChunkCount,
             fileBackedInvalidEntryCount = fileSnapshot.invalidEntryCount,
             fileBackedTransactionJournalPresent = fileSnapshot.transactionJournalPresent,
-            fileBackedIssue = fileSnapshot.issue
+            fileBackedIssue = fileSnapshot.issue,
+            readOnlyRecoveryStatus = recovery.status.name,
+            readOnlyVerifiedMessageCount = recovery.verifiedMessageCount,
+            readOnlyVerifiedChunkCount = if (
+                recovery.status == ReadOnlyArchiveRecoveryStatus.VALIDATED
+            ) recovery.chunkCount else 0
         )
     }
 
