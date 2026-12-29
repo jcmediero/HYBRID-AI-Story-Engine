@@ -107,17 +107,20 @@ internal fun projectOrchestratorRecoveryMessages(
             message.role == "user" && NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(message.text)
 
         val resolvedScope: List<String> = when {
-            persistedScope != null -> persistedScope
             message.role == "user" && explicitPrivateIntent -> {
-                val recipients = NarratorTurnControlContextBuilder.explicitPrivateInteractionTargetNames(
-                    characters = story.characters,
-                    currentAction = message.text
-                )
+                val storedRecipients = persistedScope.orEmpty()
+                val recipients = if (storedRecipients.isNotEmpty()) storedRecipients else {
+                    NarratorTurnControlContextBuilder.explicitPrivateInteractionTargetNames(
+                        characters = story.characters,
+                        currentAction = message.text
+                    )
+                }
                 require(recipients.isNotEmpty()) {
                     "No se puede recuperar un mensaje privado sin un destinatario verificable."
                 }
                 recipients
             }
+            persistedScope != null -> persistedScope
             message.role == "user" -> NarratorTurnControlContextBuilder.privateInteractionTargetNames(
                 characters = story.characters,
                 history = messages.take(index + 1),
