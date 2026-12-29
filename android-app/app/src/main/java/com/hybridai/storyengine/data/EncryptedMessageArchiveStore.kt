@@ -467,7 +467,10 @@ internal class EncryptedMessageArchiveStore(
                 .put("segmentKind", message.segmentKind)
                 .put("speakerName", message.speakerName)
                 .put("speakerId", message.speakerId)
-                .put("sequence", message.sequence))
+                .put("sequence", message.sequence)
+                .put("privateReaders", message.privateReaders?.let { readers ->
+                    JSONArray().also { values -> readers.forEach(values::put) }
+                } ?: JSONObject.NULL))
         }
         return array.toString()
     }
@@ -489,7 +492,19 @@ internal class EncryptedMessageArchiveStore(
                 ),
                 speakerName = item.optString("speakerName", ""),
                 speakerId = item.optString("speakerId", ""),
-                sequence = item.getLong("sequence")
+                sequence = item.getLong("sequence"),
+                privateReaders = if (item.isNull("privateReaders")) null else {
+                    val readers = item.optJSONArray("privateReaders")
+                        ?: throw IllegalArgumentException("Message privacy scope is not an array.")
+                    (0 until readers.length()).map { index ->
+                        readers.opt(index) as? String
+                            ?: throw IllegalArgumentException("Message privacy reader is not a string.")
+                    }.also { values ->
+                        require(values.none { it.isBlank() } && values.distinct().size == values.size) {
+                            "Message privacy scope contains blank or duplicate readers."
+                        }
+                    }
+                }
             )
         }
     }
