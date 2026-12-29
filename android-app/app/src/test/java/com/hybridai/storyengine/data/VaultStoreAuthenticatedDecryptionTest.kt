@@ -136,6 +136,51 @@ class VaultStoreAuthenticatedDecryptionTest {
     }
 
     @Test
+    fun diagnosticReportIncludesAuthenticatedRecoveryResult() {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val storyId = "diagnostic-report-test"
+        val preferencesName = "archive-diagnostic-report-test"
+        val preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        val fileDirectory = File(context.filesDir, "message_archive_chunks").apply { mkdirs() }
+        val manifest = JSONObject()
+            .put("schema", 2)
+            .put("archiveId", "archive-$storyId")
+            .put("chunks", JSONArray().put("chunk-a"))
+            .put("messageCount", 1)
+            .put("nextSequence", 1)
+        val chunkKey = "messages_chunk_${storyId}_chunk-a"
+        val ciphertext = encryptForTest(
+            """[{"id":"message-1","role":"assistant","text":"private payload","timestamp":1,"sequence":1}]"""
+        )
+        val entry = File(fileDirectory, entryFileName(chunkKey))
+        preferences.edit().clear()
+            .putString("messages_manifest_$storyId", encryptForTest(manifest.toString()))
+            .commit()
+        entry.writeText(
+            JSONObject().put("key", chunkKey).put("type", "string").put("value", ciphertext).toString(),
+            StandardCharsets.UTF_8
+        )
+        val store = VaultStore(
+            context,
+            preferencesName,
+            "unused-test-alias",
+            decryptOverride = ::decryptForTest
+        )
+
+        try {
+            val report = store.inspectMessageArchiveForDiagnostics(storyId).toSafeReport(storyId)
+
+            assertTrue(report.contains("Validación autenticada de contenido (solo lectura): VALIDATED"))
+            assertTrue(report.contains("Mensajes descifrados y validados: 1"))
+            assertTrue(report.contains("Bloques validados: 1"))
+            assertFalse(report.contains("private payload"))
+        } finally {
+            entry.delete()
+            preferences.edit().clear().commit()
+        }
+    }
+
+    @Test
     fun refusesReadOnlyRecoveryWhenHistoricalFileJournalIsPending() {
         val context = RuntimeEnvironment.getApplication() as Context
         val storyId = "journal-test"
