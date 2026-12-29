@@ -50,6 +50,7 @@ import com.hybridai.storyengine.data.StoryIndexStartupRouter
 import com.hybridai.storyengine.data.StoryIndexRecoveryExportCodec
 import com.hybridai.storyengine.data.StoryIndexRecoveryDocumentWriter
 import com.hybridai.storyengine.data.DiagnosticReportRead
+import com.hybridai.storyengine.data.ReadOnlySchema2MessageArchiveReader
 import com.hybridai.storyengine.data.PerStoryPersistenceQueue
 import com.hybridai.storyengine.data.MessageArchiveLayout
 import com.hybridai.storyengine.data.ActivityLogEntry
@@ -560,6 +561,86 @@ class MainActivity : FragmentActivity() {
                 Toast.makeText(context, "Diagnóstico del historial copiado. No incluye mensajes ni modifica la bóveda.", Toast.LENGTH_LONG).show()
             }.onFailure { error ->
                 notice = error.message ?: "No se pudo inspeccionar el archivo de mensajes."
+            }
+        }
+    }
+
+    fun copySchema2RecoveryCheck(story: Story) {
+        scope.launch {
+            val report = runCatching {
+                withContext(Dispatchers.IO) {
+                    when (val result = vault.readSchema2MessageArchiveForRecovery(story.id)) {
+                        is ReadOnlySchema2MessageArchiveReader.ReadResult.Available -> {
+                            val messages = result.messages
+                            val fileChunks = result.chunkSources.count {
+                                it == ReadOnlySchema2MessageArchiveReader.ChunkSource.PRIVATE_FILE
+                            }
+                            val preferenceChunks = result.chunkSources.count {
+                                it == ReadOnlySchema2MessageArchiveReader.ChunkSource.SHARED_PREFERENCES
+                            }
+                            val identicalChunks = result.chunkSources.count {
+                                it == ReadOnlySchema2MessageArchiveReader.ChunkSource.BOTH_IDENTICAL
+                            }
+                            val unclassified = messages.count { it.privateReaders == null }
+                            val public = messages.count { it.privateReaders?.isEmpty() == true }
+                            val private = messages.count { !it.privateReaders.isNullOrEmpty() }
+                            buildString {
+                                appendLine("HYBRID AI · Comprobación de recuperación schema 2 (solo lectura)")
+                                appendLine("ID de historia (prefijo): ${story.id.take(8)}")
+                                appendLine("Resultado: ARCHIVO COMPLETO VALIDADO")
+                                appendLine("Mensajes validados: ${messages.size}")
+                                appendLine("Bloques validados: ${result.chunkSources.size}")
+                                appendLine("Bloques en archivos privados: $fileChunks")
+                                appendLine("Bloques en SharedPreferences: $preferenceChunks")
+                                appendLine("Bloques duplicados idénticos: $identicalChunks")
+                                appendLine("Mensajes públicos explícitos: $public")
+                                appendLine("Mensajes privados con audiencia: $private")
+                                appendLine("Mensajes con ámbito legado/no clasificado: $unclassified")
+                                appendLine("No incluye texto, nombres de audiencia ni identificadores de bloque.")
+                                append("No modifica la bóveda ni migra el archivo.")
+                            }
+                        }
+                        is ReadOnlySchema2MessageArchiveReader.ReadResult.Unavailable -> {
+                            val reason = when (result.reason) {
+                                ReadOnlySchema2MessageArchiveReader.Reason.UNSUPPORTED_SCHEMA -> "Esquema no compatible"
+                                ReadOnlySchema2MessageArchiveReader.Reason.INVALID_MANIFEST -> "Manifiesto ilegible o inválido"
+                                ReadOnlySchema2MessageArchiveReader.Reason.PENDING_FILE_TRANSACTION -> "Hay una transacción de archivo pendiente"
+                                ReadOnlySchema2MessageArchiveReader.Reason.FILE_DIRECTORY_UNREADABLE -> "Directorio de bloques inaccesible"
+                                ReadOnlySchema2MessageArchiveReader.Reason.INVALID_FILE_ENTRY -> "Entrada de bloque inválida"
+                                ReadOnlySchema2MessageArchiveReader.Reason.CONFLICTING_DUPLICATE_CHUNK -> "Copias de un bloque en conflicto"
+                                ReadOnlySchema2MessageArchiveReader.Reason.MISSING_CHUNK -> "Falta al menos un bloque referenciado"
+                                ReadOnlySchema2MessageArchiveReader.Reason.PREFERENCE_VALUE_UNREADABLE -> "Valor de bloque ilegible en preferencias"
+                                ReadOnlySchema2MessageArchiveReader.Reason.CHUNK_DECRYPTION_FAILED -> "No se pudo descifrar un bloque"
+                                ReadOnlySchema2MessageArchiveReader.Reason.INVALID_CHUNK_JSON -> "Contenido estructural de bloque inválido"
+                                ReadOnlySchema2MessageArchiveReader.Reason.INVALID_MESSAGE -> "Registro de mensaje inválido"
+                                ReadOnlySchema2MessageArchiveReader.Reason.ARCHIVE_INTEGRITY_FAILURE -> "Falló la validación de integridad del archivo"
+                                ReadOnlySchema2MessageArchiveReader.Reason.MANIFEST_MISSING -> "No existe manifiesto"
+                                ReadOnlySchema2MessageArchiveReader.Reason.MANIFEST_VALUE_UNREADABLE -> "Valor de manifiesto ilegible"
+                                ReadOnlySchema2MessageArchiveReader.Reason.KEY_UNAVAILABLE -> "Clave de cifrado existente no disponible"
+                                ReadOnlySchema2MessageArchiveReader.Reason.STORY_DELETED -> "La historia está eliminada"
+                                ReadOnlySchema2MessageArchiveReader.Reason.STORY_STATE_UNREADABLE -> "No se pudo verificar el estado de la historia"
+                            }
+                            buildString {
+                                appendLine("HYBRID AI · Comprobación de recuperación schema 2 (solo lectura)")
+                                appendLine("ID de historia (prefijo): ${story.id.take(8)}")
+                                appendLine("Resultado: NO VALIDADO")
+                                appendLine("Motivo: $reason")
+                                append("No se han devuelto mensajes ni modificado la bóveda.")
+                            }
+                        }
+                    }
+                }
+            }
+            report.onSuccess { content ->
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("Comprobación de recuperación schema 2", content))
+                Toast.makeText(
+                    context,
+                    "Comprobación schema 2 copiada. No incluye mensajes ni modifica la bóveda.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }.onFailure { error ->
+                notice = error.message ?: "No se pudo comprobar el archivo histórico."
             }
         }
     }
@@ -2625,6 +2706,11 @@ class MainActivity : FragmentActivity() {
                     TextButton(onClick = { copyHomeReport(story) }) { Text("Copiar informe") }
                     TextButton(onClick = { copyArchiveDiagnostic(story) }) { Text("Diagnóstico chat") }
                     TextButton(onClick = { storyToDelete = story }) { Text("Eliminar") }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { copySchema2RecoveryCheck(story) }) {
+                        Text("Comprobar recuperación schema 2")
+                    }
                 }
             }
         }
