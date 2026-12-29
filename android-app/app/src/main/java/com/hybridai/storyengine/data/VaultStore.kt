@@ -89,7 +89,12 @@ data class ChatMessage(
     /** Stable story-scoped identity used for future portrait and Character Studio lookup. */
     val speakerId: String = "",
     /** Monotonic per-story identity used by Orchestrator recovery; zero means legacy/unassigned. */
-    val sequence: Long = 0L
+    val sequence: Long = 0L,
+    /**
+     * Durable privacy scope from historical archives. null means legacy/unclassified;
+     * an empty list means public. Recovery must preserve this distinction.
+     */
+    val privateReaders: List<String>? = null
 )
 
 data class HistoryMutationResult(
