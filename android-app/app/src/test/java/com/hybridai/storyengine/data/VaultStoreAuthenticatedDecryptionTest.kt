@@ -129,7 +129,7 @@ class VaultStoreAuthenticatedDecryptionTest {
         assertEquals(31, result.verifiedMessageCount)
         assertEquals(listOf("Liana"), result.messages?.get(1)?.privateReaders)
         assertEquals(emptyList<String>(), result.messages?.last()?.privateReaders)
-        assertEquals(originalBytes.toList(), entryFiles.map { it.readBytes() })
+        assertTrue(entryFiles.indices.all { index -> originalBytes[index].contentEquals(entryFiles[index].readBytes()) })
         assertFalse(File(fileDirectory, "transaction.json").exists())
         entryFiles.forEach { it.delete() }
         preferences.edit().clear().commit()
