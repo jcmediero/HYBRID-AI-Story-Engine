@@ -64,7 +64,7 @@ internal class ReadOnlySchema2MessageArchiveReader(
             return ReadResult.Unavailable(Reason.INVALID_MANIFEST)
         }
 
-        val messages = mutableListOf<ChatMessage>()
+        val chunks = mutableListOf<List<ChatMessage>>()
         val sources = mutableListOf<ChunkSource>()
         manifest.chunkIds.forEach { chunkId ->
             val key = "messages_chunk_${storyId}_${chunkId}"
@@ -88,12 +88,12 @@ internal class ReadOnlySchema2MessageArchiveReader(
             } catch (_: Exception) {
                 return ReadResult.Unavailable(Reason.INVALID_CHUNK_JSON)
             }
-            messages += chunk
+            chunks += chunk
         }
 
         return try {
-            validateArchive(manifest, messages)
-            ReadResult.Available(messages.toList(), sources.toList())
+            validateArchive(manifest, chunks)
+            ReadResult.Available(chunks.flatten(), sources.toList())
         } catch (_: Exception) {
             ReadResult.Unavailable(Reason.ARCHIVE_INTEGRITY_FAILURE)
         }
@@ -248,11 +248,11 @@ internal class ReadOnlySchema2MessageArchiveReader(
         }
     }
 
-    private fun validateArchive(manifest: Manifest, messages: List<ChatMessage>) {
-        val chunks = messages.chunked(pageSize)
+    private fun validateArchive(manifest: Manifest, chunks: List<List<ChatMessage>>) {
         require(chunks.size == manifest.chunkIds.size)
         require(chunks.all { it.isNotEmpty() && it.size <= pageSize })
         require(chunks.dropLast(1).all { it.size == pageSize })
+        val messages = chunks.flatten()
         require(messages.size == manifest.messageCount)
 
         var previous = 0L
