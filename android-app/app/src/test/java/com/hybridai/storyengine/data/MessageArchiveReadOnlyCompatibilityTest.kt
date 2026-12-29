@@ -28,6 +28,25 @@ class MessageArchiveReadOnlyCompatibilityTest {
     }
 
     @Test
+    fun decodesHistoricalSchemaOneWithEmptyRangeArrays() {
+        // The historical encoder emitted both arrays even for schema 1.
+        val result = ReadOnlyMessageArchiveManifest.decode(
+            """{"schema":1,"archiveId":"a1","chunks":["c1"],"messageCount":3,"nextSequence":3,"chunkFirstSequences":[],"chunkLastSequences":[]}"""
+        )
+
+        assertEquals(1, result.schemaVersion)
+        assertEquals(null, result.chunkFirstSequences)
+        assertEquals(null, result.chunkLastSequences)
+    }
+
+    @Test
+    fun rejectsNonEmptySchemaOneRangeArrays() {
+        assertInvalid(
+            """{"schema":1,"archiveId":"a1","chunks":["c1"],"messageCount":3,"nextSequence":3,"chunkFirstSequences":[1],"chunkLastSequences":[3]}"""
+        )
+    }
+
+    @Test
     fun decodesSchemaTwoWithValidatedRangeIndex() {
         val result = ReadOnlyMessageArchiveManifest.decode(
             """{"schema":2,"archiveId":"a2","chunks":["c1","c2"],"messageCount":4,"nextSequence":8,"chunkFirstSequences":[1,5],"chunkLastSequences":[4,8]}"""
