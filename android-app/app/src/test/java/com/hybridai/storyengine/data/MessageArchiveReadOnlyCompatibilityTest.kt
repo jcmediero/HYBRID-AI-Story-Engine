@@ -199,7 +199,7 @@ class MessageArchiveReadOnlyCompatibilityTest {
             ReadOnlyMessageArchivePayload.validateArchive(manifest, duplicate, 30)
         }.isFailure)
         val wrongIndex = ReadOnlyMessageArchiveManifest.decode(
-            """{"schema":2,"archiveId":"a","chunks":["c1"],"messageCount":2,"nextSequence":2,"chunkFirstSequences":[0],"chunkLastSequences":[2]}"""
+            """{"schema":2,"archiveId":"a","chunks":["c1"],"messageCount":2,"nextSequence":2,"chunkFirstSequences":[2],"chunkLastSequences":[2]}"""
         )
         assertTrue(runCatching {
             ReadOnlyMessageArchivePayload.validateArchive(wrongIndex, mismatched, 30)
