@@ -58,8 +58,20 @@ internal data class ReadOnlyMessageArchiveManifest(
             val firstPresent = json.has("chunkFirstSequences") && !json.isNull("chunkFirstSequences")
             val lastPresent = json.has("chunkLastSequences") && !json.isNull("chunkLastSequences")
             if (schema == 1) {
-                require(!firstPresent && !lastPresent) {
-                    "Schema 1 manifest unexpectedly contains a sequence-range index."
+                // The historical schema-1 encoder serialized both optional arrays
+                // as empty arrays. Accept that exact legacy representation, but
+                // reject non-empty or one-sided range metadata.
+                if (firstPresent || lastPresent) {
+                    require(firstPresent && lastPresent) {
+                        "Schema 1 manifest contains an incomplete sequence-range index."
+                    }
+                    val firstArray = json.optJSONArray("chunkFirstSequences")
+                    val lastArray = json.optJSONArray("chunkLastSequences")
+                    require(firstArray != null && lastArray != null &&
+                        firstArray.length() == 0 && lastArray.length() == 0
+                    ) {
+                        "Schema 1 manifest unexpectedly contains a non-empty sequence-range index."
+                    }
                 }
                 return ReadOnlyMessageArchiveManifest(
                     schema, archiveId, chunkIds, messageCount, nextSequence, null, null
