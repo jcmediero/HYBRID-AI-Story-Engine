@@ -505,11 +505,7 @@ internal class EncryptedMessageArchiveStore(
                     (0 until readers.length()).map { index ->
                         readers.opt(index) as? String
                             ?: throw IllegalArgumentException("Message privacy reader is not a string.")
-                    }.also { values ->
-                        require(values.none { it.isBlank() } && values.distinct().size == values.size) {
-                            "Message privacy scope contains blank or duplicate readers."
-                        }
-                    }
+                    }.filter { it.isNotBlank() }.distinct()
                 }
             )
         }
