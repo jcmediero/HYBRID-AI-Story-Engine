@@ -241,6 +241,48 @@ class ReadOnlySchema2MessageArchiveReaderTest {
     }
 
     @Test
+    fun preservesLegacyUnclassifiedAndExplicitPublicPrivacyScopes() {
+        val directory = tempDirectory()
+        val storyId = "story-privacy"
+        val payload = "enc:" + chunk(
+            message("m1", 1L, null),
+            message("m2", 2L, emptyList())
+        )
+        val result = reader(directory, mapOf(key(storyId, "c1") to payload))
+            .read(storyId, "enc:${manifest()}")
+        assertTrue(result is ReadOnlySchema2MessageArchiveReader.ReadResult.Available)
+        result as ReadOnlySchema2MessageArchiveReader.ReadResult.Available
+        assertEquals(null, result.messages[0].privateReaders)
+        assertEquals(emptyList<String>(), result.messages[1].privateReaders)
+    }
+
+    @Test
+    fun rejectsFractionalSequencesAndTrailingJsonPayload() {
+        val directory = tempDirectory()
+        val storyId = "story-strict"
+        val fractional = message("m1", 1L).put("sequence", 1.5)
+        val fractionalPayload = "enc:" + chunk(fractional, message("m2", 2L))
+        val fractionalResult = reader(
+            directory,
+            mapOf(key(storyId, "c1") to fractionalPayload)
+        ).read(storyId, "enc:${manifest()}")
+        assertEquals(
+            ReadOnlySchema2MessageArchiveReader.Reason.INVALID_MESSAGE,
+            (fractionalResult as ReadOnlySchema2MessageArchiveReader.ReadResult.Unavailable).reason
+        )
+
+        val trailingPayload = "enc:" + chunk(message("m1", 1L), message("m2", 2L)) + " []"
+        val trailingResult = reader(
+            directory,
+            mapOf(key(storyId, "c1") to trailingPayload)
+        ).read(storyId, "enc:${manifest()}")
+        assertEquals(
+            ReadOnlySchema2MessageArchiveReader.Reason.INVALID_CHUNK_JSON,
+            (trailingResult as ReadOnlySchema2MessageArchiveReader.ReadResult.Unavailable).reason
+        )
+    }
+
+    @Test
     fun emptySchema2ArchiveIsValidWithoutChunks() {
         val result = reader(tempDirectory(), emptyMap()).read(
             "story-empty",
