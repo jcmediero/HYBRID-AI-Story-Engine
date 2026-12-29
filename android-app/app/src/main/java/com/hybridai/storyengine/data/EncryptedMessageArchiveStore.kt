@@ -74,7 +74,10 @@ internal data class MessageArchiveDiagnosticSnapshot(
     val fileBackedMissingReferencedChunkCount: Int = 0,
     val fileBackedInvalidEntryCount: Int = 0,
     val fileBackedTransactionJournalPresent: Boolean = false,
-    val fileBackedIssue: String? = null
+    val fileBackedIssue: String? = null,
+    val readOnlyRecoveryStatus: String? = null,
+    val readOnlyVerifiedMessageCount: Int = 0,
+    val readOnlyVerifiedChunkCount: Int = 0
 ) {
     // Kept outside the data-class constructor so generated toString/copy output
     // cannot accidentally expose opaque chunk IDs in diagnostics or logs.
@@ -106,6 +109,9 @@ internal data class MessageArchiveDiagnosticSnapshot(
         appendLine("Entradas de archivo no legibles: $fileBackedInvalidEntryCount")
         appendLine("Diario de transacción de archivos pendiente: $fileBackedTransactionJournalPresent")
         appendLine("Incidencia del almacenamiento en archivos: ${fileBackedIssue ?: "ninguna detectada"}")
+        appendLine("Validación autenticada de contenido (solo lectura): ${readOnlyRecoveryStatus ?: "no ejecutada"}")
+        appendLine("Mensajes descifrados y validados: $readOnlyVerifiedMessageCount")
+        appendLine("Bloques validados: $readOnlyVerifiedChunkCount")
         append("No incluye texto de mensajes, contenido de bloques, identificadores ni nombres de claves. No modifica la bóveda ni reproduce diarios pendientes.")
     }
 }
