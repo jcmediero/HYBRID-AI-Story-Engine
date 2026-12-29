@@ -91,6 +91,64 @@ private data class HistoryMemorySnapshot(
     val personality: CharacterPersonalityMemory
 )
 
+/**
+ * Projects canonical chat history into privacy-scoped Orchestrator input.
+ * Legacy scopes are inferred in memory only; this function never rewrites the archive.
+ * An explicit whisper whose recipient cannot be resolved is rejected, never made public.
+ */
+internal fun projectOrchestratorRecoveryMessages(
+    messages: List<ChatMessage>,
+    story: Story
+): List<RecoveryMessage> {
+    var activePrivateReaders: List<String> = emptyList()
+    return messages.mapIndexed { index, message ->
+        val persistedScope = message.privateReaders
+        val explicitPrivateIntent =
+            message.role == "user" && NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(message.text)
+
+        val resolvedScope: List<String> = when {
+            persistedScope != null -> persistedScope
+            message.role == "user" && explicitPrivateIntent -> {
+                val recipients = NarratorTurnControlContextBuilder.explicitPrivateInteractionTargetNames(
+                    characters = story.characters,
+                    currentAction = message.text
+                )
+                require(recipients.isNotEmpty()) {
+                    "No se puede recuperar un mensaje privado sin un destinatario verificable."
+                }
+                recipients
+            }
+            message.role == "user" -> NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+                characters = story.characters,
+                history = messages.take(index + 1),
+                currentAction = message.text,
+                rawCurrentInput = message.text
+            )
+            else -> activePrivateReaders
+        }.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+
+        if (message.role == "user") activePrivateReaders = resolvedScope
+        val authorizedReaders = if (resolvedScope.isEmpty()) {
+            emptyList()
+        } else {
+            (listOf(story.characterName) + resolvedScope)
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+        }
+
+        RecoveryMessage(
+            sequence = message.sequence,
+            role = message.role,
+            text = message.text,
+            isIncomplete = message.isIncomplete,
+            segmentKind = message.segmentKind,
+            speakerName = message.speakerName,
+            privateReaders = authorizedReaders
+        )
+    }
+}
+
 class MainActivity : FragmentActivity() {
     private var unlocked by mutableStateOf(false)
     private lateinit var vault: VaultStore
