@@ -3,6 +3,7 @@ package com.hybridai.storyengine.data
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
+import java.math.BigDecimal
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
@@ -304,10 +305,11 @@ internal class ReadOnlySchema2MessageArchiveReader(
     private fun requiredLong(json: JSONObject, key: String): Long {
         val value = json.opt(key)
         require(value is Number)
-        val number = value.toDouble()
-        val longValue = value.toLong()
-        require(number.isFinite() && number == longValue.toDouble())
-        return longValue
+        return try {
+            BigDecimal(value.toString()).longValueExact()
+        } catch (_: Exception) {
+            throw IllegalArgumentException("Expected an exact integer.")
+        }
     }
 
     private fun optionalLong(json: JSONObject, key: String, default: Long): Long =
@@ -326,10 +328,11 @@ internal class ReadOnlySchema2MessageArchiveReader(
         return (0 until array.length()).map { index ->
             val value = array.opt(index)
             require(value is Number)
-            val number = value.toDouble()
-            val longValue = value.toLong()
-            require(number.isFinite() && number == longValue.toDouble())
-            longValue
+            try {
+                BigDecimal(value.toString()).longValueExact()
+            } catch (_: Exception) {
+                throw IllegalArgumentException("Expected an exact integer.")
+            }
         }
     }
 
