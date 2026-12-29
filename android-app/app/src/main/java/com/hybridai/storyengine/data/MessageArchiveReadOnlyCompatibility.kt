@@ -147,11 +147,7 @@ internal object ReadOnlyMessageArchivePayload {
                 (0 until readers.length()).map { readerIndex ->
                     readers.opt(readerIndex) as? String
                         ?: throw IllegalArgumentException("Message privacy reader is not a string.")
-                }.also { values ->
-                    require(values.none { it.isBlank() } && values.distinct().size == values.size) {
-                        "Message privacy scope contains blank or duplicate readers."
-                    }
-                }
+                }.filter { it.isNotBlank() }.distinct()
             }
             ChatMessage(
                 id = id,
