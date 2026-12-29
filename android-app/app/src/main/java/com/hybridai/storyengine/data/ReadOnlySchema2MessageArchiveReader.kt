@@ -101,7 +101,7 @@ internal class ReadOnlySchema2MessageArchiveReader(
 
     private sealed class HybridValue {
         data class Found(val value: String, val source: ChunkSource) : HybridValue()
-        data object Missing : HybridValue()
+        object Missing : HybridValue()
         data class Failure(val reason: Reason) : HybridValue()
     }
 
