@@ -239,6 +239,31 @@ internal object ReadOnlyMessageArchivePayload {
     }
 }
 
+internal enum class ReadOnlyArchiveRecoveryStatus {
+    VALIDATED,
+    MANIFEST_MISSING,
+    KEY_UNAVAILABLE,
+    UNSUPPORTED_SCHEMA,
+    INVALID_MANIFEST,
+    JOURNAL_PENDING,
+    CHUNK_MISSING,
+    CHUNK_CONFLICT,
+    INVALID_FILE_ENTRY,
+    STORAGE_UNAVAILABLE,
+    DECRYPTION_FAILED,
+    INVALID_CHUNK_PAYLOAD,
+    INVALID_ARCHIVE
+}
+
+internal data class ReadOnlyArchiveRecoveryInspection(
+    val status: ReadOnlyArchiveRecoveryStatus,
+    val schemaVersion: Int? = null,
+    val declaredMessageCount: Int? = null,
+    val verifiedMessageCount: Int = 0,
+    val chunkCount: Int = 0,
+    val messages: List<ChatMessage>? = null
+)
+
 internal sealed class ReadOnlyFileChunkResult {
     data class Found(val ciphertext: String) : ReadOnlyFileChunkResult()
     object Missing : ReadOnlyFileChunkResult()
