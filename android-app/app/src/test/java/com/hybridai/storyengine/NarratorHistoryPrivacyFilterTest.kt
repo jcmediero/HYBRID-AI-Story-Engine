@@ -239,6 +239,14 @@ class NarratorHistoryPrivacyFilterTest {
         } catch (_: IllegalArgumentException) {
             // Expected: unresolved private content must not be reclassified as public.
         }
+
+        val explicitlyMarkedPublic = messages.map { it.copy(privateReaders = emptyList()) }
+        try {
+            projectOrchestratorRecoveryMessages(explicitlyMarkedPublic, noCharacters)
+            throw AssertionError("An explicit whisper must not be downgraded to public.")
+        } catch (_: IllegalArgumentException) {
+            // Explicit private intent takes precedence over an empty legacy/public marker.
+        }
     }
 
     @Test
