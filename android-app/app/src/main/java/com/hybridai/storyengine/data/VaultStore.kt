@@ -691,6 +691,150 @@ class VaultStore internal constructor(
         )
     }
 
+    /**
+     * Authenticates and validates a historical message archive without constructing the
+     * normal archive storage adapter. This path never replays transaction.json, creates
+     * a Keystore key, writes a manifest, or removes source files.
+     */
+    internal fun inspectMessageArchiveForRecovery(
+        storyId: String
+    ): ReadOnlyArchiveRecoveryInspection = synchronized(memoryUpdateLock) {
+        val encryptedManifest = try {
+            preferences.getString("messages_manifest_$storyId", null)
+        } catch (_: Exception) {
+            return@synchronized ReadOnlyArchiveRecoveryInspection(
+                ReadOnlyArchiveRecoveryStatus.STORAGE_UNAVAILABLE
+            )
+        } ?: return@synchronized ReadOnlyArchiveRecoveryInspection(
+            ReadOnlyArchiveRecoveryStatus.MANIFEST_MISSING
+        )
+
+        val existingKey = if (decryptOverride == null) {
+            try {
+                getExistingKey()
+            } catch (_: Exception) {
+                null
+            } ?: return@synchronized ReadOnlyArchiveRecoveryInspection(
+                ReadOnlyArchiveRecoveryStatus.KEY_UNAVAILABLE
+            )
+        } else null
+        val readOnlyDecrypt: (String) -> String = decryptOverride ?: { encoded ->
+            decryptWithKey(encoded, checkNotNull(existingKey))
+        }
+
+        val manifest = try {
+            ReadOnlyMessageArchiveManifest.decode(readOnlyDecrypt(encryptedManifest))
+        } catch (error: Exception) {
+            val status = when {
+                error.message?.contains("Unsupported message archive schema") == true ->
+                    ReadOnlyArchiveRecoveryStatus.UNSUPPORTED_SCHEMA
+                error is java.security.GeneralSecurityException ||
+                    error is IllegalArgumentException && error.message?.contains("Datos cifrados") == true ->
+                    ReadOnlyArchiveRecoveryStatus.DECRYPTION_FAILED
+                else -> ReadOnlyArchiveRecoveryStatus.INVALID_MANIFEST
+            }
+            return@synchronized ReadOnlyArchiveRecoveryInspection(status)
+        }
+
+        val fileReader = ReadOnlyFileMessageArchiveReader(
+            File(appFilesDirectory, "message_archive_chunks")
+        )
+        val chunks = mutableListOf<List<ChatMessage>>()
+        for (chunkId in manifest.chunkIds) {
+            val key = "messages_chunk_${storyId}_${chunkId}"
+            val preferenceValue = try {
+                preferences.getString(key, null)
+            } catch (_: Exception) {
+                return@synchronized ReadOnlyArchiveRecoveryInspection(
+                    ReadOnlyArchiveRecoveryStatus.STORAGE_UNAVAILABLE,
+                    schemaVersion = manifest.schemaVersion,
+                    declaredMessageCount = manifest.messageCount,
+                    chunkCount = manifest.chunkIds.size
+                )
+            }
+            val fileValue = fileReader.readString(key)
+            val resolved = ReadOnlyMessageArchiveChunkResolver.resolve(preferenceValue, fileValue)
+            val ciphertext = when (resolved) {
+                ReadOnlyChunkResolution.Missing -> return@synchronized ReadOnlyArchiveRecoveryInspection(
+                    ReadOnlyArchiveRecoveryStatus.CHUNK_MISSING,
+                    schemaVersion = manifest.schemaVersion,
+                    declaredMessageCount = manifest.messageCount,
+                    verifiedMessageCount = chunks.sumOf { it.size },
+                    chunkCount = manifest.chunkIds.size
+                )
+                ReadOnlyChunkResolution.Conflict -> return@synchronized ReadOnlyArchiveRecoveryInspection(
+                    ReadOnlyArchiveRecoveryStatus.CHUNK_CONFLICT,
+                    schemaVersion = manifest.schemaVersion,
+                    declaredMessageCount = manifest.messageCount,
+                    verifiedMessageCount = chunks.sumOf { it.size },
+                    chunkCount = manifest.chunkIds.size
+                )
+                ReadOnlyChunkResolution.JournalPending -> return@synchronized ReadOnlyArchiveRecoveryInspection(
+                    ReadOnlyArchiveRecoveryStatus.JOURNAL_PENDING,
+                    schemaVersion = manifest.schemaVersion,
+                    declaredMessageCount = manifest.messageCount,
+                    verifiedMessageCount = chunks.sumOf { it.size },
+                    chunkCount = manifest.chunkIds.size
+                )
+                ReadOnlyChunkResolution.InvalidFileEntry -> return@synchronized ReadOnlyArchiveRecoveryInspection(
+                    ReadOnlyArchiveRecoveryStatus.INVALID_FILE_ENTRY,
+                    schemaVersion = manifest.schemaVersion,
+                    declaredMessageCount = manifest.messageCount,
+                    verifiedMessageCount = chunks.sumOf { it.size },
+                    chunkCount = manifest.chunkIds.size
+                )
+                ReadOnlyChunkResolution.StorageUnavailable -> return@synchronized ReadOnlyArchiveRecoveryInspection(
+                    ReadOnlyArchiveRecoveryStatus.STORAGE_UNAVAILABLE,
+                    schemaVersion = manifest.schemaVersion,
+                    declaredMessageCount = manifest.messageCount,
+                    verifiedMessageCount = chunks.sumOf { it.size },
+                    chunkCount = manifest.chunkIds.size
+                )
+                is ReadOnlyChunkResolution.Found -> resolved.ciphertext
+            }
+            val decoded = try {
+                ReadOnlyMessageArchivePayload.decodeChunk(readOnlyDecrypt(ciphertext))
+            } catch (_: java.security.GeneralSecurityException) {
+                return@synchronized ReadOnlyArchiveRecoveryInspection(
+                    ReadOnlyArchiveRecoveryStatus.DECRYPTION_FAILED,
+                    schemaVersion = manifest.schemaVersion,
+                    declaredMessageCount = manifest.messageCount,
+                    verifiedMessageCount = chunks.sumOf { it.size },
+                    chunkCount = manifest.chunkIds.size
+                )
+            } catch (_: Exception) {
+                return@synchronized ReadOnlyArchiveRecoveryInspection(
+                    ReadOnlyArchiveRecoveryStatus.INVALID_CHUNK_PAYLOAD,
+                    schemaVersion = manifest.schemaVersion,
+                    declaredMessageCount = manifest.messageCount,
+                    verifiedMessageCount = chunks.sumOf { it.size },
+                    chunkCount = manifest.chunkIds.size
+                )
+            }
+            chunks += decoded
+        }
+
+        val messages = try {
+            ReadOnlyMessageArchivePayload.validateArchive(manifest, chunks)
+        } catch (_: Exception) {
+            return@synchronized ReadOnlyArchiveRecoveryInspection(
+                ReadOnlyArchiveRecoveryStatus.INVALID_ARCHIVE,
+                schemaVersion = manifest.schemaVersion,
+                declaredMessageCount = manifest.messageCount,
+                verifiedMessageCount = chunks.sumOf { it.size },
+                chunkCount = manifest.chunkIds.size
+            )
+        }
+        ReadOnlyArchiveRecoveryInspection(
+            status = ReadOnlyArchiveRecoveryStatus.VALIDATED,
+            schemaVersion = manifest.schemaVersion,
+            declaredMessageCount = manifest.messageCount,
+            verifiedMessageCount = messages.size,
+            chunkCount = manifest.chunkIds.size,
+            messages = messages
+        )
+    }
+
     /** Latest bounded page. Invoke from Dispatchers.IO; migrates legacy data on first access. */
     internal fun readLatestMessagePage(storyId: String, limit: Int = MessageArchiveLayout.DEFAULT_PAGE_SIZE): MessageArchivePage =
         synchronized(memoryUpdateLock) {
