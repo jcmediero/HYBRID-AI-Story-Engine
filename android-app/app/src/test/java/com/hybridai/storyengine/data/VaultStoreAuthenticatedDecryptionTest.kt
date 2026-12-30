@@ -184,6 +184,52 @@ class VaultStoreAuthenticatedDecryptionTest {
     }
 
     @Test
+    fun normalReaderDoesNotSilentlyTreatPrivateFileBackedArchiveAsEmpty() {
+        val context = RuntimeEnvironment.getApplication() as Context
+        val storyId = "normal-reader-file-backed-test"
+        val preferencesName = "normal-reader-file-backed-test"
+        val preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        val fileDirectory = File(context.filesDir, "message_archive_chunks").apply { mkdirs() }
+        val manifestText = """{"schema":2,"archiveId":"archive-$storyId","chunks":["chunk-a"],"messageCount":1,"nextSequence":1}"""
+        val chunkKey = "messages_chunk_${storyId}_chunk-a"
+        val ciphertext = encryptForTest(
+            """[{"id":"message-1","role":"assistant","text":"private file payload","timestamp":1,"sequence":1}]"""
+        )
+        val entry = File(fileDirectory, entryFileName(chunkKey))
+        preferences.edit().clear()
+            .putString("messages_manifest_$storyId", encryptForTest(manifestText))
+            .commit()
+        entry.writeText(
+            JSONObject().put("key", chunkKey).put("type", "string").put("value", ciphertext).toString(),
+            StandardCharsets.UTF_8
+        )
+        val originalEntry = entry.readBytes()
+        val originalManifest = preferences.getString("messages_manifest_$storyId", null)
+        val store = VaultStore(
+            context,
+            preferencesName,
+            "unused-test-alias",
+            decryptOverride = ::decryptForTest
+        )
+
+        try {
+            val recovery = store.inspectMessageArchiveForRecovery(storyId)
+            assertEquals(ReadOnlyArchiveRecoveryStatus.VALIDATED, recovery.status)
+            assertEquals(1, recovery.verifiedMessageCount)
+
+            val readFailure = runCatching { store.readLatestMessagePage(storyId, 10) }.exceptionOrNull()
+            assertNotNull(readFailure)
+            assertTrue(readFailure!!.message.orEmpty().contains("schema", ignoreCase = true))
+            assertTrue(entry.readBytes().contentEquals(originalEntry))
+            assertEquals(originalManifest, preferences.getString("messages_manifest_$storyId", null))
+            assertNull(preferences.getString("messages_chunk_${storyId}_chunk-a", null))
+        } finally {
+            entry.delete()
+            preferences.edit().clear().commit()
+        }
+    }
+
+    @Test
     fun refusesReadOnlyRecoveryWhenHistoricalFileJournalIsPending() {
         val context = RuntimeEnvironment.getApplication() as Context
         val storyId = "journal-test"
