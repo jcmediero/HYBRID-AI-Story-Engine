@@ -74,7 +74,7 @@ The example values are illustrative only.
 - Preserve message order exactly as validated. Do not sort by timestamp; sequence is authoritative.
 - Preserve every supported `ChatMessage` field, including message ID, role, text, timestamp, incomplete flag, segment kind, speaker name, speaker ID, sequence, and private-reader scope.
 - Do not synthesize missing IDs, timestamps, speakers, sequence numbers, or privacy metadata.
-- Preserve `privateReaders: null` versus `privateReaders: []`. Do not normalize, trim, deduplicate, or reinterpret privacy scopes during export.
+- Preserve `privateReaders: null` versus `privateReaders: []` from the validated `ChatMessage` snapshot. Do not apply additional normalization, trimming, deduplication, or reinterpretation during export. The current legacy decoder already filters blank reader names and removes duplicate reader names before producing the validated in-memory message; therefore this export preserves the decoder's validated representation, not the original raw JSON representation of that field. Disclose this limitation in `sourceFidelity`.
 - Export message text as readable plaintext. Never describe this file as encrypted or private once it leaves app-private storage.
 - Do not include raw ciphertext, Keystore keys, aliases, manifest archive IDs, chunk storage keys, unrelated preferences, story-index records, model settings, API keys, activity logs, or diagnostics.
 - The filename suggestion must be generic and contain no story title, character name, message text, or other user content.
@@ -119,7 +119,7 @@ No app-level network request, cloud API, analytics, telemetry, or external expor
 - Stable format identifier and version.
 - Only a fully validated inspection can produce an export snapshot.
 - Message order and all fields are preserved exactly.
-- Null and empty `privateReaders` remain distinct.
+- Null and empty `privateReaders` remain distinct; the export adds no normalization beyond the current decoder's documented filtering of blank and duplicate reader names.
 - Unicode, line breaks, quotes, and JSON-special characters in message text round-trip exactly.
 - Empty validated archives produce a valid empty export with zero messages; missing manifest is not treated as an empty validated archive.
 - Declared message count, verified message count, and serialized message count must agree.
