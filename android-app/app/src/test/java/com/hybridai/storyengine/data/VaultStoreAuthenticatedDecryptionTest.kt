@@ -173,6 +173,9 @@ class VaultStoreAuthenticatedDecryptionTest {
             assertTrue(report.contains("Validación autenticada de contenido (solo lectura): VALIDATED"))
             assertTrue(report.contains("Mensajes descifrados y validados: 1"))
             assertTrue(report.contains("Bloques validados: 1"))
+            assertTrue(report.contains("Incidencia estructural (inspección de SharedPreferences):"))
+            assertTrue(report.contains("Compatibilidad del lector normal: NO COMPATIBLE CON BLOQUES SOLO EN ARCHIVOS PRIVADOS"))
+            assertTrue(report.contains("Almacenamiento configurado para el lector normal: SharedPreferences"))
             assertFalse(report.contains("private payload"))
         } finally {
             entry.delete()
