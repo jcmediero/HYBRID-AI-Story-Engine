@@ -218,11 +218,11 @@ class VaultStoreAuthenticatedDecryptionTest {
             assertEquals(1, recovery.verifiedMessageCount)
 
             val readFailure = runCatching { store.readLatestMessagePage(storyId, 10) }.exceptionOrNull()
-            assertNotNull(readFailure)
-            assertTrue(readFailure!!.message.orEmpty().contains("schema", ignoreCase = true))
+            assertTrue(readFailure != null)
+            assertTrue(readFailure?.message.orEmpty().contains("schema", ignoreCase = true))
             assertTrue(entry.readBytes().contentEquals(originalEntry))
             assertEquals(originalManifest, preferences.getString("messages_manifest_$storyId", null))
-            assertNull(preferences.getString("messages_chunk_${storyId}_chunk-a", null))
+            assertTrue(preferences.getString("messages_chunk_${storyId}_chunk-a", null) == null)
         } finally {
             entry.delete()
             preferences.edit().clear().commit()
