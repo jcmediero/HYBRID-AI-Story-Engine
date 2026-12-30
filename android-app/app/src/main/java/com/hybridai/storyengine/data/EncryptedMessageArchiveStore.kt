@@ -83,6 +83,18 @@ internal data class MessageArchiveDiagnosticSnapshot(
     // cannot accidentally expose opaque chunk IDs in diagnostics or logs.
     internal var referencedChunkIdsForInspection: List<String> = emptyList()
 
+    private fun normalReaderCompatibilityStatus(): String = when {
+        readOnlyRecoveryStatus != "VALIDATED" -> "NO DETERMINADA; la validación histórica no ha confirmado el archivo completo"
+        declaredChunkCount != null &&
+            existingReferencedChunkCount < declaredChunkCount &&
+            fileBackedReferencedChunkCount == declaredChunkCount &&
+            fileBackedMissingReferencedChunkCount == 0 ->
+            "NO COMPATIBLE CON BLOQUES SOLO EN ARCHIVOS PRIVADOS; el lector normal usa SharedPreferences"
+        existingReferencedChunkCount == declaredChunkCount ->
+            "ALMACENAMIENTO PRESENTE EN SharedPreferences; lectura funcional aún no probada"
+        else -> "NO DETERMINADA; requiere prueba funcional de lectura"
+    }
+
     fun toSafeReport(storyId: String): String = buildString {
         appendLine("HYBRID AI · Diagnóstico de archivo de mensajes (solo lectura)")
         appendLine("ID de historia (prefijo): ${storyId.take(8)}")
@@ -97,7 +109,9 @@ internal data class MessageArchiveDiagnosticSnapshot(
         appendLine("Bloques referenciados ausentes en SharedPreferences: $missingReferencedChunkCount")
         appendLine("Bloques almacenados en SharedPreferences para la historia: $storedChunkCount")
         appendLine("Archivo legacy presente: $legacyBlobPresent")
-        appendLine("Incidencia: ${issue ?: "ninguna detectada en metadatos"}")
+        appendLine("Incidencia estructural (inspección de SharedPreferences): ${issue ?: "ninguna detectada en metadatos"}")
+        appendLine("Compatibilidad del lector normal: ${normalReaderCompatibilityStatus()}")
+        appendLine("Almacenamiento configurado para el lector normal: SharedPreferences")
         appendLine("Claves alternativas de bloques asociadas a esta historia: $alternateStoryChunkKeyCount")
         appendLine("Claves de archivo asociadas a esta historia: $storyRelatedArchiveKeyCount")
         appendLine("Claves globales cuyo nombre contiene 'chunk': $globalMessageChunkKeyCount")
