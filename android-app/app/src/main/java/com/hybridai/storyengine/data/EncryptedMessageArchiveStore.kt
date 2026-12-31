@@ -135,7 +135,8 @@ internal class EncryptedMessageArchiveStore(
     private val encrypt: (String) -> String,
     private val decrypt: (String) -> String,
     private val pageSize: Int = MessageArchiveLayout.DEFAULT_PAGE_SIZE,
-    private val newId: () -> String = { UUID.randomUUID().toString() }
+    private val newId: () -> String = { UUID.randomUUID().toString() },
+    private val readOnlyFileChunkReader: ReadOnlyFileMessageArchiveReader? = null
 ) {
     init {
         require(pageSize > 0) { "Page size must be positive." }
@@ -439,9 +440,24 @@ internal class EncryptedMessageArchiveStore(
     }
 
     private fun readChunk(storyId: String, id: String): List<ChatMessage> {
-        val encoded = storage.getString(chunkKey(storyId, id))
-            ?: throw IllegalStateException("Falta un bloque del historial cifrado.")
-        return ReadOnlyMessageArchivePayload.decodeChunk(decrypt(encoded))
+        val key = chunkKey(storyId, id)
+        val preferenceCiphertext = storage.getString(key)
+        val fileResult = readOnlyFileChunkReader?.readString(key) ?: ReadOnlyFileChunkResult.Missing
+        val resolution = ReadOnlyMessageArchiveChunkResolver.resolve(preferenceCiphertext, fileResult)
+        val ciphertext = when (resolution) {
+            is ReadOnlyMessageArchiveChunkResolver.Found -> resolution.ciphertext
+            ReadOnlyMessageArchiveChunkResolver.Missing ->
+                throw IllegalStateException("Falta un bloque del historial cifrado.")
+            ReadOnlyMessageArchiveChunkResolver.Conflict ->
+                throw IllegalStateException("El bloque del historial difiere entre sus almacenamientos históricos.")
+            ReadOnlyMessageArchiveChunkResolver.JournalPending ->
+                throw IllegalStateException("Hay una transacción de archivo pendiente; no se ha modificado el historial.")
+            ReadOnlyMessageArchiveChunkResolver.InvalidFileEntry ->
+                throw IllegalStateException("La entrada de un bloque histórico no es válida.")
+            ReadOnlyMessageArchiveChunkResolver.StorageUnavailable ->
+                throw IllegalStateException("No se puede acceder al almacenamiento privado de bloques históricos.")
+        }
+        return ReadOnlyMessageArchivePayload.decodeChunk(decrypt(ciphertext))
     }
 
     private fun verifyStagedChunks(
