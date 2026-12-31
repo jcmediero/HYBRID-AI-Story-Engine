@@ -1,0 +1,59 @@
+#include "../cancellation_epoch.h"
+
+#include <cassert>
+#include <cstdint>
+#include <iostream>
+
+using hybrid::CancellationEpoch;
+
+void queued_request_is_rejected_after_cancellation() {
+    CancellationEpoch cancellation;
+    const auto queued_epoch = cancellation.capture();
+
+    cancellation.cancel();
+
+    assert(!cancellation.activate(queued_epoch));
+}
+
+void new_request_does_not_inherit_previous_cancellation() {
+    CancellationEpoch cancellation;
+    const auto old_epoch = cancellation.capture();
+    cancellation.cancel();
+
+    const auto new_epoch = cancellation.capture();
+    assert(new_epoch != old_epoch);
+    assert(cancellation.activate(new_epoch));
+    assert(!cancellation.is_cancelled());
+}
+
+void active_request_observes_cancellation() {
+    CancellationEpoch cancellation;
+    const auto request_epoch = cancellation.capture();
+    assert(cancellation.activate(request_epoch));
+    assert(!cancellation.is_cancelled());
+
+    cancellation.cancel();
+
+    assert(cancellation.is_cancelled());
+}
+
+void repeated_cancellations_keep_active_request_invalidated() {
+    CancellationEpoch cancellation;
+    const auto request_epoch = cancellation.capture();
+    assert(cancellation.activate(request_epoch));
+
+    cancellation.cancel();
+    cancellation.cancel();
+
+    assert(cancellation.is_cancelled());
+    assert(!cancellation.activate(request_epoch));
+}
+
+int main() {
+    queued_request_is_rejected_after_cancellation();
+    new_request_does_not_inherit_previous_cancellation();
+    active_request_observes_cancellation();
+    repeated_cancellations_keep_active_request_invalidated();
+    std::cout << "CancellationEpoch: 4 tests passed\n";
+    return 0;
+}
