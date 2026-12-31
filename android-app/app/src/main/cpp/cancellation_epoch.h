@@ -30,6 +30,13 @@ public:
         cancellation_epoch_.fetch_add(1, std::memory_order_acq_rel);
     }
 
+    bool cancel_if_current(Epoch request_epoch) noexcept {
+        Epoch expected = request_epoch;
+        return cancellation_epoch_.compare_exchange_strong(
+            expected, request_epoch + 1,
+            std::memory_order_acq_rel, std::memory_order_acquire);
+    }
+
 private:
     std::atomic<Epoch> cancellation_epoch_{0};
     std::atomic<Epoch> active_request_epoch_{0};
