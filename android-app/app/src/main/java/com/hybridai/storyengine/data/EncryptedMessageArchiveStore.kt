@@ -445,16 +445,16 @@ internal class EncryptedMessageArchiveStore(
         val fileResult = readOnlyFileChunkReader?.readString(key) ?: ReadOnlyFileChunkResult.Missing
         val resolution = ReadOnlyMessageArchiveChunkResolver.resolve(preferenceCiphertext, fileResult)
         val ciphertext = when (resolution) {
-            is ReadOnlyMessageArchiveChunkResolver.Found -> resolution.ciphertext
-            ReadOnlyMessageArchiveChunkResolver.Missing ->
+            is ReadOnlyChunkResolution.Found -> resolution.ciphertext
+            ReadOnlyChunkResolution.Missing ->
                 throw IllegalStateException("Falta un bloque del historial cifrado.")
-            ReadOnlyMessageArchiveChunkResolver.Conflict ->
+            ReadOnlyChunkResolution.Conflict ->
                 throw IllegalStateException("El bloque del historial difiere entre sus almacenamientos históricos.")
-            ReadOnlyMessageArchiveChunkResolver.JournalPending ->
+            ReadOnlyChunkResolution.JournalPending ->
                 throw IllegalStateException("Hay una transacción de archivo pendiente; no se ha modificado el historial.")
-            ReadOnlyMessageArchiveChunkResolver.InvalidFileEntry ->
+            ReadOnlyChunkResolution.InvalidFileEntry ->
                 throw IllegalStateException("La entrada de un bloque histórico no es válida.")
-            ReadOnlyMessageArchiveChunkResolver.StorageUnavailable ->
+            ReadOnlyChunkResolution.StorageUnavailable ->
                 throw IllegalStateException("No se puede acceder al almacenamiento privado de bloques históricos.")
         }
         return ReadOnlyMessageArchivePayload.decodeChunk(decrypt(ciphertext))
