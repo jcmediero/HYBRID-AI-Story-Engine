@@ -930,6 +930,13 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeCancelGeneration(JNIEnv 
     g_cancellation.cancel();
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeCancelGenerationForRequest(
+    JNIEnv *, jobject, jlong request_epoch) {
+    return g_cancellation.cancel_if_current(
+        static_cast<hybrid::CancellationEpoch::Epoch>(request_epoch)) ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_hybridai_storyengine_engine_NativeBridge_nativeUnloadModel(JNIEnv *, jobject, jlong handle) {
 #ifdef HYBRID_WITH_LLAMA_CPP
