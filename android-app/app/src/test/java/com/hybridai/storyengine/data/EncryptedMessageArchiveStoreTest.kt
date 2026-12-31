@@ -259,6 +259,30 @@ class EncryptedMessageArchiveStoreTest {
     }
 
     @Test
+    fun schema2ArchiveMutationsFailClosedAndPreserveAllStoredValues() {
+        val storage = MemoryStorage()
+        val message = org.json.JSONObject()
+            .put("id", "m1").put("role", "assistant").put("text", "kept")
+            .put("timestamp", 1L).put("sequence", 1L)
+            .put("privateReaders", org.json.JSONObject.NULL)
+        storage.values["messages_manifest_story"] = "cipher:" + org.json.JSONObject()
+            .put("schema", 2).put("archiveId", "archive-2")
+            .put("chunks", org.json.JSONArray().put("one"))
+            .put("messageCount", 1).put("nextSequence", 1L)
+        storage.values["messages_chunk_story_one"] = "cipher:" + org.json.JSONArray().put(message)
+        val before = storage.values.toMap()
+        val archive = store(storage)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            archive.append("story", listOf(message(2L)))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            archive.replace("story", listOf(message(1L), message(2L)))
+        }
+        assertEquals(before, storage.values)
+    }
+
+    @Test
     fun diagnosticsExposeUnsupportedSchemaAndMissingChunksWithoutMutation() {
         val storage = MemoryStorage()
         storage.values["messages_manifest_story"] =
