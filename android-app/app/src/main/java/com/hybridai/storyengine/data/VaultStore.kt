@@ -578,9 +578,10 @@ class VaultStore internal constructor(
     private fun ensureMessageArchiveLocked(storyId: String) {
         // Even a read-triggered legacy migration must not recreate data after deletion.
         ensureStoryNotDeletedLocked(storyId)
-        messageArchive.manifest(storyId)?.let {
-            // A published manifest is authoritative. Corruption must fail closed;
-            // never fall back to an old blob or silently report an empty history.
+        if (messageArchive.hasManifest(storyId)) {
+            // Any published manifest is authoritative, including historical schemas.
+            // Reading is handled by the strict compatibility decoder; never migrate
+            // or fall back to a legacy blob merely because the current writer is older.
             return
         }
 
@@ -645,7 +646,7 @@ class VaultStore internal constructor(
      * unmigrated story it counts the legacy JSON without migrating or loading messages.
      */
     internal fun readMessageCount(storyId: String): Int = synchronized(memoryUpdateLock) {
-        messageArchive.manifest(storyId)?.let { return@synchronized it.messageCount }
+        messageArchive.readMessageCount(storyId)?.let { return@synchronized it }
         val legacy = preferences.getString("messages_$storyId", null) ?: return@synchronized 0
         JSONArray(decrypt(legacy)).length()
     }
