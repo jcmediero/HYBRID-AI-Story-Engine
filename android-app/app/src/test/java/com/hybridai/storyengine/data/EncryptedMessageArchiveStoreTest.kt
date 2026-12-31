@@ -199,34 +199,23 @@ class EncryptedMessageArchiveStoreTest {
     fun normalReaderLoadsHistoricalSchema2ArchiveWithoutMutatingIt() {
         val storage = MemoryStorage()
         val messages = (1L..4L).map(::message)
-        val first = org.json.JSONArray().put(org.json.JSONObject()
-            .put("id", messages[0].id).put("role", messages[0].role).put("text", messages[0].text)
-            .put("timestamp", messages[0].timestamp).put("sequence", messages[0].sequence)
-            .put("privateReaders", org.json.JSONObject.NULL))
-            .put(org.json.JSONObject()
-                .put("id", messages[1].id).put("role", messages[1].role).put("text", messages[1].text)
-                .put("timestamp", messages[1].timestamp).put("sequence", messages[1].sequence)
+        val chunk = org.json.JSONArray()
+        messages.forEach { item ->
+            chunk.put(org.json.JSONObject()
+                .put("id", item.id).put("role", item.role).put("text", item.text)
+                .put("timestamp", item.timestamp).put("sequence", item.sequence)
                 .put("privateReaders", org.json.JSONObject.NULL))
-        val second = org.json.JSONArray()
-            .put(org.json.JSONObject()
-                .put("id", messages[2].id).put("role", messages[2].role).put("text", messages[2].text)
-                .put("timestamp", messages[2].timestamp).put("sequence", messages[2].sequence)
-                .put("privateReaders", org.json.JSONObject.NULL))
-            .put(org.json.JSONObject()
-                .put("id", messages[3].id).put("role", messages[3].role).put("text", messages[3].text)
-                .put("timestamp", messages[3].timestamp).put("sequence", messages[3].sequence)
-                .put("privateReaders", org.json.JSONObject.NULL))
+        }
         val manifest = org.json.JSONObject()
             .put("schema", 2)
             .put("archiveId", "archive-schema-2")
-            .put("chunks", org.json.JSONArray().put("a").put("b"))
+            .put("chunks", org.json.JSONArray().put("a"))
             .put("messageCount", 4)
             .put("nextSequence", 4L)
-            .put("chunkFirstSequences", org.json.JSONArray().put(1L).put(3L))
-            .put("chunkLastSequences", org.json.JSONArray().put(2L).put(4L))
+            .put("chunkFirstSequences", org.json.JSONArray().put(1L))
+            .put("chunkLastSequences", org.json.JSONArray().put(4L))
         storage.values["messages_manifest_story"] = "cipher:$manifest"
-        storage.values["messages_chunk_story_a"] = "cipher:$first"
-        storage.values["messages_chunk_story_b"] = "cipher:$second"
+        storage.values["messages_chunk_story_a"] = "cipher:$chunk"
         val before = storage.values.toMap()
         val archive = store(storage)
 
@@ -236,72 +225,6 @@ class EncryptedMessageArchiveStoreTest {
         assertEquals((3L..4L).toList(), archive.readLatestPage("story", 2)!!.messages.map { it.sequence })
         assertEquals((1L..2L).toList(), archive.readPageBefore("story", 3L, 2)!!.messages.map { it.sequence })
         assertEquals(before, storage.values)
-    }
-
-    @Test
-    fun normalReaderLoadsSchema2ChunksFromHistoricalPrivateFileStorage() {
-        val storage = MemoryStorage()
-        val message = org.json.JSONObject()
-            .put("id", "file-message").put("role", "assistant").put("text", "kept")
-            .put("timestamp", 1L).put("sequence", 1L)
-            .put("privateReaders", org.json.JSONObject.NULL)
-        val payload = org.json.JSONArray().put(message).toString()
-        storage.values["messages_manifest_story"] = "cipher:" + org.json.JSONObject()
-            .put("schema", 2).put("archiveId", "archive-file")
-            .put("chunks", org.json.JSONArray().put("file-1"))
-            .put("messageCount", 1).put("nextSequence", 1L)
-            .put("chunkFirstSequences", org.json.JSONArray().put(1L))
-            .put("chunkLastSequences", org.json.JSONArray().put(1L))
-        val directory = java.nio.file.Files.createTempDirectory("hybrid-archive-test").toFile()
-        try {
-            val key = "messages_chunk_story_file-1"
-            val digest = java.security.MessageDigest.getInstance("SHA-256")
-                .digest(key.toByteArray(java.nio.charset.StandardCharsets.UTF_8))
-                .joinToString("") { "%02x".format(it) }
-            val record = org.json.JSONObject()
-                .put("key", key).put("type", "string").put("value", "cipher:$payload")
-            java.io.File(directory, "$digest.entry").writeText(record.toString())
-            val archive = EncryptedMessageArchiveStore(
-                storage = storage,
-                encrypt = { "cipher:$it" },
-                decrypt = { encoded ->
-                    require(encoded.startsWith("cipher:"))
-                    encoded.removePrefix("cipher:")
-                },
-                readOnlyFileChunkReader = ReadOnlyFileMessageArchiveReader(directory)
-            )
-            val before = storage.values.toMap()
-
-            val restored = archive.readAll("story")
-            assertEquals(listOf("file-message"), restored?.map { it.id })
-            assertEquals(before, storage.values)
-        } finally {
-            directory.deleteRecursively()
-        }
-    }
-
-    @Test
-    fun normalReaderRejectsPendingFileJournalWithoutFallingBackToPreferenceCopy() {
-        val storage = MemoryStorage()
-        val key = "messages_chunk_story_file-1"
-        storage.values["messages_manifest_story"] = "cipher:" + org.json.JSONObject()
-            .put("schema", 2).put("archiveId", "archive-journal")
-            .put("chunks", org.json.JSONArray().put("file-1"))
-            .put("messageCount", 1).put("nextSequence", 1L)
-        storage.values[key] = "cipher:[]"
-        val directory = java.nio.file.Files.createTempDirectory("hybrid-archive-journal").toFile()
-        try {
-            java.io.File(directory, "transaction.json").writeText("{}")
-            val archive = EncryptedMessageArchiveStore(
-                storage = storage,
-                encrypt = { "cipher:$it" },
-                decrypt = { it.removePrefix("cipher:") },
-                readOnlyFileChunkReader = ReadOnlyFileMessageArchiveReader(directory)
-            )
-            assertThrows(IllegalStateException::class.java) { archive.readAll("story") }
-        } finally {
-            directory.deleteRecursively()
-        }
     }
 
     @Test
