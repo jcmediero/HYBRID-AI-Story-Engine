@@ -39,4 +39,9 @@ private:
     std::atomic<Epoch> active_request_epoch_{0};
 };
 
+inline bool cancellation_abort_callback(void * user_data) noexcept {
+    auto * cancellation = static_cast<CancellationEpoch *>(user_data);
+    return cancellation && cancellation->is_cancelled();
+}
+
 }  // namespace hybrid
