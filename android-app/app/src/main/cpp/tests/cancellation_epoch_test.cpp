@@ -73,6 +73,20 @@ void stale_request_cannot_cancel_new_request() {
     assert(cancellation.is_cancelled());
 }
 
+void stale_callback_cannot_cancel_request_after_normal_completion() {
+    CancellationEpoch cancellation;
+    const auto completed_request = cancellation.capture();
+    assert(cancellation.activate(completed_request));
+
+    // The old request finishes without cancellation. The next capture must still
+    // have a distinct identity before its native activation.
+    const auto next_request = cancellation.capture();
+    assert(next_request != completed_request);
+    assert(!cancellation.cancel_if_current(completed_request));
+    assert(cancellation.activate(next_request));
+    assert(!cancellation.is_cancelled());
+}
+
 int main() {
     cancellation_before_activation_rejects_queued_request();
     cancellation_after_activation_is_seen_by_abort_callback();
@@ -81,6 +95,7 @@ int main() {
     repeated_cancellation_keeps_old_request_invalidated();
     cancellation_can_arrive_after_activation_publication();
     stale_request_cannot_cancel_new_request();
-    std::cout << "CancellationEpoch: 7 tests passed\n";
+    stale_callback_cannot_cancel_request_after_normal_completion();
+    std::cout << "CancellationEpoch: 8 tests passed\n";
     return 0;
 }
