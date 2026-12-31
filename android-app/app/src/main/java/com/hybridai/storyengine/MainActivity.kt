@@ -1300,7 +1300,8 @@ class MainActivity : FragmentActivity() {
                             }
                         },
                         shouldContinue = {
-                            generationScope.coroutineContext[kotlinx.coroutines.Job]?.isActive == true
+                            generationScope.coroutineContext[kotlinx.coroutines.Job]?.isActive == true &&
+                                turnGate.isCurrent(thisTurnId)
                         }
                     )
                 }
@@ -1925,7 +1926,12 @@ class MainActivity : FragmentActivity() {
                     activeStory = null
                 }
             },
-            onStop = { engine.cancelGeneration() },
+            onStop = {
+                // Invalidate this turn before signalling native cancellation. This also
+                // prevents a request still queued on the engine mutex from starting later.
+                turnGate.beginTurn()
+                engine.cancelGeneration()
+            },
             onSend = { text ->
                 generateReply(currentStory, messages, text, true)
             },
