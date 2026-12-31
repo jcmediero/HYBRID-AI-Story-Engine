@@ -6,8 +6,15 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 
 class EncryptedMessageArchiveStoreTest {
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
     private class MemoryStorage : MessageArchiveStorage {
         val values = linkedMapOf<String, Any>()
         var commitCount = 0
@@ -37,13 +44,17 @@ class EncryptedMessageArchiveStoreTest {
         sequence = sequence
     )
 
-    private fun store(storage: MemoryStorage) = EncryptedMessageArchiveStore(
+    private fun store(
+        storage: MemoryStorage,
+        fileReader: ReadOnlyFileMessageArchiveReader? = null
+    ) = EncryptedMessageArchiveStore(
         storage = storage,
         encrypt = { "cipher:$it" },
         decrypt = { encoded ->
             require(encoded.startsWith("cipher:")) { "Invalid test ciphertext." }
             encoded.removePrefix("cipher:")
-        }
+        },
+        readOnlyFileChunkReader = fileReader
     )
 
     @Test
@@ -288,6 +299,58 @@ class EncryptedMessageArchiveStoreTest {
         assertEquals((1L..5L).toList(), archive.readAll("story")!!.map { it.sequence })
         assertEquals(listOf(1L), replacedManifest.chunkFirstSequences)
         assertEquals(listOf(5L), replacedManifest.chunkLastSequences)
+    }
+
+
+    @Test
+    fun appendPreservesRetainedChunkStoredOnlyInHistoricalPrivateFiles() {
+        val storage = MemoryStorage()
+        val directory = temporaryFolder.newFolder("historical_chunks")
+        val firstChunk = (1L..30L).map(::message)
+        val tailChunk = listOf(message(31L))
+        val firstPayload = org.json.JSONArray()
+        (firstChunk + tailChunk).take(30).forEach { item ->
+            firstPayload.put(org.json.JSONObject()
+                .put("id", item.id).put("role", item.role).put("text", item.text)
+                .put("timestamp", item.timestamp).put("sequence", item.sequence)
+                .put("privateReaders", org.json.JSONObject.NULL))
+        }
+        val tailPayload = org.json.JSONArray().put(org.json.JSONObject()
+            .put("id", tailChunk.single().id).put("role", tailChunk.single().role)
+            .put("text", tailChunk.single().text).put("timestamp", tailChunk.single().timestamp)
+            .put("sequence", tailChunk.single().sequence)
+            .put("privateReaders", org.json.JSONObject.NULL))
+        val manifest = org.json.JSONObject()
+            .put("schema", 2).put("archiveId", "file-backed-schema-2")
+            .put("chunks", org.json.JSONArray().put("file-first").put("preference-tail"))
+            .put("messageCount", 31).put("nextSequence", 31L)
+            .put("chunkFirstSequences", org.json.JSONArray().put(1L).put(31L))
+            .put("chunkLastSequences", org.json.JSONArray().put(30L).put(31L))
+        storage.values["messages_manifest_story"] = "cipher:$manifest"
+        storage.values["messages_chunk_story_preference-tail"] = "cipher:$tailPayload"
+        writePrivateFileChunk(directory, "messages_chunk_story_file-first", "cipher:$firstPayload")
+
+        val archive = store(storage, ReadOnlyFileMessageArchiveReader(directory))
+
+        assertTrue(archive.append("story", listOf(message(32L))))
+
+        val updated = archive.manifest("story")!!
+        assertEquals(2, updated.schemaVersion)
+        assertEquals("file-first", updated.chunkIds.first())
+        assertEquals((1L..32L).toList(), archive.readAll("story")!!.map { it.sequence })
+        assertEquals(listOf(1L, 31L), updated.chunkFirstSequences)
+        assertEquals(listOf(30L, 32L), updated.chunkLastSequences)
+    }
+
+    private fun writePrivateFileChunk(directory: java.io.File, key: String, ciphertext: String) {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(key.toByteArray(StandardCharsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        directory.resolve("$digest.entry").writeText(
+            org.json.JSONObject().put("key", key).put("type", "string")
+                .put("value", ciphertext).toString(),
+            StandardCharsets.UTF_8
+        )
     }
 
     @Test
