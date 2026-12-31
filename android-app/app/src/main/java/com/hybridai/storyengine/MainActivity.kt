@@ -185,6 +185,9 @@ class MainActivity : FragmentActivity() {
     var streamingText by remember { mutableStateOf("") }
     var streamingStatus by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    // A stopped turn is invalidated immediately, but keeps the UI busy until its
+    // cancellation path has finished persisting any partial output.
+    var stopRequested by remember { mutableStateOf(false) }
     var loadingRole by remember { mutableStateOf<EngineRole?>(null) }
     var orchestratorActive by remember { mutableStateOf(false) }
     var recoveryInFlightStoryId by remember { mutableStateOf("") }
@@ -850,6 +853,7 @@ class MainActivity : FragmentActivity() {
             notice = "El Narrador todavía está escribiendo."
             return
         }
+        stopRequested = false
         val thisTurnId = turnGate.beginTurn()
         if (shouldCancelBackgroundForPlayerTurn(busy, orchestratorActive)) {
             engine.cancelGeneration()
@@ -1741,7 +1745,10 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = ""
                 notice = error.message ?: "No se pudo generar la respuesta."
             } finally {
-                if (turnGate.isCurrent(thisTurnId)) busy = false
+                if (turnGate.isCurrent(thisTurnId) || stopRequested) {
+                    busy = false
+                    stopRequested = false
+                }
             }
         }
     }
@@ -1927,6 +1934,8 @@ class MainActivity : FragmentActivity() {
                 }
             },
             onStop = {
+                // Keep the UI busy until the cancelled coroutine has finished its cleanup.
+                stopRequested = true
                 // Invalidate this turn before signalling native cancellation. This also
                 // prevents a request still queued on the engine mutex from starting later.
                 turnGate.beginTurn()
