@@ -9,8 +9,11 @@ class CancellationEpoch {
 public:
     using Epoch = std::uint64_t;
 
-    Epoch capture() const noexcept {
-        return cancellation_epoch_.load(std::memory_order_acquire);
+    // Reserve a unique epoch for every request, not merely the current
+    // cancellation generation. This prevents a delayed callback from a normally
+    // completed request from matching the next request's epoch.
+    Epoch capture() noexcept {
+        return cancellation_epoch_.fetch_add(1, std::memory_order_acq_rel) + 1;
     }
 
     bool activate(Epoch request_epoch) noexcept {
