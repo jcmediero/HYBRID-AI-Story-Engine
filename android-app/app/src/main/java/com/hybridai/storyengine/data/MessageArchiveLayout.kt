@@ -15,10 +15,20 @@ internal data class MessageArchiveManifest(
     val chunkIds: List<String>,
     val messageCount: Int,
     val nextSequence: Long,
-    val schemaVersion: Int = CURRENT_SCHEMA
+    val schemaVersion: Int = CURRENT_SCHEMA,
+    val chunkFirstSequences: List<Long>? = null,
+    val chunkLastSequences: List<Long>? = null
 ) {
     init {
-        require(schemaVersion == CURRENT_SCHEMA) { "Unsupported message archive schema." }
+        require(schemaVersion == 1 || schemaVersion == CURRENT_SCHEMA) { "Unsupported message archive schema." }
+        require((chunkFirstSequences == null) == (chunkLastSequences == null)) {
+            "Sequence-range metadata must be present as a pair."
+        }
+        if (schemaVersion == CURRENT_SCHEMA && chunkFirstSequences != null) {
+            require(chunkFirstSequences.size == chunkIds.size && chunkLastSequences!!.size == chunkIds.size) {
+                "Sequence-range metadata must match the chunk list."
+            }
+        }
         require(archiveId.isNotBlank()) { "Archive ID cannot be blank." }
         require(chunkIds.none { it.isBlank() }) { "Chunk IDs cannot be blank." }
         require(chunkIds.distinct().size == chunkIds.size) { "Chunk IDs must be unique." }
@@ -30,21 +40,18 @@ internal data class MessageArchiveManifest(
     }
 
     companion object {
-        const val CURRENT_SCHEMA = 1
+        const val CURRENT_SCHEMA = 2
 
         fun decode(encoded: String): MessageArchiveManifest {
-            val json = JSONObject(encoded)
-            val chunks = json.optJSONArray("chunks")
-                ?: throw IllegalArgumentException("Archive manifest has no chunk list.")
-            val chunkIds = (0 until chunks.length()).map { index ->
-                chunks.getString(index)
-            }
+            val decoded = ReadOnlyMessageArchiveManifest.decode(encoded)
             return MessageArchiveManifest(
-                schemaVersion = json.getInt("schema"),
-                archiveId = json.getString("archiveId"),
-                chunkIds = chunkIds,
-                messageCount = json.getInt("messageCount"),
-                nextSequence = json.getLong("nextSequence")
+                schemaVersion = decoded.schemaVersion,
+                archiveId = decoded.archiveId,
+                chunkIds = decoded.chunkIds,
+                messageCount = decoded.messageCount,
+                nextSequence = decoded.nextSequence,
+                chunkFirstSequences = decoded.chunkFirstSequences,
+                chunkLastSequences = decoded.chunkLastSequences
             )
         }
     }
@@ -55,6 +62,16 @@ internal data class MessageArchiveManifest(
         .put("chunks", JSONArray().also { array -> chunkIds.forEach(array::put) })
         .put("messageCount", messageCount)
         .put("nextSequence", nextSequence)
+        .also { json ->
+            if (schemaVersion >= 2 && chunkFirstSequences != null && chunkLastSequences != null) {
+                json.put("chunkFirstSequences", JSONArray().also { values ->
+                    chunkFirstSequences.forEach(values::put)
+                })
+                json.put("chunkLastSequences", JSONArray().also { values ->
+                    chunkLastSequences.forEach(values::put)
+                })
+            }
+        }
         .toString()
 }
 
@@ -136,6 +153,16 @@ internal object MessageArchiveLayout {
         requireChronological(flattened)
         require((flattened.lastOrNull()?.sequence ?: 0L) <= manifest.nextSequence) {
             "Archive sequence counter is behind its newest message."
+        }
+        manifest.chunkFirstSequences?.let { first ->
+            require(first == chunks.map { it.first().sequence }) {
+                "Archive first-sequence index does not match stored messages."
+            }
+        }
+        manifest.chunkLastSequences?.let { last ->
+            require(last == chunks.map { it.last().sequence }) {
+                "Archive last-sequence index does not match stored messages."
+            }
         }
         return flattened
     }
