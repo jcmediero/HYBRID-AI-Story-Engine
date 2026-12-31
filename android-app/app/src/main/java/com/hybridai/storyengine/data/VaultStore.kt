@@ -571,7 +571,10 @@ class VaultStore internal constructor(
         EncryptedMessageArchiveStore(
             storage = SharedPreferencesMessageArchiveStorage(preferences),
             encrypt = ::encrypt,
-            decrypt = ::decrypt
+            decrypt = ::decrypt,
+            readOnlyFileChunkReader = ReadOnlyFileMessageArchiveReader(
+                File(appFilesDirectory, "message_archive_chunks")
+            )
         )
     }
 
