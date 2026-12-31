@@ -445,7 +445,10 @@ class MainActivity : FragmentActivity() {
                     engine.generateWithMetrics(
                         memoryPrompt,
                         EngineRole.ORCHESTRATOR,
-                        shouldContinue = { turnGate.isCurrent(recoveryTurnId) }
+                        shouldContinue = {
+                            lifecycleScope.coroutineContext[kotlinx.coroutines.Job]?.isActive == true &&
+                                turnGate.isCurrent(recoveryTurnId)
+                        }
                     )
                 }
                 if (!turnGate.isCurrent(recoveryTurnId)) return@launch
@@ -1528,7 +1531,10 @@ class MainActivity : FragmentActivity() {
                             engine.generateWithMetrics(
                                 memoryPrompt,
                                 EngineRole.ORCHESTRATOR,
-                                shouldContinue = { turnGate.isCurrent(thisTurnId) }
+                                shouldContinue = {
+                                    lifecycleScope.coroutineContext[kotlinx.coroutines.Job]?.isActive == true &&
+                                        turnGate.isCurrent(thisTurnId)
+                                }
                             )
                         }
                         orchestratorActive = false
