@@ -217,9 +217,9 @@ class VaultStoreAuthenticatedDecryptionTest {
             assertEquals(ReadOnlyArchiveRecoveryStatus.VALIDATED, recovery.status)
             assertEquals(1, recovery.verifiedMessageCount)
 
-            val readFailure = runCatching { store.readLatestMessagePage(storyId, 10) }.exceptionOrNull()
-            assertTrue(readFailure != null)
-            assertTrue(readFailure?.message.orEmpty().contains("schema", ignoreCase = true))
+            val page = store.readLatestMessagePage(storyId, 10)
+            assertEquals(1, page.totalCount)
+            assertEquals("private file payload", page.messages.single().text)
             assertTrue(entry.readBytes().contentEquals(originalEntry))
             assertEquals(originalManifest, preferences.getString("messages_manifest_$storyId", null))
             assertTrue(preferences.getString("messages_chunk_${storyId}_chunk-a", null) == null)
