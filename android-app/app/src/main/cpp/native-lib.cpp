@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <unordered_map>
 #include <vector>
+#include "cancellation_epoch.h"
 
 #ifdef HYBRID_WITH_LLAMA_CPP
 #include "llama.h"
@@ -19,7 +20,7 @@
 
 namespace {
 std::mutex g_mutex;
-std::atomic<bool> g_cancel_requested{false};
+hybrid::CancellationEpoch g_cancellation;
 #ifdef HYBRID_WITH_LLAMA_CPP
 std::string g_kleidiai_runtime_info = "sin comprobar";
 
@@ -125,8 +126,9 @@ std::string snapshot_backend_log() {
     return g_backend_log_history;
 }
 
-bool hybrid_abort_callback(void *) {
-    return g_cancel_requested.load(std::memory_order_relaxed);
+bool hybrid_abort_callback(void * user_data) {
+    (void) user_data;
+    return hybrid::cancellation_abort_callback(&g_cancellation);
 }
 #endif
 std::string g_last_metrics;
@@ -505,16 +507,19 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeCountPromptTokens(
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
-    JNIEnv * env, jobject, jlong handle, jstring prompt, jint max_tokens, jfloat temperature,
+    JNIEnv * env, jobject, jlong handle, jlong request_epoch, jstring prompt, jint max_tokens, jfloat temperature,
     jfloat repetition_penalty, jint repetition_window, jobject callback) {
 #ifndef HYBRID_WITH_LLAMA_CPP
-    (void)handle; (void)prompt; (void)max_tokens; (void)temperature; (void)repetition_penalty; (void)repetition_window; (void)callback;
+    (void)handle; (void)request_epoch; (void)prompt; (void)max_tokens; (void)temperature; (void)repetition_penalty; (void)repetition_window; (void)callback;
     return to_java(env, "HYBRID_NATIVE_ERROR: llama.cpp no está integrado; no se puede generar texto.");
 #else
     const auto request_started = std::chrono::steady_clock::now();
     std::lock_guard<std::mutex> lock(g_mutex);
     ModelSession * active_session = nullptr;
     try {
+        if (!g_cancellation.activate(static_cast<hybrid::CancellationEpoch::Epoch>(request_epoch))) {
+            return to_java(env, "HYBRID_CANCELLED:");
+        }
         auto found = g_sessions.find(handle);
         if (found == g_sessions.end()) throw std::runtime_error("Handle de modelo no válido.");
         ModelSession & s = *found->second;
@@ -644,7 +649,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         s.cache_valid = false;
         llama_batch batch = llama_batch_init(static_cast<int32_t>(prefill_chunk_size), 0, 1);
         if (!batch.token) throw std::runtime_error("No se pudo reservar el lote de tokens.");
-        if (g_cancel_requested.load()) {
+        if (g_cancellation.is_cancelled()) {
             llama_batch_free(batch);
             llama_memory_clear(memory, true);
             s.cache_valid = false;
@@ -666,7 +671,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         long long decode_total_us = 0;
         size_t chunk_count_total = 0;
         while (processed_tokens < new_token_count) {
-            if (g_cancel_requested.load()) {
+            if (g_cancellation.is_cancelled()) {
                 const auto prefill_finished = std::chrono::steady_clock::now();
                 const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                     prefill_finished - prefill_started).count();
@@ -706,7 +711,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             decode_total_us += decode_us;
             ++chunk_count_total;
             processed_tokens += chunk_count;
-            if (decode_status == 2 || g_cancel_requested.load()) {
+            if (decode_status == 2 || g_cancellation.is_cancelled()) {
                 const auto prefill_finished = std::chrono::steady_clock::now();
                 const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                     prefill_finished - prefill_started).count();
@@ -773,9 +778,9 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         long long request_to_first_visible_ms = -1;
         bool reached_limit = true;
         const auto generation_started = std::chrono::steady_clock::now();
-        bool cancelled = g_cancel_requested.load();
+        bool cancelled = g_cancellation.is_cancelled();
         for (int i = 0; i < limit && !cancelled; ++i) {
-            if (g_cancel_requested.load()) { cancelled = true; break; }
+            if (g_cancellation.is_cancelled()) { cancelled = true; break; }
             const llama_token token = llama_sampler_sample(s.sampler, s.context, -1);
             if (llama_vocab_is_eog(s.vocab, token)) {
                 reached_limit = false;
@@ -813,7 +818,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             batch.token[0] = token; batch.pos[0] = static_cast<llama_pos>(tokens.size() + i);
             batch.n_seq_id[0] = 1; batch.seq_id[0][0] = 0; batch.logits[0] = true; batch.n_tokens = 1;
             decode_status = llama_decode(s.context, batch);
-            if (decode_status == 2 || g_cancel_requested.load()) {
+            if (decode_status == 2 || g_cancellation.is_cancelled()) {
                 const auto generation_finished = std::chrono::steady_clock::now();
                 const auto generation_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
                     generation_finished - generation_started).count();
@@ -847,7 +852,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             ? "Límite de salida alcanzado: " + std::to_string(generated_tokens) + " tokens."
             : "Generación finalizada por EOS: " + std::to_string(generated_tokens) + " tokens.", final_chunk);
         llama_batch_free(batch);
-        cancelled = cancelled || g_cancel_requested.load();
+        cancelled = cancelled || g_cancellation.is_cancelled();
         if (cancelled) {
             g_last_error.clear();
             return to_java(env, std::string("HYBRID_CANCELLED:") + output);
@@ -915,14 +920,21 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeSetThreads(
 #endif
 }
 
-extern "C" JNIEXPORT void JNICALL
-Java_com_hybridai_storyengine_engine_NativeBridge_nativeResetCancellation(JNIEnv *, jobject) {
-    g_cancel_requested.store(false);
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeCaptureCancellationEpoch(JNIEnv *, jobject) {
+    return static_cast<jlong>(g_cancellation.capture());
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_hybridai_storyengine_engine_NativeBridge_nativeCancelGeneration(JNIEnv *, jobject) {
-    g_cancel_requested.store(true);
+    g_cancellation.cancel();
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_hybridai_storyengine_engine_NativeBridge_nativeCancelGenerationForRequest(
+    JNIEnv *, jobject, jlong request_epoch) {
+    return g_cancellation.cancel_if_current(
+        static_cast<hybrid::CancellationEpoch::Epoch>(request_epoch)) ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT void JNICALL

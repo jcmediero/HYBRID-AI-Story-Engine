@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 data class EngineGenerationResult(val text: String, val diagnostics: String)
 
@@ -82,6 +83,7 @@ class NativeLlamaEngine(
     private val modelInfos = mutableMapOf<EngineRole, String>()
     private val handles = mutableMapOf<EngineRole, Long>()
     @Volatile private var loadedRoles: Set<EngineRole> = emptySet()
+    private val activeRequestEpoch = AtomicLong(-1L)
 
     fun modelInfo(role: EngineRole): String = modelInfos[role].orEmpty()
     fun isModelLoaded(role: EngineRole): Boolean = role in loadedRoles
@@ -224,6 +226,8 @@ class NativeLlamaEngine(
     ): EngineGenerationResult = withContext(Dispatchers.IO) {
         require(prompt.isNotBlank()) { "El prompt está vacío." }
         mutex.withLock {
+            val requestEpoch = bridge.nativeCaptureCancellationEpoch()
+            activeRequestEpoch.set(requestEpoch)
             // Reset the shared diagnostic before any early exit. Otherwise an
             // Orchestrator deferral could display the Narrator's previous metrics.
             val thermalStatus = currentThermalStatus()
@@ -281,12 +285,6 @@ class NativeLlamaEngine(
                 lastMetrics = preflightMetricsLabel(role.name, "cancelada antes de inferencia", currentThermalStatus())
                 throw GenerationCancelledException("", lastMetrics)
             }
-            bridge.nativeResetCancellation()
-            if (shouldContinue?.invoke() == false) {
-                bridge.nativeCancelGeneration()
-                lastMetrics = preflightMetricsLabel(role.name, "cancelada antes de inferencia", currentThermalStatus())
-                throw GenerationCancelledException("", lastMetrics)
-            }
             val callback = onProgress?.let { listener ->
                 object : NativeGenerationCallback {
                     override fun onProgress(stage: String, text: String) = listener(stage, text)
@@ -306,7 +304,7 @@ class NativeLlamaEngine(
                     }
                     if (shouldAbort) {
                         thermalAbort.set(true)
-                        bridge.nativeCancelGeneration()
+                        bridge.nativeCancelGenerationForRequest(requestEpoch)
                     }
                 }
             } else {
@@ -326,6 +324,7 @@ class NativeLlamaEngine(
                 lastMetrics = preflightMetricsLabel(role.name, "inferencia iniciada", thermalStatusBeforeNative)
                 bridge.nativeGenerate(
                     handle,
+                    requestEpoch,
                     prompt,
                     roleMaxTokens.coerceIn(1, 4096),
                     temperature,
@@ -371,7 +370,8 @@ class NativeLlamaEngine(
         }
 
     fun cancelGeneration() {
-        bridge.nativeCancelGeneration()
+        val requestEpoch = activeRequestEpoch.get()
+        if (requestEpoch >= 0L) bridge.nativeCancelGenerationForRequest(requestEpoch)
     }
 
     suspend fun unloadModel(role: EngineRole) = withContext(Dispatchers.IO) { mutex.withLock { unloadModelInternal(role) } }
