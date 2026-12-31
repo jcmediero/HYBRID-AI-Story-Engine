@@ -281,7 +281,9 @@ class NativeLlamaEngine(
                 lastMetrics = preflightMetricsLabel(role.name, "cancelada antes de inferencia", currentThermalStatus())
                 throw GenerationCancelledException("", lastMetrics)
             }
-            bridge.nativeResetCancellation()
+            // Capture before registering the thermal listener. Any lifecycle or thermal
+            // cancellation after this point invalidates this exact native request.
+            val requestEpoch = bridge.nativeCaptureCancellationEpoch()
             if (shouldContinue?.invoke() == false) {
                 bridge.nativeCancelGeneration()
                 lastMetrics = preflightMetricsLabel(role.name, "cancelada antes de inferencia", currentThermalStatus())
@@ -326,6 +328,7 @@ class NativeLlamaEngine(
                 lastMetrics = preflightMetricsLabel(role.name, "inferencia iniciada", thermalStatusBeforeNative)
                 bridge.nativeGenerate(
                     handle,
+                    requestEpoch,
                     prompt,
                     roleMaxTokens.coerceIn(1, 4096),
                     temperature,
