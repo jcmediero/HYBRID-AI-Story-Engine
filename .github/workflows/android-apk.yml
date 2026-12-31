@@ -79,6 +79,12 @@ jobs:
             echo "::warning::Persistent signing secrets are incomplete. This APK will use the ephemeral runner debug key and cannot be assumed update-compatible."
           fi
 
+      - name: Run native cancellation regression tests
+        working-directory: android-app/app/src/main/cpp
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -pthread tests/cancellation_epoch_test.cpp -o /tmp/cancellation_epoch_test
+          /tmp/cancellation_epoch_test
+
       - name: Run JVM regression tests
         working-directory: android-app
         run: gradle --no-daemon :app:testDebugUnitTest
