@@ -6,8 +6,15 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 
 class EncryptedMessageArchiveStoreTest {
+    @get:Rule
+    val temporaryFolder = TemporaryFolder()
+
     private class MemoryStorage : MessageArchiveStorage {
         val values = linkedMapOf<String, Any>()
         var commitCount = 0
@@ -37,13 +44,17 @@ class EncryptedMessageArchiveStoreTest {
         sequence = sequence
     )
 
-    private fun store(storage: MemoryStorage) = EncryptedMessageArchiveStore(
+    private fun store(
+        storage: MemoryStorage,
+        fileReader: ReadOnlyFileMessageArchiveReader? = null
+    ) = EncryptedMessageArchiveStore(
         storage = storage,
         encrypt = { "cipher:$it" },
         decrypt = { encoded ->
             require(encoded.startsWith("cipher:")) { "Invalid test ciphertext." }
             encoded.removePrefix("cipher:")
-        }
+        },
+        readOnlyFileChunkReader = fileReader
     )
 
     @Test
@@ -248,31 +259,129 @@ class EncryptedMessageArchiveStoreTest {
     }
 
     @Test
-    fun schema2ArchiveMutationsFailClosedAndPreserveAllStoredValues() {
+    fun schema2ArchiveCanAppendAndReplaceWithoutLosingExistingMessages() {
         val storage = MemoryStorage()
-        val message = org.json.JSONObject()
-            .put("id", "m1").put("role", "assistant").put("text", "kept")
-            .put("timestamp", 1L).put("sequence", 1L)
-            .put("privateReaders", org.json.JSONObject.NULL)
-        storage.values["messages_manifest_story"] = "cipher:" + org.json.JSONObject()
+        val initial = (1L..31L).map(::message)
+        val initialChunks = initial.chunked(30)
+        val chunkIds = listOf("first", "tail")
+        val manifest = org.json.JSONObject()
             .put("schema", 2).put("archiveId", "archive-2")
-            .put("chunks", org.json.JSONArray().put("one"))
-            .put("messageCount", 1).put("nextSequence", 1L)
-        storage.values["messages_chunk_story_one"] = "cipher:" + org.json.JSONArray().put(message)
-        val before = storage.values.toMap()
+            .put("chunks", org.json.JSONArray().put("first").put("tail"))
+            .put("messageCount", initial.size).put("nextSequence", 31L)
+            .put("chunkFirstSequences", org.json.JSONArray().put(1L).put(31L))
+            .put("chunkLastSequences", org.json.JSONArray().put(30L).put(31L))
+        storage.values["messages_manifest_story"] = "cipher:$manifest"
+        chunkIds.zip(initialChunks).forEach { (id, messages) ->
+            val payload = org.json.JSONArray()
+            messages.forEach { item ->
+                payload.put(org.json.JSONObject()
+                    .put("id", item.id).put("role", item.role).put("text", item.text)
+                    .put("timestamp", item.timestamp).put("sequence", item.sequence)
+                    .put("privateReaders", org.json.JSONObject.NULL))
+            }
+            storage.values["messages_chunk_story_$id"] = "cipher:$payload"
+        }
         val archive = store(storage)
+        val originalFirstChunk = storage.getString("messages_chunk_story_first")
 
-        assertThrows(IllegalArgumentException::class.java) {
-            archive.append("story", listOf(message(2L)))
+        assertTrue(archive.append("story", listOf(message(32L), message(33L))))
+        val appendedManifest = archive.manifest("story")!!
+        assertEquals(2, appendedManifest.schemaVersion)
+        assertEquals("first", appendedManifest.chunkIds.first())
+        assertEquals(originalFirstChunk, storage.getString("messages_chunk_story_first"))
+        assertEquals((1L..33L).toList(), archive.readAll("story")!!.map { it.sequence })
+        assertEquals(listOf(1L, 31L), appendedManifest.chunkFirstSequences)
+        assertEquals(listOf(30L, 33L), appendedManifest.chunkLastSequences)
+
+        assertTrue(archive.replace("story", (1L..5L).map(::message)))
+        val replacedManifest = archive.manifest("story")!!
+        assertEquals(2, replacedManifest.schemaVersion)
+        assertEquals((1L..5L).toList(), archive.readAll("story")!!.map { it.sequence })
+        assertEquals(listOf(1L), replacedManifest.chunkFirstSequences)
+        assertEquals(listOf(5L), replacedManifest.chunkLastSequences)
+    }
+
+
+    @Test
+    fun appendPreservesRetainedChunkStoredOnlyInHistoricalPrivateFiles() {
+        val storage = MemoryStorage()
+        val directory = temporaryFolder.newFolder("historical_chunks")
+        val firstChunk = (1L..30L).map(::message)
+        val tailChunk = listOf(message(31L))
+        val firstPayload = org.json.JSONArray()
+        (firstChunk + tailChunk).take(30).forEach { item ->
+            firstPayload.put(org.json.JSONObject()
+                .put("id", item.id).put("role", item.role).put("text", item.text)
+                .put("timestamp", item.timestamp).put("sequence", item.sequence)
+                .put("privateReaders", org.json.JSONObject.NULL))
         }
-        assertThrows(IllegalArgumentException::class.java) {
-            archive.replace("story", listOf(message(1L), message(2L)))
-        }
-        assertEquals(before, storage.values)
+        val tailPayload = org.json.JSONArray().put(org.json.JSONObject()
+            .put("id", tailChunk.single().id).put("role", tailChunk.single().role)
+            .put("text", tailChunk.single().text).put("timestamp", tailChunk.single().timestamp)
+            .put("sequence", tailChunk.single().sequence)
+            .put("privateReaders", org.json.JSONObject.NULL))
+        val manifest = org.json.JSONObject()
+            .put("schema", 2).put("archiveId", "file-backed-schema-2")
+            .put("chunks", org.json.JSONArray().put("file-first").put("preference-tail"))
+            .put("messageCount", 31).put("nextSequence", 31L)
+            .put("chunkFirstSequences", org.json.JSONArray().put(1L).put(31L))
+            .put("chunkLastSequences", org.json.JSONArray().put(30L).put(31L))
+        storage.values["messages_manifest_story"] = "cipher:$manifest"
+        storage.values["messages_chunk_story_preference-tail"] = "cipher:$tailPayload"
+        writePrivateFileChunk(directory, "messages_chunk_story_file-first", "cipher:$firstPayload")
+
+        val archive = store(storage, ReadOnlyFileMessageArchiveReader(directory))
+
+        assertTrue(archive.append("story", listOf(message(32L))))
+
+        val updated = archive.manifest("story")!!
+        assertEquals(2, updated.schemaVersion)
+        assertEquals("file-first", updated.chunkIds.first())
+        assertEquals((1L..32L).toList(), archive.readAll("story")!!.map { it.sequence })
+        assertEquals(listOf(1L, 31L), updated.chunkFirstSequences)
+        assertEquals(listOf(30L, 32L), updated.chunkLastSequences)
+    }
+
+    private fun writePrivateFileChunk(directory: java.io.File, key: String, ciphertext: String) {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(key.toByteArray(StandardCharsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        directory.resolve("$digest.entry").writeText(
+            org.json.JSONObject().put("key", key).put("type", "string")
+                .put("value", ciphertext).toString(),
+            StandardCharsets.UTF_8
+        )
     }
 
     @Test
-    fun diagnosticsExposeUnsupportedSchemaAndMissingChunksWithoutMutation() {
+    fun appendingHistoricalSchema1ArchiveUpgradesManifestToSchema2() {
+        val storage = MemoryStorage()
+        val initial = (1L..2L).map(::message)
+        val payload = org.json.JSONArray()
+        initial.forEach { item ->
+            payload.put(org.json.JSONObject()
+                .put("id", item.id).put("role", item.role).put("text", item.text)
+                .put("timestamp", item.timestamp).put("sequence", item.sequence)
+                .put("privateReaders", org.json.JSONObject.NULL))
+        }
+        storage.values["messages_manifest_story"] = "cipher:" + org.json.JSONObject()
+            .put("schema", 1).put("archiveId", "legacy-schema-1")
+            .put("chunks", org.json.JSONArray().put("legacy"))
+            .put("messageCount", 2).put("nextSequence", 2L)
+        storage.values["messages_chunk_story_legacy"] = "cipher:$payload"
+        val archive = store(storage)
+
+        assertTrue(archive.append("story", listOf(message(3L))))
+
+        val manifest = archive.manifest("story")!!
+        assertEquals(2, manifest.schemaVersion)
+        assertEquals(listOf(1L), manifest.chunkFirstSequences)
+        assertEquals(listOf(3L), manifest.chunkLastSequences)
+        assertEquals((1L..3L).toList(), archive.readAll("story")!!.map { it.sequence })
+    }
+
+    @Test
+    fun diagnosticsAcceptSchema2AndReportMissingChunksWithoutMutation() {
         val storage = MemoryStorage()
         storage.values["messages_manifest_story"] =
             """cipher:{"schema":2,"archiveId":"archive-1","chunks":["present","missing"],"messageCount":7,"nextSequence":7}"""
@@ -293,7 +402,7 @@ class EncryptedMessageArchiveStoreTest {
         assertEquals(1, result.missingReferencedChunkCount)
         assertEquals(1, result.storedChunkCount)
         assertTrue(result.legacyBlobPresent)
-        assertEquals("UNSUPPORTED_SCHEMA", result.issue)
+        assertEquals("REFERENCED_CHUNKS_MISSING", result.issue)
         assertEquals(before, storage.values)
     }
 
@@ -309,7 +418,7 @@ class EncryptedMessageArchiveStoreTest {
 
         val result = store(storage).inspectForDiagnostics("story")
 
-        assertEquals("UNSUPPORTED_SCHEMA", result.issue)
+        assertEquals("REFERENCED_CHUNKS_MISSING", result.issue)
         assertEquals(2, result.alternateStoryChunkKeyCount)
         assertEquals(3, result.storyRelatedArchiveKeyCount)
         assertEquals(3, result.globalMessageChunkKeyCount)
