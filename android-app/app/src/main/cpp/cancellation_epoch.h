@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <utility>
 
 namespace hybrid {
 
@@ -17,9 +18,18 @@ public:
     }
 
     bool activate(Epoch request_epoch) noexcept {
+        return activate(request_epoch, []() noexcept {});
+    }
+
+    // The hook overload makes the check/publish interleaving deterministic in
+    // host tests. Production calls the no-hook overload above.
+    template <typename BeforePublish>
+    bool activate(Epoch request_epoch, BeforePublish&& before_publish)
+        noexcept(noexcept(std::declval<BeforePublish&>()())) {
         if (cancellation_epoch_.load(std::memory_order_acquire) != request_epoch) {
             return false;
         }
+        before_publish();
         active_request_epoch_.store(request_epoch, std::memory_order_release);
         // Close the race where cancel() runs between the first check and store.
         return cancellation_epoch_.load(std::memory_order_acquire) == request_epoch;
