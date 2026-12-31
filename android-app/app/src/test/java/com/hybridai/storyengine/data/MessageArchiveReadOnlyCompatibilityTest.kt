@@ -1,5 +1,6 @@
 package com.hybridai.storyengine.data
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -173,6 +174,35 @@ class MessageArchiveReadOnlyCompatibilityTest {
         assertEquals(emptyList<String>(), messages[1].privateReaders)
         assertEquals(null, messages[2].privateReaders)
         assertEquals(ChatSegmentKind.PLAYER.key, messages[1].segmentKind)
+    }
+
+    @Test
+    fun chunkDecoderRejectsBlankOnlyPrivateScopeAndKeepsMixedScopePrivate() {
+        val mixed = ReadOnlyMessageArchivePayload.decodeChunk(
+            """[{"id":"m1","role":"assistant","text":"x","sequence":1,"privateReaders":["Azazel"," "]}]"""
+        )
+        assertEquals(listOf("Azazel"), mixed.single().privateReaders)
+
+        assertTrue(runCatching {
+            ReadOnlyMessageArchivePayload.decodeChunk(
+                """[{"id":"m2","role":"assistant","text":"x","sequence":2,"privateReaders":[" "]}]"""
+            )
+        }.isFailure)
+    }
+
+    @Test
+    fun privateReaderNormalizationRejectsOnlyBlankNonEmptyScopes() {
+        assertEquals(emptyList<String>(), decodePrivateReaders(JSONArray()))
+        assertEquals(
+            listOf("Azazel"),
+            decodePrivateReaders(JSONArray().put("Azazel").put(" "))
+        )
+        assertTrue(runCatching {
+            decodePrivateReaders(JSONArray().put(" "))
+        }.isFailure)
+        assertTrue(runCatching {
+            decodePrivateReaders(JSONArray().put(123))
+        }.isFailure)
     }
 
     @Test

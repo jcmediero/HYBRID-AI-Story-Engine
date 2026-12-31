@@ -516,10 +516,7 @@ internal class EncryptedMessageArchiveStore(
                 privateReaders = if (item.isNull("privateReaders")) null else {
                     val readers = item.optJSONArray("privateReaders")
                         ?: throw IllegalArgumentException("Message privacy scope is not an array.")
-                    (0 until readers.length()).map { index ->
-                        readers.opt(index) as? String
-                            ?: throw IllegalArgumentException("Message privacy reader is not a string.")
-                    }.filter { it.isNotBlank() }.distinct()
+                    decodePrivateReaders(readers)
                 }
             )
         }

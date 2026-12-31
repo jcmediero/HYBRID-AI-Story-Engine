@@ -8,6 +8,22 @@ import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 
 /**
+ * Decode the persisted privacy-reader list without turning a malformed,
+ * non-empty private scope into the empty list (which represents public scope).
+ */
+internal fun decodePrivateReaders(readers: JSONArray): List<String> {
+    val decoded = (0 until readers.length()).map { index ->
+        readers.opt(index) as? String
+            ?: throw IllegalArgumentException("Message privacy reader is not a string.")
+    }
+    val normalized = decoded.filter { it.isNotBlank() }.distinct()
+    require(decoded.isEmpty() || normalized.isNotEmpty()) {
+        "Message privacy scope contains no valid readers."
+    }
+    return normalized
+}
+
+/**
  * Strict, side-effect-free view of the historical schema 1/2 manifest.
  *
  * Kept separate from MessageArchiveManifest so the ordinary writer cannot
@@ -156,10 +172,7 @@ internal object ReadOnlyMessageArchivePayload {
             } else {
                 val readers = item.opt("privateReaders") as? JSONArray
                     ?: throw IllegalArgumentException("Message privacy scope is not an array.")
-                (0 until readers.length()).map { readerIndex ->
-                    readers.opt(readerIndex) as? String
-                        ?: throw IllegalArgumentException("Message privacy reader is not a string.")
-                }.filter { it.isNotBlank() }.distinct()
+                decodePrivateReaders(readers)
             }
             ChatMessage(
                 id = id,
