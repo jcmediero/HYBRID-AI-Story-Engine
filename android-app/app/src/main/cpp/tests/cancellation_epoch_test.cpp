@@ -59,6 +59,20 @@ void cancellation_can_arrive_after_activation_publication() {
     assert(cancellation.is_cancelled());
 }
 
+void stale_request_cannot_cancel_new_request() {
+    CancellationEpoch cancellation;
+    const auto old_request = cancellation.capture();
+    assert(cancellation.activate(old_request));
+    cancellation.cancel();
+
+    const auto new_request = cancellation.capture();
+    assert(cancellation.activate(new_request));
+    assert(!cancellation.cancel_if_current(old_request));
+    assert(!cancellation.is_cancelled());
+    assert(cancellation.cancel_if_current(new_request));
+    assert(cancellation.is_cancelled());
+}
+
 int main() {
     cancellation_before_activation_rejects_queued_request();
     cancellation_after_activation_is_seen_by_abort_callback();
@@ -66,6 +80,7 @@ int main() {
     cancellation_between_capture_and_activation_is_not_lost();
     repeated_cancellation_keeps_old_request_invalidated();
     cancellation_can_arrive_after_activation_publication();
-    std::cout << "CancellationEpoch: 6 tests passed\n";
+    stale_request_cannot_cancel_new_request();
+    std::cout << "CancellationEpoch: 7 tests passed\n";
     return 0;
 }
