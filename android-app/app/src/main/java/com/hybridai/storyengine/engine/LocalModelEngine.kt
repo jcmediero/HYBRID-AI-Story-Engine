@@ -288,12 +288,6 @@ class NativeLlamaEngine(
                 lastMetrics = preflightMetricsLabel(role.name, "cancelada antes de inferencia", currentThermalStatus())
                 throw GenerationCancelledException("", lastMetrics)
             }
-            // The epoch was reserved on entry to the engine slot, before preflight.
-            if (shouldContinue?.invoke() == false) {
-                bridge.nativeCancelGeneration()
-                lastMetrics = preflightMetricsLabel(role.name, "cancelada antes de inferencia", currentThermalStatus())
-                throw GenerationCancelledException("", lastMetrics)
-            }
             val callback = onProgress?.let { listener ->
                 object : NativeGenerationCallback {
                     override fun onProgress(stage: String, text: String) = listener(stage, text)
