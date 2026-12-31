@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <unordered_map>
 #include <vector>
+#include "cancellation_epoch.h"
 
 #ifdef HYBRID_WITH_LLAMA_CPP
 #include "llama.h"
@@ -30,9 +31,7 @@ struct ModelSession {
     uint32_t context_tokens = 0;
     std::vector<llama_token> cached_prompt_tokens;
     bool cache_valid = false;
-    std::atomic<bool> cancel_requested{false};
-    // Distinguishes requests queued before a cancellation from genuinely new turns.
-    std::atomic<uint64_t> cancel_epoch{0};
+    hybrid::CancellationEpoch cancellation;
     ~ModelSession() {
         if (sampler) llama_sampler_free(sampler);
         if (context) llama_free(context);
@@ -40,8 +39,7 @@ struct ModelSession {
     }
 };
 bool hybrid_abort_callback(void * user_data) {
-    auto * session = static_cast<ModelSession *>(user_data);
-    return session && session->cancel_requested.load(std::memory_order_relaxed);
+    return hybrid::cancellation_abort_callback(user_data);
 }
 std::string make_metrics(size_t prompt_tokens, size_t reused_tokens, int generated_tokens,
                          long long prefill_ms, long long generation_ms) {
@@ -98,7 +96,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeLoadModel(
         context_params.n_threads = std::clamp(static_cast<int>(thread_count), 1, 16);
         context_params.n_threads_batch = context_params.n_threads;
         context_params.abort_callback = hybrid_abort_callback;
-        context_params.abort_callback_data = session.get();
+        context_params.abort_callback_data = &session->cancellation;
         session->context = llama_init_from_model(session->model, context_params);
         if (!session->context) throw std::runtime_error("No se pudo crear el contexto de inferencia.");
         session->context_tokens = llama_n_ctx(session->context);
@@ -137,14 +135,11 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
     }
     // Capture before waiting: if stop is pressed while this request is queued
     // behind another turn, it must not start after that turn is cancelled.
-    const uint64_t request_cancel_epoch = session->cancel_epoch.load(std::memory_order_acquire);
+    const hybrid::CancellationEpoch::Epoch request_cancel_epoch = session->cancellation.capture();
     std::lock_guard<std::mutex> inference_lock(session->inference_mutex);
-    if (session->cancel_epoch.load(std::memory_order_acquire) != request_cancel_epoch) {
+    if (!session->cancellation.activate(request_cancel_epoch)) {
         return to_java(env, "HYBRID_CANCELLED:");
     }
-    // Reset only after owning this session's inference slot and confirming that
-    // no cancellation arrived while this request was waiting for it.
-    session->cancel_requested.store(false, std::memory_order_release);
     g_last_metrics.clear();
     ModelSession * active_session = session.get();
     try {
@@ -249,7 +244,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         const auto prefill_finished = std::chrono::steady_clock::now();
         const auto prefill_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
             prefill_finished - prefill_started).count();
-        if (decode_status == 2 || s.cancel_requested.load(std::memory_order_relaxed)) {
+        if (decode_status == 2 || s.cancellation.is_cancelled()) {
             llama_batch_free(batch);
             llama_memory_clear(memory, true);
             s.cache_valid = false;
@@ -267,7 +262,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
         const auto generation_started = std::chrono::steady_clock::now();
         bool cancelled = false;
         for (int i = 0; i < limit; ++i) {
-            if (s.cancel_requested.load(std::memory_order_relaxed)) { cancelled = true; break; }
+            if (s.cancellation.is_cancelled()) { cancelled = true; break; }
             const llama_token token = llama_sampler_sample(s.sampler, s.context, -1);
             if (llama_vocab_is_eog(s.vocab, token)) break;
             ++generated_tokens;
@@ -277,7 +272,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             batch.token[0] = token; batch.pos[0] = static_cast<llama_pos>(tokens.size() + i);
             batch.n_seq_id[0] = 1; batch.seq_id[0][0] = 0; batch.logits[0] = true; batch.n_tokens = 1;
             decode_status = llama_decode(s.context, batch);
-            if (decode_status == 2 || s.cancel_requested.load(std::memory_order_relaxed)) {
+            if (decode_status == 2 || s.cancellation.is_cancelled()) {
                 cancelled = true;
                 break;
             }
@@ -287,7 +282,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeGenerate(
             }
         }
         llama_batch_free(batch);
-        cancelled = cancelled || s.cancel_requested.load(std::memory_order_relaxed);
+        cancelled = cancelled || s.cancellation.is_cancelled();
         const auto generation_finished = std::chrono::steady_clock::now();
         const auto generation_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
             generation_finished - generation_started).count();
@@ -324,8 +319,7 @@ Java_com_hybridai_storyengine_engine_NativeBridge_nativeCancelGeneration(JNIEnv 
         if (found != g_sessions.end()) session = found->second;
     }
     if (session) {
-        session->cancel_requested.store(true, std::memory_order_release);
-        session->cancel_epoch.fetch_add(1, std::memory_order_acq_rel);
+        session->cancellation.cancel();
     }
 #else
     (void)handle;
