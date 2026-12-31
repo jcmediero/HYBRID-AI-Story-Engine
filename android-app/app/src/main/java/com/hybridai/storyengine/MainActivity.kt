@@ -1591,7 +1591,8 @@ class MainActivity : FragmentActivity() {
                                 streamingText = snapshot
                                     .replace(Regex("""(?is)<think>.*?(?:</think>|$)"""), "")
                                     .replace(Regex("""(?i)</?think>"""), "")
-                            },
+                            }
+                        },
                         shouldContinue = {
                             generationScope.coroutineContext[kotlinx.coroutines.Job]?.isActive == true &&
                                 turnGate.isCurrent(thisTurnId)
