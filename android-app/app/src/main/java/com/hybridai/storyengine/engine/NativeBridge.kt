@@ -24,6 +24,7 @@ class NativeBridge {
     external fun nativeLastMetrics(): String
     external fun nativeCaptureCancellationEpoch(): Long
     external fun nativeCancelGeneration()
+    external fun nativeCancelGenerationForRequest(requestEpoch: Long): Boolean
     external fun nativeUnloadModel(handle: Long)
     external fun nativeLastError(): String
 
