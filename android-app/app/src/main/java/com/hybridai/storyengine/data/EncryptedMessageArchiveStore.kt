@@ -187,7 +187,10 @@ internal class EncryptedMessageArchiveStore(
             archiveId = newId(),
             chunkIds = chunkIds,
             messageCount = messages.size,
-            nextSequence = messages.lastOrNull()?.sequence ?: 0L
+            nextSequence = messages.lastOrNull()?.sequence ?: 0L,
+            schemaVersion = MessageArchiveManifest.CURRENT_SCHEMA,
+            chunkFirstSequences = chunks.map { it.first().sequence },
+            chunkLastSequences = chunks.map { it.last().sequence }
         )
         val staged = chunkIds.zip(chunks).associate { (id, chunk) ->
             chunkKey(storyId, id) to encrypt(encodeMessages(chunk))
@@ -257,12 +260,20 @@ internal class EncryptedMessageArchiveStore(
             remaining = remaining.drop(chunk.size)
         }
 
+        // Re-read every retained chunk before publishing the new index. Some historical
+        // schema-2 chunks exist only in the private file store, so the writer must not
+        // assume that a manifest reference implies a SharedPreferences value.
+        val nextChunks = nextChunkIds.map { id -> stagedChunks[id] ?: readChunk(storyId, id) }
         val manifest = MessageArchiveManifest(
             archiveId = newId(),
             chunkIds = nextChunkIds,
             messageCount = oldManifest.messageCount + appended.size,
-            nextSequence = appended.last().sequence
+            nextSequence = appended.last().sequence,
+            schemaVersion = MessageArchiveManifest.CURRENT_SCHEMA,
+            chunkFirstSequences = nextChunks.map { it.first().sequence },
+            chunkLastSequences = nextChunks.map { it.last().sequence }
         )
+        MessageArchiveLayout.validateChunks(manifest, nextChunks, pageSize)
         val staged = stagedChunks.mapKeys { (id, _) -> chunkKey(storyId, id) }
             .mapValues { (_, chunk) -> encrypt(encodeMessages(chunk)) }
         if (staged.isNotEmpty() && !storage.commit(staged)) return false
