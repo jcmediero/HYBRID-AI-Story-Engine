@@ -176,6 +176,21 @@ class MessageArchiveReadOnlyCompatibilityTest {
     }
 
     @Test
+    fun privateReaderNormalizationRejectsOnlyBlankNonEmptyScopes() {
+        assertEquals(emptyList<String>(), decodePrivateReaders(JSONArray()))
+        assertEquals(
+            listOf("Azazel"),
+            decodePrivateReaders(JSONArray().put("Azazel").put(" "))
+        )
+        assertTrue(runCatching {
+            decodePrivateReaders(JSONArray().put(" "))
+        }.isFailure)
+        assertTrue(runCatching {
+            decodePrivateReaders(JSONArray().put(123))
+        }.isFailure)
+    }
+
+    @Test
     fun validatesWholeArchiveCountOrderAndSequenceRanges() {
         val manifest = ReadOnlyMessageArchiveManifest.decode(
             """{"schema":2,"archiveId":"a","chunks":["c1","c2"],"messageCount":3,"nextSequence":3,"chunkFirstSequences":[1,3],"chunkLastSequences":[2,3]}"""
