@@ -76,8 +76,15 @@ jobs:
             echo "ANDROID_SIGNING_KEY_PASSWORD=$ANDROID_SIGNING_KEY_PASSWORD" >> "$GITHUB_ENV"
             echo "Persistent APK signing configured."
           else
-            echo "::warning::Persistent signing secrets are incomplete. This APK will use the ephemeral runner debug key and cannot be assumed update-compatible."
+            echo "::error::Persistent signing secrets are incomplete. Refusing to build an APK with an ephemeral signing key."
+            exit 1
           fi
+
+      - name: Run native cancellation regression tests
+        working-directory: android-app/app/src/main/cpp
+        run: |
+          g++ -std=c++17 -Wall -Wextra -Werror -pedantic -pthread tests/cancellation_epoch_test.cpp -o /tmp/cancellation_epoch_test
+          /tmp/cancellation_epoch_test
 
       - name: Run JVM regression tests
         working-directory: android-app

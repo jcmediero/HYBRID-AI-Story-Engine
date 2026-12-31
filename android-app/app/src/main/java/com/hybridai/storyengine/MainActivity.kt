@@ -185,6 +185,9 @@ class MainActivity : FragmentActivity() {
     var streamingText by remember { mutableStateOf("") }
     var streamingStatus by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    // A stopped turn is invalidated immediately, but keeps the UI busy until its
+    // cancellation path has finished persisting any partial output.
+    var stopRequested by remember { mutableStateOf(false) }
     var loadingRole by remember { mutableStateOf<EngineRole?>(null) }
     var orchestratorActive by remember { mutableStateOf(false) }
     var recoveryInFlightStoryId by remember { mutableStateOf("") }
@@ -445,7 +448,10 @@ class MainActivity : FragmentActivity() {
                     engine.generateWithMetrics(
                         memoryPrompt,
                         EngineRole.ORCHESTRATOR,
-                        shouldContinue = { turnGate.isCurrent(recoveryTurnId) }
+                        shouldContinue = {
+                            generationScope.coroutineContext[kotlinx.coroutines.Job]?.isActive == true &&
+                                turnGate.isCurrent(recoveryTurnId)
+                        }
                     )
                 }
                 if (!turnGate.isCurrent(recoveryTurnId)) return@launch
@@ -847,6 +853,7 @@ class MainActivity : FragmentActivity() {
             notice = "El Narrador todavía está escribiendo."
             return
         }
+        stopRequested = false
         val thisTurnId = turnGate.beginTurn()
         if (shouldCancelBackgroundForPlayerTurn(busy, orchestratorActive)) {
             engine.cancelGeneration()
@@ -1297,7 +1304,8 @@ class MainActivity : FragmentActivity() {
                             }
                         },
                         shouldContinue = {
-                            generationScope.coroutineContext[kotlinx.coroutines.Job]?.isActive == true
+                            generationScope.coroutineContext[kotlinx.coroutines.Job]?.isActive == true &&
+                                turnGate.isCurrent(thisTurnId)
                         }
                     )
                 }
@@ -1528,7 +1536,10 @@ class MainActivity : FragmentActivity() {
                             engine.generateWithMetrics(
                                 memoryPrompt,
                                 EngineRole.ORCHESTRATOR,
-                                shouldContinue = { turnGate.isCurrent(thisTurnId) }
+                                shouldContinue = {
+                                    generationScope.coroutineContext[kotlinx.coroutines.Job]?.isActive == true &&
+                                        turnGate.isCurrent(thisTurnId)
+                                }
                             )
                         }
                         orchestratorActive = false
@@ -1734,7 +1745,10 @@ class MainActivity : FragmentActivity() {
                 streamingStatus = ""
                 notice = error.message ?: "No se pudo generar la respuesta."
             } finally {
-                if (turnGate.isCurrent(thisTurnId)) busy = false
+                if (turnGate.isCurrent(thisTurnId) || stopRequested) {
+                    busy = false
+                    stopRequested = false
+                }
             }
         }
     }
@@ -1919,7 +1933,14 @@ class MainActivity : FragmentActivity() {
                     activeStory = null
                 }
             },
-            onStop = { engine.cancelGeneration() },
+            onStop = {
+                // Keep the UI busy until the cancelled coroutine has finished its cleanup.
+                stopRequested = true
+                // Invalidate this turn before signalling native cancellation. This also
+                // prevents a request still queued on the engine mutex from starting later.
+                turnGate.beginTurn()
+                engine.cancelGeneration()
+            },
             onSend = { text ->
                 generateReply(currentStory, messages, text, true)
             },
