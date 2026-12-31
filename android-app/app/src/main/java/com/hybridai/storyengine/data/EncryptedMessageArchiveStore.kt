@@ -409,7 +409,7 @@ internal class EncryptedMessageArchiveStore(
         val declaredCount = (json.opt("messageCount") as? Number)?.toInt()
         val issue = when {
             rawSchema !is Number -> "SCHEMA_MISSING_OR_NOT_NUMERIC"
-            rawSchema.toInt() != MessageArchiveManifest.CURRENT_SCHEMA -> "UNSUPPORTED_SCHEMA"
+            rawSchema.toInt() !in 1..MessageArchiveManifest.CURRENT_SCHEMA -> "UNSUPPORTED_SCHEMA"
             chunks == null -> "CHUNK_LIST_MISSING_OR_INVALID"
             invalidReferences > 0 -> "INVALID_CHUNK_REFERENCES"
             missingReferences > 0 -> "REFERENCED_CHUNKS_MISSING"
