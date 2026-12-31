@@ -308,7 +308,7 @@ class NativeLlamaEngine(
                     }
                     if (shouldAbort) {
                         thermalAbort.set(true)
-                        bridge.nativeCancelGeneration()
+                        bridge.nativeCancelGenerationForRequest(requestEpoch)
                     }
                 }
             } else {
