@@ -177,6 +177,20 @@ class MessageArchiveReadOnlyCompatibilityTest {
     }
 
     @Test
+    fun chunkDecoderRejectsBlankOnlyPrivateScopeAndKeepsMixedScopePrivate() {
+        val mixed = ReadOnlyMessageArchivePayload.decodeChunk(
+            """[{"id":"m1","role":"assistant","text":"x","sequence":1,"privateReaders":["Azazel"," "]}]"""
+        )
+        assertEquals(listOf("Azazel"), mixed.single().privateReaders)
+
+        assertTrue(runCatching {
+            ReadOnlyMessageArchivePayload.decodeChunk(
+                """[{"id":"m2","role":"assistant","text":"x","sequence":2,"privateReaders":[" "]}]"""
+            )
+        }.isFailure)
+    }
+
+    @Test
     fun privateReaderNormalizationRejectsOnlyBlankNonEmptyScopes() {
         assertEquals(emptyList<String>(), decodePrivateReaders(JSONArray()))
         assertEquals(
