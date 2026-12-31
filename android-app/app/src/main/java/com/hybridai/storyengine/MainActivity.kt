@@ -449,7 +449,7 @@ class MainActivity : FragmentActivity() {
                         memoryPrompt,
                         EngineRole.ORCHESTRATOR,
                         shouldContinue = {
-                            lifecycleScope.coroutineContext[kotlinx.coroutines.Job]?.isActive == true &&
+                            this@MainActivity.lifecycleScope.coroutineContext[kotlinx.coroutines.Job]?.isActive == true &&
                                 turnGate.isCurrent(recoveryTurnId)
                         }
                     )
@@ -1537,7 +1537,7 @@ class MainActivity : FragmentActivity() {
                                 memoryPrompt,
                                 EngineRole.ORCHESTRATOR,
                                 shouldContinue = {
-                                    lifecycleScope.coroutineContext[kotlinx.coroutines.Job]?.isActive == true &&
+                                    this@MainActivity.lifecycleScope.coroutineContext[kotlinx.coroutines.Job]?.isActive == true &&
                                         turnGate.isCurrent(thisTurnId)
                                 }
                             )
