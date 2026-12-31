@@ -141,27 +141,20 @@ internal class EncryptedMessageArchiveStore(
         require(pageSize > 0) { "Page size must be positive." }
     }
 
+    fun hasManifest(storyId: String): Boolean = storage.getString(manifestKey(storyId)) != null
+
+    fun readMessageCount(storyId: String): Int? = readCompatibleManifest(storyId)?.messageCount
+
     fun readAll(storyId: String): List<ChatMessage>? {
-        val manifest = readManifest(storyId) ?: return null
+        val manifest = readCompatibleManifest(storyId) ?: return null
         val chunks = manifest.chunkIds.map { readChunk(storyId, it) }
-        return MessageArchiveLayout.validateChunks(manifest, chunks, pageSize)
+        return ReadOnlyMessageArchivePayload.validateArchive(manifest, chunks, pageSize)
     }
 
     fun readLatestPage(storyId: String, limit: Int = pageSize): MessageArchivePage? {
         require(limit > 0) { "Page size must be positive." }
-        val manifest = readManifest(storyId) ?: return null
-        val newestFirst = mutableListOf<ChatMessage>()
-        for (chunkId in manifest.chunkIds.asReversed()) {
-            newestFirst += readChunk(storyId, chunkId).asReversed()
-            if (newestFirst.size > limit) break
-        }
-        val selected = newestFirst.take(limit).asReversed()
-        return MessageArchivePage(
-            messages = selected,
-            hasOlder = manifest.messageCount > selected.size,
-            oldestSequence = selected.firstOrNull()?.sequence,
-            totalCount = manifest.messageCount
-        )
+        val messages = readAll(storyId) ?: return null
+        return MessageArchiveLayout.latestPage(messages, limit)
     }
 
     fun readPageBefore(
@@ -170,21 +163,8 @@ internal class EncryptedMessageArchiveStore(
         limit: Int = pageSize
     ): MessageArchivePage? {
         require(limit > 0) { "Page size must be positive." }
-        val manifest = readManifest(storyId) ?: return null
-        val olderNewestFirst = mutableListOf<ChatMessage>()
-        for (chunkId in manifest.chunkIds.asReversed()) {
-            readChunk(storyId, chunkId)
-                .asReversed()
-                .filterTo(olderNewestFirst) { it.sequence < beforeSequence }
-            if (olderNewestFirst.size > limit) break
-        }
-        val selected = olderNewestFirst.take(limit).asReversed()
-        return MessageArchivePage(
-            messages = selected,
-            hasOlder = olderNewestFirst.size > limit,
-            oldestSequence = selected.firstOrNull()?.sequence,
-            totalCount = manifest.messageCount
-        )
+        val messages = readAll(storyId) ?: return null
+        return MessageArchiveLayout.pageBefore(messages, beforeSequence, limit)
     }
 
     /**
@@ -448,6 +428,11 @@ internal class EncryptedMessageArchiveStore(
 
     fun manifest(storyId: String): MessageArchiveManifest? = readManifest(storyId)
 
+    private fun readCompatibleManifest(storyId: String): ReadOnlyMessageArchiveManifest? {
+        val encoded = storage.getString(manifestKey(storyId)) ?: return null
+        return ReadOnlyMessageArchiveManifest.decode(decrypt(encoded))
+    }
+
     private fun readManifest(storyId: String): MessageArchiveManifest? {
         val encoded = storage.getString(manifestKey(storyId)) ?: return null
         return MessageArchiveManifest.decode(decrypt(encoded))
@@ -456,7 +441,7 @@ internal class EncryptedMessageArchiveStore(
     private fun readChunk(storyId: String, id: String): List<ChatMessage> {
         val encoded = storage.getString(chunkKey(storyId, id))
             ?: throw IllegalStateException("Falta un bloque del historial cifrado.")
-        return decodeMessages(decrypt(encoded))
+        return ReadOnlyMessageArchivePayload.decodeChunk(decrypt(encoded))
     }
 
     private fun verifyStagedChunks(
