@@ -37,6 +37,17 @@ void active_request_observes_cancellation() {
     assert(cancellation.is_cancelled());
 }
 
+void llama_abort_callback_predicate_tracks_active_request() {
+    CancellationEpoch cancellation;
+    const auto request_epoch = cancellation.capture();
+    assert(cancellation.activate(request_epoch));
+    assert(!hybrid::cancellation_abort_callback(&cancellation));
+
+    cancellation.cancel();
+
+    assert(hybrid::cancellation_abort_callback(&cancellation));
+}
+
 void repeated_cancellations_keep_active_request_invalidated() {
     CancellationEpoch cancellation;
     const auto request_epoch = cancellation.capture();
@@ -53,7 +64,8 @@ int main() {
     queued_request_is_rejected_after_cancellation();
     new_request_does_not_inherit_previous_cancellation();
     active_request_observes_cancellation();
+    llama_abort_callback_predicate_tracks_active_request();
     repeated_cancellations_keep_active_request_invalidated();
-    std::cout << "CancellationEpoch: 4 tests passed\n";
+    std::cout << "CancellationEpoch: 5 tests passed\n";
     return 0;
 }
