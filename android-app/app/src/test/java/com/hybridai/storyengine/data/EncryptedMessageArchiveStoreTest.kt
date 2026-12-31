@@ -291,7 +291,7 @@ class EncryptedMessageArchiveStoreTest {
     }
 
     @Test
-    fun diagnosticsExposeUnsupportedSchemaAndMissingChunksWithoutMutation() {
+    fun diagnosticsAcceptSchema2AndReportMissingChunksWithoutMutation() {
         val storage = MemoryStorage()
         storage.values["messages_manifest_story"] =
             """cipher:{"schema":2,"archiveId":"archive-1","chunks":["present","missing"],"messageCount":7,"nextSequence":7}"""
@@ -328,7 +328,7 @@ class EncryptedMessageArchiveStoreTest {
 
         val result = store(storage).inspectForDiagnostics("story")
 
-        assertEquals("UNSUPPORTED_SCHEMA", result.issue)
+        assertNull(result.issue)
         assertEquals(2, result.alternateStoryChunkKeyCount)
         assertEquals(3, result.storyRelatedArchiveKeyCount)
         assertEquals(3, result.globalMessageChunkKeyCount)
