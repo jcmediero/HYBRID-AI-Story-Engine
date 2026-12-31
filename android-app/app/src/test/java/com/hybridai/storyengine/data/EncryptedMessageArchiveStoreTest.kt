@@ -291,6 +291,33 @@ class EncryptedMessageArchiveStoreTest {
     }
 
     @Test
+    fun appendingHistoricalSchema1ArchiveUpgradesManifestToSchema2() {
+        val storage = MemoryStorage()
+        val initial = (1L..2L).map(::message)
+        val payload = org.json.JSONArray()
+        initial.forEach { item ->
+            payload.put(org.json.JSONObject()
+                .put("id", item.id).put("role", item.role).put("text", item.text)
+                .put("timestamp", item.timestamp).put("sequence", item.sequence)
+                .put("privateReaders", org.json.JSONObject.NULL))
+        }
+        storage.values["messages_manifest_story"] = "cipher:" + org.json.JSONObject()
+            .put("schema", 1).put("archiveId", "legacy-schema-1")
+            .put("chunks", org.json.JSONArray().put("legacy"))
+            .put("messageCount", 2).put("nextSequence", 2L)
+        storage.values["messages_chunk_story_legacy"] = "cipher:$payload"
+        val archive = store(storage)
+
+        assertTrue(archive.append("story", listOf(message(3L))))
+
+        val manifest = archive.manifest("story")!!
+        assertEquals(2, manifest.schemaVersion)
+        assertEquals(listOf(1L), manifest.chunkFirstSequences)
+        assertEquals(listOf(3L), manifest.chunkLastSequences)
+        assertEquals((1L..3L).toList(), archive.readAll("story")!!.map { it.sequence })
+    }
+
+    @Test
     fun diagnosticsAcceptSchema2AndReportMissingChunksWithoutMutation() {
         val storage = MemoryStorage()
         storage.values["messages_manifest_story"] =
