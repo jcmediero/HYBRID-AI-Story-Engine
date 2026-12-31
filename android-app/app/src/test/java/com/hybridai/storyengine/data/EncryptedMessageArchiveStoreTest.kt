@@ -328,7 +328,7 @@ class EncryptedMessageArchiveStoreTest {
 
         val result = store(storage).inspectForDiagnostics("story")
 
-        assertNull(result.issue)
+        assertEquals("REFERENCED_CHUNKS_MISSING", result.issue)
         assertEquals(2, result.alternateStoryChunkKeyCount)
         assertEquals(3, result.storyRelatedArchiveKeyCount)
         assertEquals(3, result.globalMessageChunkKeyCount)
