@@ -31,6 +31,36 @@ class NarrativeSegmentParserTest {
     }
 
     @Test
+    fun privateInteractionDropsUnauthorizedAndUnknownNpcDialogueButKeepsRecipientAndNarration() {
+        val segments = listOf(
+            NarrativeSegment("La sala queda en silencio."),
+            NarrativeSegment("Lo mantendré en secreto.", ChatSegmentKind.CHARACTER_DIALOGUE.key, "Azazel"),
+            NarrativeSegment("Leila lo ha oído todo.", ChatSegmentKind.CHARACTER_DIALOGUE.key, "Leila"),
+            NarrativeSegment("No sé quién lo dijo.", ChatSegmentKind.CHARACTER_DIALOGUE.key, "Desconocido")
+        )
+
+        val filtered = filterPrivateInteractionSegments(segments, listOf("Azazel"))
+
+        assertEquals(
+            listOf("La sala queda en silencio.", "Lo mantendré en secreto."),
+            filtered.map { it.text }
+        )
+        assertEquals(listOf("", "Azazel"), filtered.map { it.speakerName })
+    }
+
+    @Test
+    fun privateInteractionWithNoResolvedRecipientDropsAllNpcDialogue() {
+        val segments = listOf(
+            NarrativeSegment("La sala queda en silencio."),
+            NarrativeSegment("Entendido.", ChatSegmentKind.CHARACTER_DIALOGUE.key, "Azazel")
+        )
+
+        val filtered = filterPrivateInteractionSegments(segments, emptyList())
+
+        assertEquals(listOf("La sala queda en silencio."), filtered.map { it.text })
+    }
+
+    @Test
     fun fourthWallAsideIsTypedOnlyWhenTheStoryAllowsIt() {
         val raw = "El viento cambió. [[A:PLAYER]]Eso ha sido una pésima idea.[[/A]]"
         val blocked = splitNarrativeSegments(raw)
