@@ -1412,6 +1412,9 @@ class MainActivity : FragmentActivity() {
                 val unresolvedPrivateIntent =
                     NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(sceneControlInput) &&
                         privateInteractionTargets.isEmpty()
+                check(!unresolvedPrivateIntent) {
+                    "No se puede iniciar una interacción privada sin identificar un destinatario válido."
+                }
                 val privateScopeForTurn: List<String>? = if (addUserMessage || replayExistingUserTurn) {
                     if (unresolvedPrivateIntent) null else privateInteractionTargets
                 } else {
@@ -1692,8 +1695,9 @@ class MainActivity : FragmentActivity() {
                                     .replace(Regex("""(?is)<think>.*?(?:</think>|$)"""), "")
                                     .replace(Regex("""(?i)</?think>"""), "")
                                 val snapshotSegments = splitNarrativeSegments(visibleSnapshot, story)
-                                val safeSnapshotSegments = if (privateInteractionTargets.isNotEmpty()) {
-                                    filterPrivateInteractionSegments(snapshotSegments, privateInteractionTargets)
+                                val outputPrivateRecipients = privateScopeForTurn.orEmpty()
+                                val safeSnapshotSegments = if (privateScopeForTurn != null && outputPrivateRecipients.isNotEmpty()) {
+                                    filterPrivateInteractionSegments(snapshotSegments, outputPrivateRecipients)
                                 } else {
                                     snapshotSegments
                                 }
@@ -1714,8 +1718,9 @@ class MainActivity : FragmentActivity() {
                     .replace(Regex("""(?i)</?think>"""), "")
                     .trim()
                 val parsedAnswerParts = splitNarrativeSegments(answer, story)
-                val answerParts = if (privateInteractionTargets.isNotEmpty()) {
-                    filterPrivateInteractionSegments(parsedAnswerParts, privateInteractionTargets)
+                val outputPrivateRecipients = privateScopeForTurn.orEmpty()
+                val answerParts = if (privateScopeForTurn != null && outputPrivateRecipients.isNotEmpty()) {
+                    filterPrivateInteractionSegments(parsedAnswerParts, outputPrivateRecipients)
                 } else {
                     parsedAnswerParts
                 }
