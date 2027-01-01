@@ -1688,9 +1688,16 @@ class MainActivity : FragmentActivity() {
                         onProgress = { stage, snapshot ->
                             scope.launch(Dispatchers.Main) {
                                 streamingStatus = stage
-                                streamingText = snapshot
+                                val visibleSnapshot = snapshot
                                     .replace(Regex("""(?is)<think>.*?(?:</think>|$)"""), "")
                                     .replace(Regex("""(?i)</?think>"""), "")
+                                val snapshotSegments = splitNarrativeSegments(visibleSnapshot, story)
+                                val safeSnapshotSegments = if (privateInteractionTargets.isNotEmpty()) {
+                                    filterPrivateInteractionSegments(snapshotSegments, privateInteractionTargets)
+                                } else {
+                                    snapshotSegments
+                                }
+                                streamingText = safeSnapshotSegments.joinToString("\\n") { it.text }
                             }
                         },
                         shouldContinue = {
