@@ -327,6 +327,26 @@ class SegmentedStoryMemoryTest {
     }
 
     @Test
+    fun privateKnowledgeIsNotInjectedIntoSharedContextWhenAnUnauthorizedNpcIsPresent() {
+        val secret = StoryMemoryBlock(
+            id = "ana-secret-adversarial", category = "secret", owner = "Ana",
+            title = "Identidad del informante", content = "El informante es el capitán enemigo.",
+            knownBy = listOf("Ana"), importance = 5
+        )
+
+        val sharedScene = SegmentedStoryMemory(listOf(secret)).selectForScene(
+            sceneText = "Ana y Leila están presentes. Ana, informa sobre el informante.",
+            knownCharacterNames = listOf("Alexander", "Ana", "Leila"),
+            priorityCharacterNames = listOf("Alexander", "Ana", "Leila"),
+            privateKnowledgeReaderNames = listOf("Alexander", "Ana"),
+            maxChars = 2000
+        )
+
+        assertFalse(sharedScene.contains("Identidad del informante"))
+        assertFalse(sharedScene.contains("capitán enemigo"))
+    }
+
+    @Test
     fun relationshipKnowledgeIsLimitedToCharactersInKnownBy() {
         val secret = StoryMemoryBlock(
             id = "secret", category = "secret", owner = "Leila",
