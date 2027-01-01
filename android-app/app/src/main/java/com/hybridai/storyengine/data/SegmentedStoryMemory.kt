@@ -119,7 +119,7 @@ data class SegmentedStoryMemory(
         priorityCharacterNames: List<String> = emptyList(),
         characterProfileNames: List<String>? = null,
         privateKnowledgeReaderNames: List<String> = emptyList(),
-        sceneParticipantNames: List<String> = emptyList()
+        sceneParticipantNames: List<String> = privateKnowledgeReaderNames
     ): String {
         if (blocks.isEmpty()) return ""
         val characterNameTokens = knownCharacterNames.flatMap(::tokenize).toSet()
@@ -188,7 +188,8 @@ data class SegmentedStoryMemory(
                     // authorized reader may receive their own labelled projection; do not
                     // require unrelated interlocutors to share the same knowledge.
                     readers.isEmpty() || (
-                        privateReaderKeys.isNotEmpty() && privateReaderKeys.any { it in readers }
+                        privateReaderKeys.isNotEmpty() && sceneParticipantKeys.isNotEmpty() &&
+                            privateReaderKeys.any { it in readers } && sceneParticipantKeys.all { it in readers }
                     )
                 }
                 else -> false
