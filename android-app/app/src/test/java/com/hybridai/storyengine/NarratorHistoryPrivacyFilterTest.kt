@@ -153,6 +153,22 @@ class NarratorHistoryPrivacyFilterTest {
     }
 
     @Test
+    fun recoveryPlayerInstructionsRequireExactCurrentAndPendingAudienceMatch() {
+        val publicPending = listOf(
+            RecoveryMessage(1L, "user", "public", privateReaders = emptyList())
+        )
+        val privatePending = listOf(
+            RecoveryMessage(2L, "user", "secret", privateReaders = listOf("Alexander", "Azazel"))
+        )
+
+        assertTrue(shouldIncludePlayerInstructionsForRecoveryBatch(publicPending, emptyList(), "Alexander"))
+        assertTrue(shouldIncludePlayerInstructionsForRecoveryBatch(privatePending, listOf("Azazel"), "Alexander"))
+        assertFalse(shouldIncludePlayerInstructionsForRecoveryBatch(privatePending, listOf("Belfish"), "Alexander"))
+        assertFalse(shouldIncludePlayerInstructionsForRecoveryBatch(privatePending, emptyList(), "Alexander"))
+        assertFalse(shouldIncludePlayerInstructionsForRecoveryBatch(publicPending, null, "Alexander"))
+    }
+
+    @Test
     fun orchestratorProjectionCarriesStoredAndLegacyPrivateScopesWithoutMutation() {
         val messages = listOf(
             ChatMessage(
