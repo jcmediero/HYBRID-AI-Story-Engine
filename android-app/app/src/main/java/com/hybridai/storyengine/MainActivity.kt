@@ -1421,6 +1421,7 @@ class MainActivity : FragmentActivity() {
                     storedPlayerScope ?: if (unresolvedPrivateIntent) null else privateInteractionTargets
                 }
                 turnPrivateReaders = privateScopeForTurn
+                val effectivePrivateRecipients = privateScopeForTurn.orEmpty()
                 if ((addUserMessage || replayExistingUserTurn) && updated.lastOrNull()?.role == "user") {
                     updated = updated.dropLast(1) + updated.last().copy(privateReaders = privateScopeForTurn)
                     updated = persist(updated, story)
@@ -1428,18 +1429,18 @@ class MainActivity : FragmentActivity() {
                 // A whisper gets only the recipient's private knowledge and identity.
                 // Other scene participants remain present but are not given access to
                 // the private target's conversation context.
-                val knowledgeReaderNames = if (privateInteractionTargets.isNotEmpty()) {
-                    (listOf(story.characterName) + privateInteractionTargets).distinct()
+                val knowledgeReaderNames = if (effectivePrivateRecipients.isNotEmpty()) {
+                    (listOf(story.characterName) + effectivePrivateRecipients).distinct()
                 } else {
                     (listOf(story.characterName) + sceneCharacterNames).distinct()
                 }
-                val privateKnowledgeReaderNames = if (privateInteractionTargets.isNotEmpty()) {
-                    privateInteractionTargets
+                val privateKnowledgeReaderNames = if (effectivePrivateRecipients.isNotEmpty()) {
+                    effectivePrivateRecipients
                 } else {
                     directlyAddressedNpcNames.filter { it in sceneCharacterNames }
                 }
-                val activeIdentityNames = if (privateInteractionTargets.isNotEmpty()) {
-                    privateInteractionTargets
+                val activeIdentityNames = if (effectivePrivateRecipients.isNotEmpty()) {
+                    effectivePrivateRecipients
                 } else {
                     CharacterIdentityContextBuilder.prioritizeDirectRecipients(
                         sceneCharacterNames,
@@ -1449,13 +1450,13 @@ class MainActivity : FragmentActivity() {
                 // Only player-established or currently addressed characters may influence
                 // catalog selection; prior Narrator dialogue is not presence evidence.
                 val characterSceneText = CharacterCatalogContextBuilder.sceneTextForCharacterSelection(
-                    currentPlayerAction = if (privateInteractionTargets.isNotEmpty()) {
-                        privateInteractionTargets.joinToString(" ")
+                    currentPlayerAction = if (effectivePrivateRecipients.isNotEmpty()) {
+                        effectivePrivateRecipients.joinToString(" ")
                     } else {
                         promptText
                     },
-                    previousSpeakerNames = if (privateInteractionTargets.isNotEmpty()) {
-                        privateInteractionTargets
+                    previousSpeakerNames = if (effectivePrivateRecipients.isNotEmpty()) {
+                        effectivePrivateRecipients
                     } else {
                         sceneCharacterNames
                     }
@@ -1473,12 +1474,12 @@ class MainActivity : FragmentActivity() {
                     privateKnowledgeReaderNames = privateKnowledgeReaderNames,
                     // A private whisper's effective audience is the protagonist and its
                     // resolved recipients, not every bystander physically in the scene.
-                    sceneParticipantNames = if (privateInteractionTargets.isNotEmpty()) {
-                        privateInteractionTargets
+                    sceneParticipantNames = if (effectivePrivateRecipients.isNotEmpty()) {
+                        effectivePrivateRecipients
                     } else {
                         sceneCharacterNames
                     },
-                    includeGlobalMemory = privateInteractionTargets.isEmpty()
+                    includeGlobalMemory = effectivePrivateRecipients.isEmpty()
                 )
                 val selectedMemoryBlocks = narratorKnowledge.selectedMemoryBlocks
                 val playerInstructions = extractParentheticalInstructions(promptText)
@@ -1585,7 +1586,7 @@ class MainActivity : FragmentActivity() {
                     currentAction = latestPlayerAction,
                     rawCurrentInput = rawCurrentTurnInput,
                     isContinuation = isContinuation,
-                    privateInteractionRecipients = privateInteractionTargets,
+                    privateInteractionRecipients = effectivePrivateRecipients,
                     worldEventBlocks = memoryArchiveForTurn.blocks
                 )
                 val followUpContext = NarratorFollowUpContextBuilder.build(
@@ -1681,7 +1682,7 @@ class MainActivity : FragmentActivity() {
                     append("Personajes presentes: ").append(sceneCharacterNames.joinToString().ifBlank { "ninguno" }).append("\n")
                     append("Lectores autorizados para memoria: ").append(knowledgeReaderNames.joinToString().ifBlank { "ninguno" }).append("\n")
                     append("Identidades activas: ").append(activeIdentityNames.joinToString().ifBlank { "ninguna" }).append("\n")
-                    append("Destinatarios privados: ").append(privateInteractionTargets.joinToString().ifBlank { "ninguno" })
+                    append("Destinatarios privados: ").append(effectivePrivateRecipients.joinToString().ifBlank { "ninguno" })
                 }
                 val structuredNarratorPayload = encodeStructuredChatPrompt(narratorSystemPrompt, chatMessages)
                 val narratorResult = withContext(Dispatchers.Default) {
