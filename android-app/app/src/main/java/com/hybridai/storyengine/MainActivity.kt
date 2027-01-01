@@ -91,6 +91,67 @@ private data class HistoryMemorySnapshot(
     val personality: CharacterPersonalityMemory
 )
 
+/**
+ * Projects canonical chat history into privacy-scoped Orchestrator input.
+ * Legacy scopes are inferred in memory only; this function never rewrites the archive.
+ * An explicit whisper whose recipient cannot be resolved is rejected, never made public.
+ */
+internal fun projectOrchestratorRecoveryMessages(
+    messages: List<ChatMessage>,
+    story: Story
+): List<RecoveryMessage> {
+    var activePrivateReaders: List<String> = emptyList()
+    return messages.mapIndexed { index, message ->
+        val persistedScope = message.privateReaders
+        val explicitPrivateIntent =
+            message.role == "user" && NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(message.text)
+
+        val resolvedScope: List<String> = when {
+            message.role == "user" && explicitPrivateIntent -> {
+                val storedRecipients = persistedScope.orEmpty()
+                val recipients = if (storedRecipients.isNotEmpty()) storedRecipients else {
+                    NarratorTurnControlContextBuilder.explicitPrivateInteractionTargetNames(
+                        characters = story.characters,
+                        currentAction = message.text
+                    )
+                }
+                require(recipients.isNotEmpty()) {
+                    "No se puede recuperar un mensaje privado sin un destinatario verificable."
+                }
+                recipients
+            }
+            persistedScope != null -> persistedScope
+            message.role == "user" -> NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+                characters = story.characters,
+                history = messages.take(index + 1),
+                currentAction = message.text,
+                rawCurrentInput = message.text
+            )
+            else -> activePrivateReaders
+        }.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+
+        if (message.role == "user") activePrivateReaders = resolvedScope
+        val authorizedReaders = if (resolvedScope.isEmpty()) {
+            emptyList()
+        } else {
+            (listOf(story.characterName) + resolvedScope)
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+        }
+
+        RecoveryMessage(
+            sequence = message.sequence,
+            role = message.role,
+            text = message.text,
+            isIncomplete = message.isIncomplete,
+            segmentKind = message.segmentKind,
+            speakerName = message.speakerName,
+            privateReaders = authorizedReaders
+        )
+    }
+}
+
 class MainActivity : FragmentActivity() {
     private var unlocked by mutableStateOf(false)
     private lateinit var vault: VaultStore
@@ -619,16 +680,7 @@ class MainActivity : FragmentActivity() {
                     )
                 ) return@launch
 
-                val recoveryMessages = snapshot.messages.map { message ->
-                    RecoveryMessage(
-                        sequence = message.sequence,
-                        role = message.role,
-                        text = message.text,
-                        isIncomplete = message.isIncomplete,
-                        segmentKind = message.segmentKind,
-                        speakerName = message.speakerName
-                    )
-                }
+                val recoveryMessages = projectOrchestratorRecoveryMessages(snapshot.messages, story)
                 if (!OrchestratorRecoveryPlanner.hasPendingRecovery(
                         recoveryMessages, snapshot.recoveryCursor, snapshot.pendingFlag
                     )
@@ -681,7 +733,8 @@ class MainActivity : FragmentActivity() {
                             previousMemory.characters.map { it.substringBefore(":").trim() } +
                             story.characters.flatMap { listOf(it.name) + it.aliases }
                         ).filter { it.isNotBlank() }.distinct(),
-                    maxChars = 500
+                    maxChars = 500,
+                    privateKnowledgeReaderNames = plan.pendingMessages.firstOrNull()?.privateReaders.orEmpty()
                 )
                 val instructions = OrchestratorPromptInstructions.toPromptText()
                 val orchestratorContextWindow = engine.contextWindow(EngineRole.ORCHESTRATOR)
@@ -696,7 +749,7 @@ class MainActivity : FragmentActivity() {
                         optionalSections = listOf(
                             OrchestratorPromptBudgeter.OptionalSection("PREMISA", story.premise, 200),
                             OrchestratorPromptBudgeter.OptionalSection("TRASFONDO INICIAL", story.characterBackground, 200),
-                            OrchestratorPromptBudgeter.OptionalSection("ESTADO PREVIO", previousMemory.toPromptText(), 450),
+                            OrchestratorPromptBudgeter.OptionalSection("ESTADO PREVIO", if (plan.pendingMessages.firstOrNull()?.privateReaders?.isNotEmpty() == true) "" else previousMemory.toPromptText(), 450),
                             OrchestratorPromptBudgeter.OptionalSection("BLOQUES RELEVANTES", relevantBlocks, 450),
                             OrchestratorPromptBudgeter.OptionalSection("CONTEXTO RECIENTE", recentHistory.ifBlank { "Ninguno." }, 300),
                             OrchestratorPromptBudgeter.OptionalSection("STORYLINE (guía flexible)", story.storyline, 350)
@@ -1165,6 +1218,7 @@ class MainActivity : FragmentActivity() {
             streamingStatus = "Guardando conversación…"
             var narratorPhase = false
             var continueRecoveryAfterTurn = false
+            var turnPrivateReaders: List<String>? = emptyList()
             try {
                 // The UI holds only the latest page. Every new turn reconstructs its
                 // canonical full history from the encrypted archive before mutation.
@@ -1330,6 +1384,22 @@ class MainActivity : FragmentActivity() {
                     rawCurrentInput = sceneControlInput,
                     worldEventBlocks = memoryArchiveForTurn.blocks
                 )
+                // Persist the exact audience boundary with the player turn. Manual
+                // continuation reuses the stored boundary when available.
+                val storedPlayerScope = updated.lastOrNull { it.role == "user" }?.privateReaders
+                val unresolvedPrivateIntent =
+                    NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(sceneControlInput) &&
+                        privateInteractionTargets.isEmpty()
+                val privateScopeForTurn: List<String>? = if (addUserMessage || replayExistingUserTurn) {
+                    if (unresolvedPrivateIntent) null else privateInteractionTargets
+                } else {
+                    storedPlayerScope ?: if (unresolvedPrivateIntent) null else privateInteractionTargets
+                }
+                turnPrivateReaders = privateScopeForTurn
+                if ((addUserMessage || replayExistingUserTurn) && updated.lastOrNull()?.role == "user") {
+                    updated = updated.dropLast(1) + updated.last().copy(privateReaders = privateScopeForTurn)
+                    updated = persist(updated, story)
+                }
                 // A whisper gets only the recipient's private knowledge and identity.
                 // Other scene participants remain present but are not given access to
                 // the private target's conversation context.
@@ -1682,7 +1752,8 @@ class MainActivity : FragmentActivity() {
                             text = part.text,
                             segmentKind = part.kind,
                             speakerName = part.speakerName,
-                            speakerId = part.speakerId
+                            speakerId = part.speakerId,
+                            privateReaders = turnPrivateReaders
                         )
                     },
                     story
@@ -1718,16 +1789,7 @@ class MainActivity : FragmentActivity() {
                         val recoveryPlan = withContext(Dispatchers.IO) {
                             val cursor = vault.readOrchestratorRecoveryCursor(story.id)
                             OrchestratorRecoveryPlanner.plan(
-                                messages = persistedHistory.map { message ->
-                                    RecoveryMessage(
-                                        sequence = message.sequence,
-                                        role = message.role,
-                                        text = message.text,
-                                        isIncomplete = message.isIncomplete,
-                                        segmentKind = message.segmentKind,
-                                        speakerName = message.speakerName
-                                    )
-                                },
+                                messages = projectOrchestratorRecoveryMessages(persistedHistory, story),
                                 lastProcessedSequence = cursor,
                                 maxBatchSize = 2,
                                 maxBatchChars = 1600,
@@ -1772,7 +1834,8 @@ class MainActivity : FragmentActivity() {
                                 memoryBeforeTurn.characters.map { it.substringBefore(":").trim() } +
                                     story.characters.flatMap { listOf(it.name) + it.aliases }
                                 ).filter { it.isNotBlank() }.distinct(),
-                            maxChars = 600
+                            maxChars = 600,
+                            privateKnowledgeReaderNames = recoveryPlan.pendingMessages.firstOrNull()?.privateReaders.orEmpty()
                         )
                         val memoryInstructions = OrchestratorPromptInstructions.toPromptText()
                         val orchestratorContextWindow = engine.contextWindow(EngineRole.ORCHESTRATOR)
@@ -1792,7 +1855,7 @@ class MainActivity : FragmentActivity() {
                                     ),
                                     OrchestratorPromptBudgeter.OptionalSection("PREMISA", story.premise, 200),
                                     OrchestratorPromptBudgeter.OptionalSection("TRASFONDO INICIAL", story.characterBackground, 200),
-                                    OrchestratorPromptBudgeter.OptionalSection("ESTADO PREVIO", memoryBeforeTurn.toPromptText(), 450),
+                                    OrchestratorPromptBudgeter.OptionalSection("ESTADO PREVIO", if (recoveryPlan.pendingMessages.firstOrNull()?.privateReaders?.isNotEmpty() == true) "" else memoryBeforeTurn.toPromptText(), 450),
                                     OrchestratorPromptBudgeter.OptionalSection("BLOQUES RELEVANTES", orchestratorBlocks.toString(), 450),
                                     OrchestratorPromptBudgeter.OptionalSection("CONTEXTO RECIENTE", recentHistory.ifBlank { "Ninguno." }, 300),
                                     OrchestratorPromptBudgeter.OptionalSection("STORYLINE (guía flexible)", story.storyline, 350)
@@ -1977,7 +2040,7 @@ class MainActivity : FragmentActivity() {
                 val partialParts = splitNarrativeSegments(error.partialText, story)
                 if (narratorPhase && partialParts.isNotEmpty()) {
                     val saved = persistPartialOrReport(
-                        updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true) },
+                        updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true, privateReaders = turnPrivateReaders) },
                         story,
                         "protección térmica"
                     )
@@ -1994,7 +2057,7 @@ class MainActivity : FragmentActivity() {
                 val partialParts = splitNarrativeSegments(error.partialText, story)
                 if (narratorPhase && partialParts.isNotEmpty()) {
                     val saved = persistPartialOrReport(
-                        updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true) },
+                        updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true, privateReaders = turnPrivateReaders) },
                         story,
                         "cancelación de generación"
                     )
@@ -2011,7 +2074,7 @@ class MainActivity : FragmentActivity() {
                 val partialParts = splitNarrativeSegments(error.partialText, story)
                 if (narratorPhase && partialParts.isNotEmpty()) {
                     val saved = persistPartialOrReport(
-                        updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true) },
+                        updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true, privateReaders = turnPrivateReaders) },
                         story,
                         "límite de generación"
                     )
