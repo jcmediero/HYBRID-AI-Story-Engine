@@ -288,6 +288,45 @@ class SegmentedStoryMemoryTest {
     }
 
     @Test
+    fun privateCharacterProfileIsNotInjectedForAnUnauthorizedAudienceEvenWhenOwnerIsMentioned() {
+        val liana = StoryMemoryBlock(
+            id = "liana-private-profile", category = "character", owner = "Liana",
+            title = "Ficha privada de Liana", content = "Liana conoce la identidad del informante.",
+            knownBy = listOf("Liana"), importance = 5
+        )
+
+        val result = SegmentedStoryMemory(listOf(liana)).selectForScene(
+            sceneText = "Azazel habla con Liana sobre el informante.",
+            knownCharacterNames = listOf("Alexander", "Azazel", "Liana"),
+            maxChars = 2000,
+            priorityCharacterNames = listOf("Azazel", "Liana"),
+            privateKnowledgeReaderNames = listOf("Alexander", "Azazel")
+        )
+
+        assertFalse(result.contains("Ficha privada de Liana"))
+        assertFalse(result.contains("identidad del informante"))
+    }
+
+    @Test
+    fun privateCharacterProfileIsAvailableToItsAuthorizedAudience() {
+        val liana = StoryMemoryBlock(
+            id = "liana-private-profile", category = "character", owner = "Liana",
+            title = "Ficha privada de Liana", content = "Liana conoce la identidad del informante.",
+            knownBy = listOf("Liana"), importance = 5
+        )
+
+        val result = SegmentedStoryMemory(listOf(liana)).selectForScene(
+            sceneText = "Liana habla con Alexander sobre el informante.",
+            knownCharacterNames = listOf("Alexander", "Liana"),
+            maxChars = 2000,
+            priorityCharacterNames = listOf("Liana"),
+            privateKnowledgeReaderNames = listOf("Alexander", "Liana")
+        )
+
+        assertTrue(result.contains("Ficha privada de Liana"))
+    }
+
+    @Test
     fun relationshipKnowledgeIsLimitedToCharactersInKnownBy() {
         val secret = StoryMemoryBlock(
             id = "secret", category = "secret", owner = "Leila",
