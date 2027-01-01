@@ -487,7 +487,7 @@ class EncryptedMessageArchiveStoreTest {
         val messages = listOf(
             message(1L).copy(privateReaders = null),
             message(2L).copy(privateReaders = emptyList()),
-            message(3L).copy(privateReaders = listOf("Azazel", "Liana"))
+            message(3L).copy(privateReaders = listOf("Azazel", " Liana ", "Azazel"))
         )
         val archive = store(storage)
 
@@ -497,6 +497,6 @@ class EncryptedMessageArchiveStoreTest {
         assertEquals(messages, restored)
         assertNull(restored[0].privateReaders)
         assertEquals(emptyList<String>(), restored[1].privateReaders)
-        assertEquals(listOf("Azazel", "Liana"), restored[2].privateReaders)
+        assertEquals(listOf("Azazel", " Liana ", "Azazel"), restored[2].privateReaders)
     }
 }
