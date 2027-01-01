@@ -1706,7 +1706,13 @@ class MainActivity : FragmentActivity() {
                     .replace(Regex("""(?is)<think>.*?(?:</think>|$)"""), "")
                     .replace(Regex("""(?i)</?think>"""), "")
                     .trim()
-                val answerParts = splitNarrativeSegments(answer, story)
+                val parsedAnswerParts = splitNarrativeSegments(answer, story)
+                val answerParts = if (privateInteractionTargets.isNotEmpty()) {
+                    filterPrivateInteractionSegments(parsedAnswerParts, privateInteractionTargets)
+                } else {
+                    parsedAnswerParts
+                }
+                val rejectedPrivateDialogueSegments = parsedAnswerParts.size - answerParts.size
                 val plainAnswer = answerParts.joinToString("\n") { it.text }
                 val canonicalAnswer = canonicalNarrativeText(answerParts)
                 val narratorRevealsBackstory = !isOpening && orchestratorLoaded &&
