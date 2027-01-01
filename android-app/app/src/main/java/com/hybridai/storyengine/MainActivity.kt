@@ -1702,7 +1702,7 @@ class MainActivity : FragmentActivity() {
                                 } else {
                                     snapshotSegments
                                 }
-                                streamingText = safeSnapshotSegments.joinToString("\\n") { it.text }
+                                streamingText = safeSnapshotSegments.joinToString("\n") { it.text }
                             }
                         },
                         shouldContinue = {
