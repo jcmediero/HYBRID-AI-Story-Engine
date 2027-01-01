@@ -232,7 +232,9 @@ class NarratorKnowledgeContextBuilderTest {
             sceneText = "Me acerco a Murray y le hablo al oído. Belfish conoce la traición y Murray conoce la ruta secreta. Es confidencial.",
             priorityCharacterNames = listOf("Alexander") + privateTargets,
             characterProfileNames = emptyList(),
-            privateKnowledgeReaderNames = privateTargets
+            privateKnowledgeReaderNames = privateTargets,
+            // Bystanders are physically present but are not part of the whisper audience.
+            sceneParticipantNames = privateTargets
         )
 
         assertEquals(listOf("Murray"), privateTargets)
