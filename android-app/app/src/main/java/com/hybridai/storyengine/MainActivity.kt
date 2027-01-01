@@ -1475,6 +1475,7 @@ class MainActivity : FragmentActivity() {
                     } else {
                         sceneCharacterNames
                     }
+                    ,includeGlobalMemory = privateInteractionTargets.isEmpty()
                 )
                 val selectedMemoryBlocks = narratorKnowledge.selectedMemoryBlocks
                 val playerInstructions = extractParentheticalInstructions(promptText)
