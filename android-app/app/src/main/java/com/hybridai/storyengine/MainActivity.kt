@@ -1468,7 +1468,13 @@ class MainActivity : FragmentActivity() {
                     priorityCharacterNames = knowledgeReaderNames,
                     characterProfileNames = emptyList(),
                     privateKnowledgeReaderNames = privateKnowledgeReaderNames,
-                    sceneParticipantNames = sceneCharacterNames
+                    // A private whisper's effective audience is the protagonist and its
+                    // resolved recipients, not every bystander physically in the scene.
+                    sceneParticipantNames = if (privateInteractionTargets.isNotEmpty()) {
+                        privateInteractionTargets
+                    } else {
+                        sceneCharacterNames
+                    }
                 )
                 val selectedMemoryBlocks = narratorKnowledge.selectedMemoryBlocks
                 val playerInstructions = extractParentheticalInstructions(promptText)
