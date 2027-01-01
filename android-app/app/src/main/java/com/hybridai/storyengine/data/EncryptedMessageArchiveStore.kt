@@ -500,9 +500,7 @@ internal class EncryptedMessageArchiveStore(
                 .put("speakerName", message.speakerName)
                 .put("speakerId", message.speakerId)
                 .put("sequence", message.sequence)
-                .put("privateReaders", message.privateReaders?.let { readers ->
-                    JSONArray().also { values -> readers.forEach(values::put) }
-                } ?: JSONObject.NULL))
+                .put("privateReaders", MessagePrivacyScopeCodec.encode(message.privateReaders)))
         }
         return array.toString()
     }
@@ -525,11 +523,7 @@ internal class EncryptedMessageArchiveStore(
                 speakerName = item.optString("speakerName", ""),
                 speakerId = item.optString("speakerId", ""),
                 sequence = item.getLong("sequence"),
-                privateReaders = if (item.isNull("privateReaders")) null else {
-                    val readers = item.optJSONArray("privateReaders")
-                        ?: throw IllegalArgumentException("Message privacy scope is not an array.")
-                    decodePrivateReaders(readers)
-                }
+                privateReaders = MessagePrivacyScopeCodec.decode(item)
             )
         }
     }
