@@ -2,6 +2,7 @@ package com.hybridai.storyengine
 
 import com.hybridai.storyengine.data.ChatMessage
 import com.hybridai.storyengine.data.ChatSegmentKind
+import com.hybridai.storyengine.data.RecoveryMessage
 import com.hybridai.storyengine.data.Story
 import com.hybridai.storyengine.data.StoryCharacter
 import org.junit.Assert.assertEquals
