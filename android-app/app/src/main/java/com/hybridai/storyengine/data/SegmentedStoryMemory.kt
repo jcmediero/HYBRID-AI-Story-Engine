@@ -177,7 +177,8 @@ data class SegmentedStoryMemory(
                     if (privateReaderKeys.isEmpty() || sceneParticipantKeys.isEmpty()) {
                         false
                     } else if (block.legacyRelationship && category == "relationship") {
-                        privateReaderNames.any { name -> containsPhrase(block.content, name) }
+                        sceneParticipantKeys.all { it in privateReaderKeys } &&
+                            privateReaderNames.any { name -> containsPhrase(block.content, name) }
                     } else {
                         val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
                         privateReaderKeys.any { it in readers } && sceneParticipantKeys.all { it in readers }
@@ -286,7 +287,8 @@ data class SegmentedStoryMemory(
             val authorizedPrivateKnowledge = category in setOf("relationship", "secret", "knowledge") &&
                 privateReaderKeys.isNotEmpty() && sceneParticipantKeys.isNotEmpty() &&
                 (if (category == "relationship" && block.legacyRelationship) {
-                    privateReaderNames.any { name -> containsPhrase(block.content, name) }
+                    sceneParticipantKeys.all { it in privateReaderKeys } &&
+                        privateReaderNames.any { name -> containsPhrase(block.content, name) }
                 } else {
                     privateReaderKeys.any { it in readers } && sceneParticipantKeys.all { it in readers }
                 })
