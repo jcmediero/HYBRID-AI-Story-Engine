@@ -186,14 +186,13 @@ class SegmentedStoryMemoryTest {
                 knownCharacterNames = listOf("Leila", "Ana"),
                 maxChars = 2000,
                 priorityCharacterNames = listOf("Leila", "Ana"),
-                privateKnowledgeReaderNames = listOf("Leila", "Ana")
+                privateKnowledgeReaderNames = listOf("Leila", "Ana"),
+                sceneParticipantNames = listOf("Leila", "Ana")
             )
         assertTrue(both.contains("Ficha de Leila"))
         assertTrue(both.contains("Ficha de Ana"))
-        // Ana's private fact is available to Ana even while Leila is also addressed,
-        // but the prompt explicitly labels the exclusive knowledge boundary.
-        assertTrue(both.contains("Secreto de Ana"))
-        assertTrue(both.contains("CONOCIMIENTO PRIVADO EXCLUSIVO DE: Ana"))
+        // Ana's exclusive fact must not enter a context shared with Leila.
+        assertFalse(both.contains("Secreto de Ana"))
 
         val anaDirect = SegmentedStoryMemory(listOf(ana, relationship, leila))
             .selectForScene(
@@ -201,9 +200,10 @@ class SegmentedStoryMemoryTest {
                 knownCharacterNames = listOf("Leila", "Ana"),
                 maxChars = 2000,
                 priorityCharacterNames = listOf("Leila", "Ana"),
-                privateKnowledgeReaderNames = listOf("Ana")
+                privateKnowledgeReaderNames = listOf("Ana"),
+                sceneParticipantNames = listOf("Ana", "Leila")
             )
-        assertTrue(anaDirect.contains("Secreto de Ana"))
+        assertFalse(anaDirect.contains("Secreto de Ana"))
     }
 
 
@@ -339,6 +339,7 @@ class SegmentedStoryMemoryTest {
             knownCharacterNames = listOf("Alexander", "Ana", "Leila"),
             priorityCharacterNames = listOf("Alexander", "Ana", "Leila"),
             privateKnowledgeReaderNames = listOf("Alexander", "Ana"),
+            sceneParticipantNames = listOf("Ana", "Leila"),
             maxChars = 2000
         )
 
@@ -940,10 +941,9 @@ class SegmentedStoryMemoryTest {
         )
 
         assertTrue(result.contains("Secreto compartido"))
-        assertTrue(result.contains("Secreto exclusivo de Murray"))
-        assertTrue(result.contains("Secreto exclusivo de Liana"))
-        assertTrue(result.contains("CONOCIMIENTO PRIVADO EXCLUSIVO DE: Murray."))
-        assertTrue(result.contains("CONOCIMIENTO PRIVADO EXCLUSIVO DE: Liana."))
+        assertFalse(result.contains("Secreto exclusivo de Murray"))
+        assertFalse(result.contains("Secreto exclusivo de Liana"))
+        assertTrue(result.contains("CONOCIMIENTO PRIVADO EXCLUSIVO DE: Murray, Liana."))
     }
 
     @Test
@@ -998,11 +998,12 @@ class SegmentedStoryMemoryTest {
             priorityCharacterNames = listOf("Murray", "Liana"),
             characterProfileNames = emptyList(),
             privateKnowledgeReaderNames = listOf("Murray", "Liana"),
+            sceneParticipantNames = listOf("Murray", "Liana"),
             maxChars = 4000
         )
         assertTrue(both.contains("Ruta compartida"))
-        assertTrue(both.contains("Ruta reservada"))
-        assertTrue(both.contains("CONOCIMIENTO PRIVADO EXCLUSIVO DE: Liana."))
+        assertFalse(both.contains("Ruta reservada"))
+        assertFalse(both.contains("paso oriental"))
     }
 
 
