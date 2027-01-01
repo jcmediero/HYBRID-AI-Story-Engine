@@ -97,7 +97,7 @@ internal object NarratorTurnControlContextBuilder {
         "\\b(?:al oido|en privado|en secreto|a solas|en voz baja|susurra|susurrando|confidencial|confidencialmente|que nadie mas escuche|que nadie oiga|que nadie escuche|que nadie(?: mas)? lo (?:oiga|escuche)|para que nadie(?: mas)? lo (?:oiga|escuche)|sin que nadie(?: mas)? lo (?:oiga|escuche)|sin que los demas lo (?:oigan|escuchen)|que los demas no se enteren|para que los demas no se enteren|sin que los demas se enteren|sin que los demas escuchen|sin que nadie escuche|sin que nadie se entere|no quiero que los demas oigan)\\b"
     )
     private val PRIVATE_REFERENCE_PATTERN = Regex(
-        "\\b(?:haz lo mism[ol]|hazlo igual|haz lo mismo que|lo mismo que antes|igual que antes|de la misma forma|del mismo modo|tambien tu|tu tambien|como antes|repitelo|repite lo mismo|haz lo que hizo)\\b"
+        "\\b(?:haz lo mism[ol]|hazlo igual|haz lo mismo que|lo mismo que antes|igual que antes|de la misma forma|del mismo modo|tambien tu|tu tambien|como antes|repitelo|repite lo mismo|haz lo que hizo|recuerdas? (?:el )?(?:mensaje|secreto) que te (?:confie|dije|conte)|(?:el )?(?:mensaje|secreto) que te (?:confie|dije|conte)|lo que te (?:confie|dije|conte))\\b"
     )
     private val SHORT_VOCATIVE_PREFIX_PATTERN = Regex(
         "(?:^|[,;]\\s*)([\\p{L}]{3,})(?=\\s*(?:[,!:]|\\s+(?:haz|haced|hagan|ven|venid|venga|acercate|acercaos|escucha|escuchad|responde|responded|informame|informadme|cuentame|contadme|dime|decidme|explicame|explicadme|hablame|habladme)\\b))"
