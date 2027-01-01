@@ -185,6 +185,28 @@ internal object NarrativeSpeakerIdentity {
     }
 }
 
+/**
+ * Enforces the output side of a private NPC interaction.
+ * Only explicitly typed dialogue from an authorized recipient is retained.
+ * Unmarked narration is preserved; unknown or unauthorized speaker blocks fail closed.
+ */
+internal fun filterPrivateInteractionSegments(
+    segments: List<NarrativeSegment>,
+    authorizedRecipients: List<String>
+): List<NarrativeSegment> {
+    val allowed = authorizedRecipients
+        .map { it.trim().lowercase(Locale.ROOT) }
+        .filter { it.isNotBlank() }
+        .toSet()
+    if (allowed.isEmpty()) return segments.filter {
+        it.kind != ChatSegmentKind.CHARACTER_DIALOGUE.key
+    }
+    return segments.filter { segment ->
+        segment.kind != ChatSegmentKind.CHARACTER_DIALOGUE.key ||
+            segment.speakerName.trim().lowercase(Locale.ROOT) in allowed
+    }
+}
+
 /** Canonical event text excludes external narrator asides entirely. */
 internal fun canonicalNarrativeText(segments: List<NarrativeSegment>): String =
     segments.filterNot { it.kind == ChatSegmentKind.NARRATOR_ASIDE.key }
