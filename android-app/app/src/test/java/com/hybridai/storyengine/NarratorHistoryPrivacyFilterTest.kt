@@ -154,6 +154,60 @@ class NarratorHistoryPrivacyFilterTest {
     }
 
     @Test
+    fun followUpAskingRecipientToRecallConfidedMessageKeepsPrivateAudience() {
+        val history = listOf(
+            ChatMessage(
+                role = "user",
+                text = "Azazel, ven. Quiero que mantengas en secreto esto que voy a decir.",
+                sequence = 1L
+            ),
+            ChatMessage(
+                role = "assistant",
+                text = "Entendido, señor.",
+                sequence = 2L,
+                segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key,
+                speakerName = "Azazel"
+            )
+        )
+
+        val targets = NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+            characters = story.characters,
+            history = history,
+            currentAction = "Azazel, ¿recuerdas el mensaje que te confié?",
+            rawCurrentInput = "Azazel, ¿recuerdas el mensaje que te confié?"
+        )
+
+        assertEquals(listOf("Azazel"), targets)
+    }
+
+    @Test
+    fun unrelatedNpcDoesNotInheritAnotherCharactersPrivateAudience() {
+        val history = listOf(
+            ChatMessage(
+                role = "user",
+                text = "Azazel, dime algo al oído.",
+                sequence = 1L
+            ),
+            ChatMessage(
+                role = "assistant",
+                text = "La ruta norte está comprometida.",
+                sequence = 2L,
+                segmentKind = ChatSegmentKind.CHARACTER_DIALOGUE.key,
+                speakerName = "Azazel"
+            )
+        )
+
+        val targets = NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+            characters = story.characters,
+            history = history,
+            currentAction = "Belfish, ¿qué opinas de la frontera?",
+            rawCurrentInput = "Belfish, ¿qué opinas de la frontera?"
+        )
+
+        assertTrue(targets.isEmpty())
+    }
+
+    @Test
     fun recoveryPlayerInstructionsRequireExactCurrentAndPendingAudienceMatch() {
         val publicPending = listOf(
             RecoveryMessage(1L, "user", "public", privateReaders = emptyList())
