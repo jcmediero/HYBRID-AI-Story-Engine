@@ -1766,6 +1766,7 @@ class MainActivity : FragmentActivity() {
                         .append(narratorPrompt.length)
                         .append(".\n")
                     append("Privacidad del historial: mensajes privados de NPC excluidos de esta proyección=$removedPrivateHistoryMessages.\n")
+                    append("Privacidad de salida: segmentos de diálogo NPC no autorizados descartados=$rejectedPrivateDialogueSegments.\n")
                     append("Consulta de recuperación: ${sceneLookupText.length} caracteres; acción de jugador usada=${sceneLookupAction.length}; diálogo NPC tipado del turno previo=${previousTurnNpcReplies.sumOf { it.second.length }} caracteres. Este antecedente solo se usa para resolver preguntas de seguimiento y no para seleccionar memoria.\n")
                     append("Solapamiento respuesta/prompt (8 palabras, grupos únicos): total=${countSharedNgrams(narratorPrompt, plainAnswer, 8)}; por fuente real=${sectionOutputOverlap.entries.joinToString { "${it.key}:${it.value}" }.ifBlank { "ninguno" }}.\n")
                     append("Solapamiento entre fuentes reales (8 palabras): ${sectionOverlap.joinToString().ifBlank { "ninguno detectado" }}.\n")
