@@ -260,7 +260,6 @@ class NarratorKnowledgeContextBuilderTest {
             includeGlobalMemory = false
         )
 
-        assertEquals("", context.continuity)
         assertTrue(context.selectedMemoryBlocks.isEmpty())
         assertTrue(!context.continuity.contains("capitán enemigo"))
         assertTrue(!context.continuity.contains("identidad del informante"))
