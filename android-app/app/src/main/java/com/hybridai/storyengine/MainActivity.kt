@@ -732,7 +732,8 @@ class MainActivity : FragmentActivity() {
                             previousMemory.characters.map { it.substringBefore(":").trim() } +
                             story.characters.flatMap { listOf(it.name) + it.aliases }
                         ).filter { it.isNotBlank() }.distinct(),
-                    maxChars = 500
+                    maxChars = 500,
+                    privateKnowledgeReaderNames = plan.pendingMessages.firstOrNull()?.privateReaders.orEmpty()
                 )
                 val instructions = OrchestratorPromptInstructions.toPromptText()
                 val orchestratorContextWindow = engine.contextWindow(EngineRole.ORCHESTRATOR)
@@ -1824,7 +1825,8 @@ class MainActivity : FragmentActivity() {
                                 memoryBeforeTurn.characters.map { it.substringBefore(":").trim() } +
                                     story.characters.flatMap { listOf(it.name) + it.aliases }
                                 ).filter { it.isNotBlank() }.distinct(),
-                            maxChars = 600
+                            maxChars = 600,
+                            privateKnowledgeReaderNames = recoveryPlan.pendingMessages.firstOrNull()?.privateReaders.orEmpty()
                         )
                         val memoryInstructions = OrchestratorPromptInstructions.toPromptText()
                         val orchestratorContextWindow = engine.contextWindow(EngineRole.ORCHESTRATOR)
