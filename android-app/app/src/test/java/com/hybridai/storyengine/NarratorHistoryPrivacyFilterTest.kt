@@ -158,7 +158,7 @@ class NarratorHistoryPrivacyFilterTest {
         val history = listOf(
             ChatMessage(
                 role = "user",
-                text = "Azazel, ven. Quiero que mantengas en secreto esto que voy a decir.",
+                text = "Azazel, dime algo al oído y mantén esto en secreto.",
                 sequence = 1L
             ),
             ChatMessage(
