@@ -19,7 +19,7 @@ internal object NarratorKnowledgeContextBuilder {
         priorityCharacterNames: List<String> = emptyList(),
         characterProfileNames: List<String>? = null,
         privateKnowledgeReaderNames: List<String> = emptyList(),
-        sceneParticipantNames: List<String> = priorityCharacterNames
+        sceneParticipantNames: List<String> = privateKnowledgeReaderNames
     ): NarratorKnowledgeContext {
         val knownNames = (
             listOf(story.characterName) +
