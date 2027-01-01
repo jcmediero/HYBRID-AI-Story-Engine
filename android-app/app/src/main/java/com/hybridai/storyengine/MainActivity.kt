@@ -152,6 +152,28 @@ internal fun projectOrchestratorRecoveryMessages(
     }
 }
 
+/**
+ * Player instructions are part of the current turn, not timeless global context.
+ * During backlog recovery they may be included only when their audience exactly
+ * matches the batch being processed. Unknown legacy scope fails closed.
+ */
+internal fun shouldIncludePlayerInstructionsForRecoveryBatch(
+    pendingMessages: List<RecoveryMessage>,
+    currentTurnPrivateReaders: List<String>?,
+    protagonistName: String
+): Boolean {
+    if (pendingMessages.isEmpty() || currentTurnPrivateReaders == null) return false
+    val batchAudience = pendingMessages.first().privateReaders
+        .map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
+    val currentAudience = if (currentTurnPrivateReaders.isEmpty()) {
+        emptySet()
+    } else {
+        (listOf(protagonistName) + currentTurnPrivateReaders)
+            .map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
+    }
+    return batchAudience == currentAudience
+}
+
 class MainActivity : FragmentActivity() {
     private var unlocked by mutableStateOf(false)
     private lateinit var vault: VaultStore
@@ -1850,7 +1872,12 @@ class MainActivity : FragmentActivity() {
                                 optionalSections = listOf(
                                     OrchestratorPromptBudgeter.OptionalSection(
                                         "INSTRUCCIONES DEL JUGADOR",
-                                        playerInstructions.joinToString("\n").ifBlank { "Ninguna." },
+                                        if (shouldIncludePlayerInstructionsForRecoveryBatch(
+                                                recoveryPlan.pendingMessages,
+                                                turnPrivateReaders,
+                                                story.characterName
+                                            )
+                                        ) playerInstructions.joinToString("\n").ifBlank { "Ninguna." } else "Ninguna.",
                                         350
                                     ),
                                     OrchestratorPromptBudgeter.OptionalSection("PREMISA", story.premise, 200),
