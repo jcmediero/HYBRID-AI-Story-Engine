@@ -1467,7 +1467,8 @@ class MainActivity : FragmentActivity() {
                     // Only the directly addressed, present interlocutors authorize private memory.
                     priorityCharacterNames = knowledgeReaderNames,
                     characterProfileNames = emptyList(),
-                    privateKnowledgeReaderNames = privateKnowledgeReaderNames
+                    privateKnowledgeReaderNames = privateKnowledgeReaderNames,
+                    sceneParticipantNames = sceneCharacterNames
                 )
                 val selectedMemoryBlocks = narratorKnowledge.selectedMemoryBlocks
                 val playerInstructions = extractParentheticalInstructions(promptText)
