@@ -153,6 +153,152 @@ class NarratorHistoryPrivacyFilterTest {
     }
 
     @Test
+    fun orchestratorProjectionCarriesStoredAndLegacyPrivateScopesWithoutMutation() {
+        val messages = listOf(
+            ChatMessage(
+                role = "user",
+                text = "Azazel, dime algo al oído.",
+                sequence = 1L,
+                privateReaders = listOf("Azazel")
+            ),
+            ChatMessage(
+                role = "assistant",
+                text = "La ruta norte está comprometida.",
+                sequence = 2L
+            ),
+            ChatMessage(
+                role = "user",
+                text = "Belfish, ¿qué opinas de la frontera?",
+                sequence = 3L,
+                privateReaders = emptyList()
+            ),
+            ChatMessage(
+                role = "assistant",
+                text = "La muralla está reforzada.",
+                sequence = 4L
+            )
+        )
+
+        val projected = projectOrchestratorRecoveryMessages(messages, story)
+
+        assertEquals(listOf("Alexander", "Azazel"), projected[0].privateReaders)
+        assertEquals(listOf("Alexander", "Azazel"), projected[1].privateReaders)
+        assertTrue(projected[2].privateReaders.isEmpty())
+        assertTrue(projected[3].privateReaders.isEmpty())
+        assertEquals(null, messages[1].privateReaders)
+    }
+
+    @Test
+    fun emptyCharacterCatalogDoesNotExposeExplicitlyPrivateStoredMessages() {
+        val noCharacters = story.copy(characters = emptyList())
+        val messages = listOf(
+            ChatMessage(
+                role = "user",
+                text = "Azazel, dime algo al oído.",
+                privateReaders = listOf("Azazel")
+            ),
+            ChatMessage(
+                role = "assistant",
+                text = "La ruta norte está comprometida.",
+                privateReaders = listOf("Azazel")
+            ),
+            ChatMessage(
+                role = "user",
+                text = "La muralla está reforzada.",
+                privateReaders = emptyList()
+            ),
+            ChatMessage(
+                role = "assistant",
+                text = "Los guardias han terminado.",
+                privateReaders = emptyList()
+            )
+        )
+
+        val filtered = NarratorHistoryPrivacyFilter.filter(messages, noCharacters, emptyList())
+
+        assertEquals(
+            listOf("La muralla está reforzada.", "Los guardias han terminado."),
+            filtered.map { it.text }
+        )
+    }
+
+    @Test
+    fun orchestratorProjectionRejectsPrivateLegacyMessagesWithoutResolvableRecipient() {
+        val noCharacters = story.copy(characters = emptyList())
+        val messages = listOf(
+            ChatMessage(
+                role = "user",
+                text = "Azazel, dime algo al oído.",
+                sequence = 1L
+            )
+        )
+
+        try {
+            projectOrchestratorRecoveryMessages(messages, noCharacters)
+            throw AssertionError("Expected unresolved private audience rejection")
+        } catch (_: IllegalArgumentException) {
+            // Expected: unresolved private content must not be reclassified as public.
+        }
+
+        val explicitlyMarkedPublic = messages.map { it.copy(privateReaders = emptyList()) }
+        try {
+            projectOrchestratorRecoveryMessages(explicitlyMarkedPublic, noCharacters)
+            throw AssertionError("An explicit whisper must not be downgraded to public.")
+        } catch (_: IllegalArgumentException) {
+            // Explicit private intent takes precedence over an empty legacy/public marker.
+        }
+    }
+
+    @Test
+    fun emptyCharacterCatalogFailsClosedForLegacyExplicitWhispers() {
+        val noCharacters = story.copy(characters = emptyList())
+        val messages = listOf(
+            ChatMessage(role = "user", text = "Azazel, dime algo al oído."),
+            ChatMessage(role = "assistant", text = "La ruta norte está comprometida.")
+        )
+
+        val filtered = NarratorHistoryPrivacyFilter.filter(messages, noCharacters, emptyList())
+
+        assertTrue(filtered.isEmpty())
+    }
+
+    @Test
+    fun persistedPrivateReadersAreAuthoritativeAndEmptyScopeIsPublic() {
+        val messages = listOf(
+            ChatMessage(
+                role = "user",
+                text = "Texto histórico reservado.",
+                privateReaders = listOf("Azazel")
+            ),
+            ChatMessage(
+                role = "assistant",
+                text = "Respuesta reservada.",
+                privateReaders = listOf("Azazel")
+            ),
+            ChatMessage(
+                role = "user",
+                text = "Intervención pública.",
+                privateReaders = emptyList()
+            ),
+            ChatMessage(
+                role = "assistant",
+                text = "Respuesta pública.",
+                privateReaders = emptyList()
+            )
+        )
+
+        val unauthorized = NarratorHistoryPrivacyFilter.filter(
+            messages, story, listOf("Belfish")
+        )
+        val authorized = NarratorHistoryPrivacyFilter.filter(
+            messages, story, listOf("Azazel")
+        )
+
+        assertEquals(listOf("Intervención pública.", "Respuesta pública."), unauthorized.map { it.text })
+        assertEquals(messages, authorized)
+    }
+
+    @Test
     fun deletingPrivatePromptAlsoRemovesItsReplyButKeepsLaterPublicTurns() {
         val messages = history() + listOf(
             ChatMessage(role = "user", text = "Belfish, ¿qué opinas de la frontera?"),
