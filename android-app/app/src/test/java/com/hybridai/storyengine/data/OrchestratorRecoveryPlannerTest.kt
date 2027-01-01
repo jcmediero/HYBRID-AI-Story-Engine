@@ -117,6 +117,68 @@ class OrchestratorRecoveryPlannerTest {
     }
 
     @Test
+    fun orchestratorTranscriptLabelsPrivateAudienceWithoutChangingMessageText() {
+        val privateMessage = RecoveryMessage(
+            sequence = 7L,
+            role = "assistant",
+            text = "El pacto seguirá oculto.",
+            privateReaders = listOf("Alexander", "Azazel")
+        )
+        assertEquals(
+            "[MENSAJE #7] NARRADOR: El pacto seguirá oculto. [LECTORES AUTORIZADOS PARA ESTE CONTENIDO PRIVADO: Alexander, Azazel]",
+            privateMessage.toOrchestratorTranscript()
+        )
+    }
+
+    @Test
+    fun pendingBatchNeverMixesPublicAndPrivateOrDifferentPrivateAudiences() {
+        val history = listOf(
+            RecoveryMessage(1L, "user", "public-1"),
+            RecoveryMessage(2L, "assistant", "public-2"),
+            RecoveryMessage(3L, "user", "azazel-secret", privateReaders = listOf("Alexander", "Azazel")),
+            RecoveryMessage(4L, "assistant", "azazel-reply", privateReaders = listOf("Alexander", "Azazel")),
+            RecoveryMessage(5L, "user", "belfish-secret", privateReaders = listOf("Alexander", "Belfish"))
+        )
+        val publicBatch = OrchestratorRecoveryPlanner.plan(
+            history, lastProcessedSequence = 0L, maxBatchSize = 5
+        )
+        assertEquals(listOf(1L, 2L), publicBatch.pendingMessages.map { it.sequence })
+        assertTrue(publicBatch.hasMorePending)
+
+        val azazelBatch = OrchestratorRecoveryPlanner.plan(
+            history, lastProcessedSequence = 2L, maxBatchSize = 5
+        )
+        assertEquals(listOf(3L, 4L), azazelBatch.pendingMessages.map { it.sequence })
+        assertTrue(azazelBatch.hasMorePending)
+    }
+
+    @Test
+    fun recentContextForPublicBatchExcludesAllPrivateHistory() {
+        val history = listOf(
+            RecoveryMessage(1L, "user", "public"),
+            RecoveryMessage(2L, "user", "azazel", privateReaders = listOf("Alexander", "Azazel")),
+            RecoveryMessage(3L, "assistant", "belfish", privateReaders = listOf("Alexander", "Belfish"))
+        )
+        val plan = OrchestratorRecoveryPlanner.plan(history, lastProcessedSequence = 0L)
+        assertEquals(listOf(1L), plan.recentContext.map { it.sequence })
+    }
+
+    @Test
+    fun recentContextForPrivateBatchIncludesOnlyPublicAndSameAudience() {
+        val azazelScope = listOf("Alexander", "Azazel")
+        val history = listOf(
+            RecoveryMessage(1L, "user", "public"),
+            RecoveryMessage(2L, "user", "azazel-old", privateReaders = azazelScope),
+            RecoveryMessage(3L, "user", "belfish-secret", privateReaders = listOf("Alexander", "Belfish")),
+            RecoveryMessage(4L, "user", "azazel-new", privateReaders = azazelScope)
+        )
+        val plan = OrchestratorRecoveryPlanner.plan(
+            history, lastProcessedSequence = 3L, recentContextSize = 6
+        )
+        assertEquals(listOf(1L, 2L, 4L), plan.recentContext.map { it.sequence })
+    }
+
+    @Test
     fun invalidBatchLimitsAreRejected() {
         try {
             OrchestratorRecoveryPlanner.plan(messages(2), 0L, maxBatchSize = 0)
