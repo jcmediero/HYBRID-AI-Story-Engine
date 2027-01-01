@@ -19,7 +19,8 @@ internal object NarratorKnowledgeContextBuilder {
         priorityCharacterNames: List<String> = emptyList(),
         characterProfileNames: List<String>? = null,
         privateKnowledgeReaderNames: List<String> = emptyList(),
-        sceneParticipantNames: List<String> = privateKnowledgeReaderNames
+        sceneParticipantNames: List<String> = privateKnowledgeReaderNames,
+        includeGlobalMemory: Boolean = true
     ): NarratorKnowledgeContext {
         val knownNames = (
             listOf(story.characterName) +
@@ -64,23 +65,26 @@ internal object NarratorKnowledgeContextBuilder {
             privateKnowledgeReaderNames = authorizedPrivateReaders,
             sceneParticipantNames = authorizedSceneParticipants
         )
-        val hasCanon = memory.summary.isNotBlank() ||
-            memory.characters.isNotEmpty() ||
-            memory.relationships.isNotEmpty() ||
-            memory.facts.isNotEmpty() ||
-            memory.locations.isNotEmpty() ||
-            memory.openThreads.isNotEmpty() ||
-            memory.protagonistBackground.isNotBlank() ||
-            memory.protagonistBackgroundUnknowns.isNotEmpty() ||
-            memory.protagonistBackgroundHypotheses.isNotEmpty() ||
+        // Legacy compact memory has no per-recipient privacy metadata. Never inject it
+        // into a private whisper context, even when no scoped archive block is found.
+        val effectiveMemory = if (includeGlobalMemory) memory else StoryMemory()
+        val hasCanon = effectiveMemory.summary.isNotBlank() ||
+            effectiveMemory.characters.isNotEmpty() ||
+            effectiveMemory.relationships.isNotEmpty() ||
+            effectiveMemory.facts.isNotEmpty() ||
+            effectiveMemory.locations.isNotEmpty() ||
+            effectiveMemory.openThreads.isNotEmpty() ||
+            effectiveMemory.protagonistBackground.isNotBlank() ||
+            effectiveMemory.protagonistBackgroundUnknowns.isNotEmpty() ||
+            effectiveMemory.protagonistBackgroundHypotheses.isNotEmpty() ||
             archive.blocks.isNotEmpty()
 
         val continuity = when {
-            archive.blocks.isEmpty() -> memory.toPromptText()
+            archive.blocks.isEmpty() -> effectiveMemory.toPromptText()
             selected.isNotBlank() ->
                 "La memoria canónica está organizada en bloques semánticos; consulta únicamente los bloques recuperados para esta escena."
-            memory.summary.isNotBlank() ->
-                "No se ha encontrado un bloque específico para esta intervención. Resumen general de continuidad: ${memory.summary.take(450)}"
+            effectiveMemory.summary.isNotBlank() ->
+                "No se ha encontrado un bloque específico para esta intervención. Resumen general de continuidad: ${effectiveMemory.summary.take(450)}"
             else ->
                 "La memoria canónica está organizada en bloques semánticos; no hay bloques adicionales relevantes para esta escena."
         }
