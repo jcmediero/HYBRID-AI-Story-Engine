@@ -241,4 +241,28 @@ class NarratorKnowledgeContextBuilderTest {
         assertTrue(context.selectedMemoryBlocks.contains("Secreto de Murray"))
         assertTrue(!context.selectedMemoryBlocks.contains("Secreto de Belfish"))
     }
+
+    @Test
+    fun privateWhisperDoesNotReceiveUnscopedLegacyMemoryWhenArchiveIsEmpty() {
+        val story = Story(title = "Historia", premise = "Fantasía", characterName = "Alexander")
+        val memory = StoryMemory(
+            summary = "El informante secreto es el capitán enemigo.",
+            facts = listOf("Ana conoce la identidad del informante.")
+        )
+
+        val context = NarratorKnowledgeContextBuilder.build(
+            story = story,
+            memory = memory,
+            archive = SegmentedStoryMemory(),
+            sceneText = "Alexander habla en privado con Ana.",
+            privateKnowledgeReaderNames = listOf("Ana"),
+            sceneParticipantNames = listOf("Ana"),
+            includeGlobalMemory = false
+        )
+
+        assertEquals("", context.continuity)
+        assertTrue(context.selectedMemoryBlocks.isEmpty())
+        assertTrue(!context.continuity.contains("capitán enemigo"))
+        assertTrue(!context.continuity.contains("identidad del informante"))
+    }
 }
