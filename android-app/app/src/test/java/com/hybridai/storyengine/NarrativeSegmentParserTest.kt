@@ -62,6 +62,30 @@ class NarrativeSegmentParserTest {
     }
 
     @Test
+    fun privateInteractionDropsUnknownLineStartSpeakerPrefixes() {
+        val azazel = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
+            "private-unknown-speaker-story", "Azazel", "General", "Orco"
+        )!!
+        val story = Story(
+            title = "Test",
+            premise = "",
+            id = "private-unknown-speaker-story",
+            characters = listOf(azazel)
+        )
+        val raw = "La sala quedó en silencio.\\nGuardia desconocido: He oído vuestro secreto.\\nAzazel: Lo mantendré."
+
+        val parsed = splitNarrativeSegments(raw, story, privateInteraction = true)
+        val filtered = filterPrivateInteractionSegments(parsed, listOf("Azazel"))
+
+        assertTrue(parsed.any {
+            it.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key &&
+                it.speakerName == "__UNKNOWN_PRIVATE_SPEAKER__"
+        })
+        assertTrue(filtered.none { it.text.contains("He oído vuestro secreto") })
+        assertTrue(filtered.any { it.speakerName == "Azazel" })
+    }
+
+    @Test
     fun privateFormatInstructionRequiresMarkedNpcSpeechAndNarrationBoundary() {
         val instruction = narrativeSegmentFormatInstruction(
             allowPlayerAside = false,
