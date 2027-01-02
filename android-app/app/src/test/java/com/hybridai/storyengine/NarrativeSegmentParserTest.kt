@@ -72,7 +72,7 @@ class NarrativeSegmentParserTest {
             id = "private-unknown-speaker-story",
             characters = listOf(azazel)
         )
-        val raw = "La sala quedó en silencio.\\nGuardia desconocido: He oído vuestro secreto.\\nAzazel: Lo mantendré."
+        val raw = "La sala quedó en silencio.\nGuardia desconocido: He oído vuestro secreto.\nAzazel: Lo mantendré."
 
         val parsed = splitNarrativeSegments(raw, story, privateInteraction = true)
         val filtered = filterPrivateInteractionSegments(parsed, listOf("Azazel"))
