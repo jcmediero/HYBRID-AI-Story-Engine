@@ -325,12 +325,12 @@ private fun normalizeLegacySpeakerPrefixes(text: String, story: Story, allowBare
 
     val alternatives = names.joinToString("|") { Regex.escape(it.first) }
     val speakerSuffix = if (allowBareSpeakerPrefix) {
-        """(?:\\s+(?:dijo|respondió|respondio|contestó|contesto|preguntó|pregunto|añadió|anadio|exclamó|exclamo|murmuró|murmuro|gritó|grito|said|replied|asked))?\\s*:"""
+        """(?:\s+(?:dijo|respondió|respondio|contestó|contesto|preguntó|pregunto|añadió|anadio|exclamó|exclamo|murmuró|murmuro|gritó|grito|said|replied|asked))?\s*:"""
     } else {
-        """\\s+(?:dijo|respondió|respondio|contestó|contesto|preguntó|pregunto|añadió|anadio|exclamó|exclamo|murmuró|murmuro|gritó|grito|said|replied|asked)\\s*:"""
+        """\s+(?:dijo|respondió|respondio|contestó|contesto|preguntó|pregunto|añadió|anadio|exclamó|exclamo|murmuró|murmuro|gritó|grito|said|replied|asked)\s*:"""
     }
     val prefixPattern = Regex(
-        """(?im)(^|(?<=[.!?…])\\s+)($alternatives)$speakerSuffix""",
+        """(?im)(^|(?<=[.!?…])\s+)($alternatives)$speakerSuffix""",
         RegexOption.IGNORE_CASE
     )
     val canonicalNames = names.associate { it.first.lowercase(Locale.ROOT) to it.second }
