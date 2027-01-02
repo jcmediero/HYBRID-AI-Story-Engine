@@ -433,9 +433,15 @@ internal fun splitNarrativeSegments(text: String, story: Story, privateInteracti
     val wall = NarratorFourthWall.fromKey(story.narratorFourthWall)
     return splitNarrativeSegments(
         text = normalizedText,
-        allowPlayerAside = presenceEnabled && wall in setOf(NarratorFourthWall.PLAYER, NarratorFourthWall.BOTH),
-        allowReaderAside = presenceEnabled && wall in setOf(NarratorFourthWall.READER, NarratorFourthWall.BOTH),
-        allowNarratorCharacter = NarratorPresenceMode.fromKey(story.narratorPresenceMode) == NarratorPresenceMode.CHARACTER
+        // In private mode, type every meta channel even when disabled by story
+        // settings so the privacy filter can remove it instead of treating its
+        // content as ordinary narration.
+        allowPlayerAside = privateInteraction ||
+            (presenceEnabled && wall in setOf(NarratorFourthWall.PLAYER, NarratorFourthWall.BOTH)),
+        allowReaderAside = privateInteraction ||
+            (presenceEnabled && wall in setOf(NarratorFourthWall.READER, NarratorFourthWall.BOTH)),
+        allowNarratorCharacter = privateInteraction ||
+            NarratorPresenceMode.fromKey(story.narratorPresenceMode) == NarratorPresenceMode.CHARACTER
     ).map { segment ->
         val canonicalSpeakerName = if (segment.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key) {
             StoryCharacterCatalog.resolveCanonicalName(story, segment.speakerName) ?: segment.speakerName
