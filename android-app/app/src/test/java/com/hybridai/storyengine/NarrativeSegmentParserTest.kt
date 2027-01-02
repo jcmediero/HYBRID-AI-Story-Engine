@@ -31,6 +31,51 @@ class NarrativeSegmentParserTest {
     }
 
     @Test
+    fun privateInteractionTypesBareCanonicalSpeakerPrefixesBeforeFiltering() {
+        val azazel = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
+            "private-prefix-story", "Azazel", "General", "Orco"
+        )!!
+        val leila = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
+            "private-prefix-story", "Leila", "Consejera", "Elfa"
+        )!!
+        val story = Story(
+            title = "Test",
+            premise = "",
+            id = "private-prefix-story",
+            characters = listOf(azazel, leila)
+        )
+        val raw = "La sala quedó en silencio.\\nLeila: He oído vuestro secreto.\\nAzazel: No diré nada."
+
+        val privateParts = splitNarrativeSegments(raw, story, privateInteraction = true)
+        val filtered = filterPrivateInteractionSegments(privateParts, listOf("Azazel"))
+        val ordinaryParts = splitNarrativeSegments(raw, story)
+
+        assertEquals(
+            listOf(ChatSegmentKind.NARRATION.key, ChatSegmentKind.CHARACTER_DIALOGUE.key, ChatSegmentKind.CHARACTER_DIALOGUE.key),
+            privateParts.map { it.kind }
+        )
+        assertEquals(listOf("Azazel"), filtered.filter {
+            it.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key
+        }.map { it.speakerName })
+        assertTrue(filtered.none { it.text.contains("He oído vuestro secreto") })
+        assertEquals(ChatSegmentKind.NARRATION.key, ordinaryParts.last().kind)
+    }
+
+    @Test
+    fun privateFormatInstructionRequiresMarkedNpcSpeechAndNarrationBoundary() {
+        val instruction = narrativeSegmentFormatInstruction(
+            allowPlayerAside = false,
+            allowReaderAside = false,
+            allowNarratorCharacter = false,
+            privateInteraction = true
+        )
+        assertTrue(instruction.contains("INTERACCIÓN PRIVADA"))
+        assertTrue(instruction.contains("narración sin marcas"))
+        val ordinary = narrativeSegmentFormatInstruction(false, false, false)
+        assertFalse(ordinary.contains("INTERACCIÓN PRIVADA"))
+    }
+
+    @Test
     fun privateInteractionDropsUnauthorizedAndUnknownNpcDialogueButKeepsRecipientAndNarration() {
         val segments = listOf(
             NarrativeSegment("La sala queda en silencio."),
