@@ -106,6 +106,32 @@ class NarrativeSegmentParserTest {
     }
 
     @Test
+    fun interruptedPrivateOutputUsesTheSameSpeakerFilterAsCompletedOutput() {
+        val azazel = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
+            "private-partial-story", "Azazel", "General", "Orco"
+        )!!
+        val leila = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
+            "private-partial-story", "Leila", "Consejera", "Elfa"
+        )!!
+        val story = Story(
+            title = "Test",
+            premise = "",
+            id = "private-partial-story",
+            characters = listOf(azazel, leila)
+        )
+        val partial = "La sala quedó en silencio.\\nLeila: He oído vuestro secreto.\\nAzazel: Lo mantendré."
+
+        val safe = splitPrivateInteractionSegments(partial, story, listOf("Azazel"))
+
+        assertTrue(safe.any { it.text == "La sala quedó en silencio." })
+        assertTrue(safe.any {
+            it.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key &&
+                it.speakerName == "Azazel" && it.text == "Lo mantendré."
+        })
+        assertFalse(safe.any { it.text.contains("He oído vuestro secreto") })
+    }
+
+    @Test
     fun privateFormatInstructionRequiresMarkedNpcSpeechAndNarrationBoundary() {
         val instruction = narrativeSegmentFormatInstruction(
             allowPlayerAside = false,
