@@ -2093,7 +2093,7 @@ class MainActivity : FragmentActivity() {
                 recordActivity(story.id, "Narrador interrumpido por temperatura", error.diagnostics)
                 streamingText = ""
                 streamingStatus = ""
-                val partialParts = splitNarrativeSegments(error.partialText, story)
+                val partialParts = splitPrivateInteractionSegments(error.partialText, story, turnPrivateReaders)
                 if (narratorPhase && partialParts.isNotEmpty()) {
                     val saved = persistPartialOrReport(
                         updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true, privateReaders = turnPrivateReaders) },
@@ -2110,7 +2110,7 @@ class MainActivity : FragmentActivity() {
                 recordActivity(story.id, "Generación del Narrador cancelada", error.diagnostics)
                 streamingText = ""
                 streamingStatus = ""
-                val partialParts = splitNarrativeSegments(error.partialText, story)
+                val partialParts = splitPrivateInteractionSegments(error.partialText, story, turnPrivateReaders)
                 if (narratorPhase && partialParts.isNotEmpty()) {
                     val saved = persistPartialOrReport(
                         updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true, privateReaders = turnPrivateReaders) },
@@ -2127,7 +2127,7 @@ class MainActivity : FragmentActivity() {
                 recordActivity(story.id, "Narrador alcanzó el límite", error.diagnostics)
                 streamingText = ""
                 streamingStatus = ""
-                val partialParts = splitNarrativeSegments(error.partialText, story)
+                val partialParts = splitPrivateInteractionSegments(error.partialText, story, turnPrivateReaders)
                 if (narratorPhase && partialParts.isNotEmpty()) {
                     val saved = persistPartialOrReport(
                         updated + partialParts.map { ChatMessage(role = "assistant", text = it.text, segmentKind = it.kind, speakerName = it.speakerName, speakerId = it.speakerId, isIncomplete = true, privateReaders = turnPrivateReaders) },
