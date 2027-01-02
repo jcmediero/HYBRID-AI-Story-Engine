@@ -358,7 +358,7 @@ private fun normalizeLegacySpeakerPrefixes(text: String, story: Story, allowBare
     // instead of accidentally exposing an unknown bystander's words as narration.
     if (allowBareSpeakerPrefix) {
         val unknownPrefixPattern = Regex(
-            """(?m)(^|\n)([\p{Lu}][\p{L}'’\-]*(?:\s+[\p{Lu}][\p{L}'’\-]*){0,2})\s*:"""
+            """(?m)(^|\n)([\p{Lu}][\p{L}'’\-]*(?:\s+[\p{L}][\p{L}'’\-]*){0,2})\s*:"""
         )
         unknownPrefixPattern.findAll(text).forEach { match ->
             if (replacements.any { (range, _) -> range.first <= match.range.first && range.last >= match.range.first }) {
