@@ -202,8 +202,14 @@ internal fun filterPrivateInteractionSegments(
         it.kind != ChatSegmentKind.CHARACTER_DIALOGUE.key
     }
     return segments.filter { segment ->
-        segment.kind != ChatSegmentKind.CHARACTER_DIALOGUE.key ||
-            segment.speakerName.trim().lowercase(Locale.ROOT) in allowed
+        when (segment.kind) {
+            ChatSegmentKind.CHARACTER_DIALOGUE.key ->
+                segment.speakerName.trim().lowercase(Locale.ROOT) in allowed
+            // A narrator-character channel is not an authorized NPC dialogue
+            // channel. In a private turn it must not be used to bypass [[D:Name]].
+            ChatSegmentKind.NARRATOR_CHARACTER.key -> false
+            else -> true
+        }
     }
 }
 
