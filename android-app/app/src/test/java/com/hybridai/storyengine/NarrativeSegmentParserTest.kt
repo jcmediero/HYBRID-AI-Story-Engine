@@ -119,7 +119,7 @@ class NarrativeSegmentParserTest {
             id = "private-partial-story",
             characters = listOf(azazel, leila)
         )
-        val partial = "La sala quedó en silencio.\\nLeila: He oído vuestro secreto.\\nAzazel: Lo mantendré."
+        val partial = "La sala quedó en silencio.\nLeila: He oído vuestro secreto.\nAzazel: Lo mantendré."
 
         val safe = splitPrivateInteractionSegments(partial, story, listOf("Azazel"))
 
