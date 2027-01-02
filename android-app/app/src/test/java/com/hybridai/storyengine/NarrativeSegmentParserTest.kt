@@ -86,6 +86,26 @@ class NarrativeSegmentParserTest {
     }
 
     @Test
+    fun privateInteractionDropsUnknownSpeakerWhenStoryHasNoCharacterCatalog() {
+        val story = Story(
+            title = "Test",
+            premise = "",
+            id = "private-empty-catalog-story",
+            characters = emptyList()
+        )
+        val raw = "La sala quedó en silencio.\\nGuardia desconocido: He oído vuestro secreto."
+
+        val parsed = splitNarrativeSegments(raw, story, privateInteraction = true)
+        val filtered = filterPrivateInteractionSegments(parsed, listOf("Azazel"))
+
+        assertTrue(parsed.any {
+            it.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key &&
+                it.speakerName == "__UNKNOWN_PRIVATE_SPEAKER__"
+        })
+        assertTrue(filtered.none { it.text.contains("He oído vuestro secreto") })
+    }
+
+    @Test
     fun privateFormatInstructionRequiresMarkedNpcSpeechAndNarrationBoundary() {
         val instruction = narrativeSegmentFormatInstruction(
             allowPlayerAside = false,
