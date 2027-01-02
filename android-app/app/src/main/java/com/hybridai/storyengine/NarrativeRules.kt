@@ -315,7 +315,7 @@ internal fun splitNarrativeSegments(
  * Existing protocol-marked dialogue is protected: only prefixes outside an
  * active marked segment are normalized, so quoted content is not reattributed.
  */
-private fun normalizeLegacySpeakerPrefixes(text: String, story: Story): String {
+private fun normalizeLegacySpeakerPrefixes(text: String, story: Story, allowBareSpeakerPrefix: Boolean = false): String {
     if (story.characters.isEmpty()) return text
     val names = story.characters.flatMap { character ->
         (listOf(character.name) + character.aliases).map { it to character.name }
@@ -324,8 +324,13 @@ private fun normalizeLegacySpeakerPrefixes(text: String, story: Story): String {
     if (names.isEmpty()) return text
 
     val alternatives = names.joinToString("|") { Regex.escape(it.first) }
+    val speakerSuffix = if (allowBareSpeakerPrefix) {
+        """(?:\\s+(?:dijo|respondió|respondio|contestó|contesto|preguntó|pregunto|añadió|anadio|exclamó|exclamo|murmuró|murmuro|gritó|grito|said|replied|asked))?\\s*:"""
+    } else {
+        """\\s+(?:dijo|respondió|respondio|contestó|contesto|preguntó|pregunto|añadió|anadio|exclamó|exclamo|murmuró|murmuro|gritó|grito|said|replied|asked)\\s*:"""
+    }
     val prefixPattern = Regex(
-        """(?im)(^|(?<=[.!?…])\s+)($alternatives)\s+(?:dijo|respondió|respondio|contestó|contesto|preguntó|pregunto|añadió|anadio|exclamó|exclamo|murmuró|murmuro|gritó|grito|said|replied|asked)\s*:""",
+        """(?im)(^|(?<=[.!?…])\\s+)($alternatives)$speakerSuffix""",
         RegexOption.IGNORE_CASE
     )
     val canonicalNames = names.associate { it.first.lowercase(Locale.ROOT) to it.second }
@@ -360,8 +365,8 @@ private fun normalizeLegacySpeakerPrefixes(text: String, story: Story): String {
     }
 }
 
-internal fun splitNarrativeSegments(text: String, story: Story): List<NarrativeSegment> {
-    val normalizedText = normalizeLegacySpeakerPrefixes(text, story)
+internal fun splitNarrativeSegments(text: String, story: Story, privateInteraction: Boolean = false): List<NarrativeSegment> {
+    val normalizedText = normalizeLegacySpeakerPrefixes(text, story, allowBareSpeakerPrefix = privateInteraction)
     val presenceEnabled = NarratorPresenceMode.fromKey(story.narratorPresenceMode) != NarratorPresenceMode.INVISIBLE
     val wall = NarratorFourthWall.fromKey(story.narratorFourthWall)
     return splitNarrativeSegments(
@@ -386,7 +391,8 @@ internal fun splitNarrativeSegments(text: String, story: Story): List<NarrativeS
 internal fun narrativeSegmentFormatInstruction(
     allowPlayerAside: Boolean,
     allowReaderAside: Boolean,
-    allowNarratorCharacter: Boolean
+    allowNarratorCharacter: Boolean,
+    privateInteraction: Boolean = false
 ): String = buildString {
     append("FORMATO: prosa normal fuera de marcas. Diálogo literal: [[D:Nombre]]frase[[/D]]. ")
     append("Atribuye solo a quien habla inequívocamente; no inventes nombres.")
@@ -394,4 +400,5 @@ internal fun narrativeSegmentFormatInstruction(
     if (allowReaderAside) append(" Aparte externo al lector: [[A:READER]]texto[[/A]].")
     if (allowNarratorCharacter) append(" Si el Narrador habla como personaje del mundo: [[N:Nombre]]frase[[/N]].")
     append(" Emite las marcas; la app las retira antes de mostrar el texto.")
+    if (privateInteraction) append(" INTERACCIÓN PRIVADA: solo pueden intervenir verbalmente los destinatarios autorizados. Marca toda intervención verbal de un NPC con [[D:Nombre]]...[[/D]]; nunca escondas palabras, pensamientos, revelaciones ni mensajes de un NPC dentro de la narración sin marcas. La narración sin marcas se limita a acciones y entorno observables y no debe revelar ni parafrasear el contenido privado. Si no puedes respetar esta separación, omite la intervención no autorizada.")
 }
