@@ -164,6 +164,27 @@ class NarrativeSegmentParserTest {
     }
 
     @Test
+    fun privateInteractionDropsNarratorCharacterChannelToPreventSpeakerBypass() {
+        val segments = listOf(
+            NarrativeSegment(
+                "Lo he oído todo.",
+                ChatSegmentKind.NARRATOR_CHARACTER.key,
+                "Leila"
+            ),
+            NarrativeSegment(
+                "No diré nada.",
+                ChatSegmentKind.CHARACTER_DIALOGUE.key,
+                "Azazel"
+            )
+        )
+
+        val filtered = filterPrivateInteractionSegments(segments, listOf("Azazel"))
+
+        assertEquals(listOf("No diré nada."), filtered.map { it.text })
+        assertEquals(ChatSegmentKind.CHARACTER_DIALOGUE.key, filtered.single().kind)
+    }
+
+    @Test
     fun privateInteractionWithNoResolvedRecipientDropsAllNpcDialogue() {
         val segments = listOf(
             NarrativeSegment("La sala queda en silencio."),
