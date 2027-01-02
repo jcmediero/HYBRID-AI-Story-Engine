@@ -198,18 +198,15 @@ internal fun filterPrivateInteractionSegments(
         .map { it.trim().lowercase(Locale.ROOT) }
         .filter { it.isNotBlank() }
         .toSet()
-    if (allowed.isEmpty()) return segments.filter {
-        it.kind != ChatSegmentKind.CHARACTER_DIALOGUE.key &&
-            it.kind != ChatSegmentKind.NARRATOR_CHARACTER.key
-    }
     return segments.filter { segment ->
         when (segment.kind) {
+            ChatSegmentKind.NARRATION.key -> true
             ChatSegmentKind.CHARACTER_DIALOGUE.key ->
                 segment.speakerName.trim().lowercase(Locale.ROOT) in allowed
-            // A narrator-character channel is not an authorized NPC dialogue
-            // channel. In a private turn it must not be used to bypass [[D:Name]].
-            ChatSegmentKind.NARRATOR_CHARACTER.key -> false
-            else -> true
+            // Private turns accept only observable narration and explicitly
+            // attributed speech from an authorized recipient. Meta/narrator
+            // channels could otherwise disguise an unauthorized NPC disclosure.
+            else -> false
         }
     }
 }
