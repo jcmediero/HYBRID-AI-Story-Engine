@@ -316,12 +316,42 @@ internal fun splitNarrativeSegments(
  * active marked segment are normalized, so quoted content is not reattributed.
  */
 private fun normalizeLegacySpeakerPrefixes(text: String, story: Story, allowBareSpeakerPrefix: Boolean = false): String {
-    if (story.characters.isEmpty()) return text
     val names = story.characters.flatMap { character ->
         (listOf(character.name) + character.aliases).map { it to character.name }
     }.distinctBy { it.first.lowercase(Locale.ROOT) }
         .sortedByDescending { it.first.length }
-    if (names.isEmpty()) return text
+    if (names.isEmpty()) {
+        if (!allowBareSpeakerPrefix) return text
+        val unknownPrefixPattern = Regex(
+            """(?m)(^|\\n)([\\p{Lu}][\\p{L}'’\\-]*(?:\\s+[\\p{L}][\\p{L}'’\\-]*){0,2})\\s*:"""
+        )
+        val markers = NARRATIVE_MARKER_PATTERN.findAll(text).toList()
+        val replacements = unknownPrefixPattern.findAll(text).mapNotNull { match ->
+            val active = markers.filter { it.range.first < match.range.first }.fold("") { current, marker ->
+                val opening = marker.groupValues[1]
+                val closing = marker.groupValues[3]
+                when {
+                    opening.isNotBlank() -> opening.uppercase(Locale.ROOT)
+                    current.isNotBlank() && closing.equals(current, ignoreCase = true) -> ""
+                    else -> current
+                }
+            }
+            if (active.isNotBlank()) null
+            else match.range to (match.groupValues[1] + "[[D:__UNKNOWN_PRIVATE_SPEAKER__]]")
+        }.toList()
+        if (replacements.isEmpty()) return text
+        return buildString {
+            var cursor = 0
+            replacements.forEach { (range, replacement) ->
+                if (range.first >= cursor) {
+                    append(text.substring(cursor, range.first))
+                    append(replacement)
+                    cursor = range.last + 1
+                }
+            }
+            append(text.substring(cursor))
+        }
+    }
 
     val alternatives = names.joinToString("|") { Regex.escape(it.first) }
     val speakerSuffix = if (allowBareSpeakerPrefix) {
