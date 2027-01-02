@@ -27,6 +27,61 @@ class StoryMemoryValidationTest {
     }
 
     @Test
+    fun privateBatchAcceptsOnlyMemoryBlocksScopedToItsExactAudience() {
+        val source = RecoveryMessage(
+            sequence = 21L,
+            role = "assistant",
+            text = "El pacto es secreto.",
+            privateReaders = listOf("Alexander", "Azazel")
+        )
+        val unscoped = completeEmptyResponse.replace(
+            "\"memory_blocks\": []",
+            "\"memory_blocks\": [{\"category\":\"secret\",\"owner\":\"Azazel\",\"title\":\"Pacto\",\"content\":\"Existe un pacto\",\"confidence\":\"confirmed\",\"importance\":3,\"known_by\":[],\"tags\":[]}]"
+        )
+        val wrongAudience = unscoped.replace("\"known_by\":[]", "\"known_by\":[\"Alexander\",\"Belfish\"]")
+        val exactAudience = unscoped.replace("\"known_by\":[]", "\"known_by\":[\"Alexander\",\"Azazel\"]")
+
+        assertNull(StoryMemory.fromOrchestratorJson(unscoped, listOf(source)))
+        assertNull(StoryMemory.fromOrchestratorJson(wrongAudience, listOf(source)))
+        assertNotNull(StoryMemory.fromOrchestratorJson(exactAudience, listOf(source)))
+    }
+
+    @Test
+    fun privateBatchRejectsGlobalFactsAndUnscopedPersonalityProposals() {
+        val source = RecoveryMessage(
+            sequence = 22L,
+            role = "assistant",
+            text = "La ruta secreta está comprometida.",
+            privateReaders = listOf("Alexander", "Azazel")
+        )
+        val globalFact = completeEmptyResponse.replace(
+            "\"facts\": [],",
+            "\"facts\": [\"La ruta secreta está comprometida.\"],"
+        )
+        val personalityChange = completeEmptyResponse.replace(
+            "\"character_developments\": [],",
+            "\"character_developments\": [{\"target\":\"Azazel\",\"change\":\"Guarda el secreto\",\"evidence\":\"No lo revela\"}],"
+        )
+
+        assertNull(StoryMemory.fromOrchestratorJson(globalFact, listOf(source)))
+        assertNull(StoryMemory.fromOrchestratorJson(personalityChange, listOf(source)))
+        assertNotNull(StoryMemory.fromOrchestratorJson(completeEmptyResponse, listOf(source)))
+    }
+
+    @Test
+    fun privateBatchRejectsMixedReaderScopes() {
+        val first = RecoveryMessage(
+            sequence = 31L, role = "user", text = "Secreto de Azazel.",
+            privateReaders = listOf("Alexander", "Azazel")
+        )
+        val second = RecoveryMessage(
+            sequence = 32L, role = "user", text = "Secreto de Belfish.",
+            privateReaders = listOf("Alexander", "Belfish")
+        )
+        assertNull(StoryMemory.fromOrchestratorJson(completeEmptyResponse, listOf(first, second)))
+    }
+
+    @Test
     fun rejectsEmptyObjectThatCouldHideTruncatedOutput() {
         assertNull(StoryMemory.fromOrchestratorJson("{}"))
     }

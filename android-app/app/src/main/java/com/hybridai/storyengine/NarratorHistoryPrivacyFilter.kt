@@ -18,7 +18,7 @@ internal object NarratorHistoryPrivacyFilter {
         story: Story,
         currentDirectlyAddressedCharacterNames: List<String>
     ): List<ChatMessage> {
-        if (messages.isEmpty() || story.characters.isEmpty()) return messages
+        if (messages.isEmpty()) return messages
 
         val currentReaders = currentDirectlyAddressedCharacterNames
             .map(::canonicalKey)
@@ -28,15 +28,37 @@ internal object NarratorHistoryPrivacyFilter {
         var precedingUserIndex = -1
         return messages.mapIndexedNotNull { index, message ->
             if (message.role == "user") precedingUserIndex = index
+            // Persisted scopes are authoritative. An empty list means public;
+            // null retains the legacy inference path.
+            message.privateReaders?.let { storedReaders ->
+                val scope = storedReaders.map(::canonicalKey)
+                    .filter { it.isNotBlank() }
+                    .toSet()
+                if (scope.isEmpty()) return@mapIndexedNotNull message
+                return@mapIndexedNotNull if (currentReaders == scope) message else null
+            }
             if (precedingUserIndex < 0) return@mapIndexedNotNull message
 
             val privateAction = messages[precedingUserIndex].text
-            if (!NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(privateAction)) {
+            val hasExplicitPrivateIntent =
+                NarratorTurnControlContextBuilder.hasExplicitPrivateIntent(privateAction)
+            val resolvedPrivateTargets = if (hasExplicitPrivateIntent) {
+                NarratorTurnControlContextBuilder.explicitPrivateInteractionTargetNames(
+                    story.characters,
+                    privateAction
+                )
+            } else {
+                NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+                    characters = story.characters,
+                    history = messages.take(precedingUserIndex + 1),
+                    currentAction = privateAction,
+                    rawCurrentInput = privateAction
+                )
+            }
+            if (!hasExplicitPrivateIntent && resolvedPrivateTargets.isEmpty()) {
                 return@mapIndexedNotNull message
             }
-
-            val privateTargets = NarratorTurnControlContextBuilder
-                .explicitPrivateInteractionTargetNames(story.characters, privateAction)
+            val privateTargets = resolvedPrivateTargets
                 .map(::canonicalKey)
                 .filter { it.isNotBlank() }
                 .toSet()
@@ -62,7 +84,7 @@ internal object NarratorHistoryPrivacyFilter {
     ): List<ChatMessage> {
         val deleted = messages.getOrNull(deletedMessageIndex) ?: return messages
         val privateTargets = if (deleted.role == "user") {
-            NarratorTurnControlContextBuilder.privateInteractionTargetNames(
+            deleted.privateReaders ?: NarratorTurnControlContextBuilder.privateInteractionTargetNames(
                 characters = story.characters,
                 history = messages.take(deletedMessageIndex + 1),
                 currentAction = deleted.text,

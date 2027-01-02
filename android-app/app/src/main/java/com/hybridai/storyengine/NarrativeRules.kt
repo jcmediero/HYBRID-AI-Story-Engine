@@ -185,6 +185,32 @@ internal object NarrativeSpeakerIdentity {
     }
 }
 
+/**
+ * Enforces the output side of a private NPC interaction.
+ * Only explicitly typed dialogue from an authorized recipient is retained.
+ * Unmarked narration is preserved; unknown or unauthorized speaker blocks fail closed.
+ */
+internal fun filterPrivateInteractionSegments(
+    segments: List<NarrativeSegment>,
+    authorizedRecipients: List<String>
+): List<NarrativeSegment> {
+    val allowed = authorizedRecipients
+        .map { it.trim().lowercase(Locale.ROOT) }
+        .filter { it.isNotBlank() }
+        .toSet()
+    return segments.filter { segment ->
+        when (segment.kind) {
+            ChatSegmentKind.NARRATION.key -> true
+            ChatSegmentKind.CHARACTER_DIALOGUE.key ->
+                segment.speakerName.trim().lowercase(Locale.ROOT) in allowed
+            // Private turns accept only observable narration and explicitly
+            // attributed speech from an authorized recipient. Meta/narrator
+            // channels could otherwise disguise an unauthorized NPC disclosure.
+            else -> false
+        }
+    }
+}
+
 /** Canonical event text excludes external narrator asides entirely. */
 internal fun canonicalNarrativeText(segments: List<NarrativeSegment>): String =
     segments.filterNot { it.kind == ChatSegmentKind.NARRATOR_ASIDE.key }
@@ -293,17 +319,52 @@ internal fun splitNarrativeSegments(
  * Existing protocol-marked dialogue is protected: only prefixes outside an
  * active marked segment are normalized, so quoted content is not reattributed.
  */
-private fun normalizeLegacySpeakerPrefixes(text: String, story: Story): String {
-    if (story.characters.isEmpty()) return text
+private fun normalizeLegacySpeakerPrefixes(text: String, story: Story, allowBareSpeakerPrefix: Boolean = false): String {
     val names = story.characters.flatMap { character ->
         (listOf(character.name) + character.aliases).map { it to character.name }
     }.distinctBy { it.first.lowercase(Locale.ROOT) }
         .sortedByDescending { it.first.length }
-    if (names.isEmpty()) return text
+    if (names.isEmpty()) {
+        if (!allowBareSpeakerPrefix) return text
+        val unknownPrefixPattern = Regex(
+            """(?m)(^|(?<=[.!?…])\s+)([\p{Lu}][\p{L}'’\-]*(?:\s+[\p{L}][\p{L}'’\-]*){0,2})\s*:"""
+        )
+        val markers = NARRATIVE_MARKER_PATTERN.findAll(text).toList()
+        val replacements = unknownPrefixPattern.findAll(text).mapNotNull { match ->
+            val active = markers.filter { it.range.first < match.range.first }.fold("") { current, marker ->
+                val opening = marker.groupValues[1]
+                val closing = marker.groupValues[3]
+                when {
+                    opening.isNotBlank() -> opening.uppercase(Locale.ROOT)
+                    current.isNotBlank() && closing.equals(current, ignoreCase = true) -> ""
+                    else -> current
+                }
+            }
+            if (active.isNotBlank()) null
+            else match.range to (match.groupValues[1] + "[[D:__UNKNOWN_PRIVATE_SPEAKER__]]")
+        }.toList()
+        if (replacements.isEmpty()) return text
+        return buildString {
+            var cursor = 0
+            replacements.forEach { (range, replacement) ->
+                if (range.first >= cursor) {
+                    append(text.substring(cursor, range.first))
+                    append(replacement)
+                    cursor = range.last + 1
+                }
+            }
+            append(text.substring(cursor))
+        }
+    }
 
     val alternatives = names.joinToString("|") { Regex.escape(it.first) }
+    val speakerSuffix = if (allowBareSpeakerPrefix) {
+        """(?:\s+(?:dijo|respondió|respondio|contestó|contesto|preguntó|pregunto|añadió|anadio|exclamó|exclamo|murmuró|murmuro|gritó|grito|said|replied|asked))?\s*:"""
+    } else {
+        """\s+(?:dijo|respondió|respondio|contestó|contesto|preguntó|pregunto|añadió|anadio|exclamó|exclamo|murmuró|murmuro|gritó|grito|said|replied|asked)\s*:"""
+    }
     val prefixPattern = Regex(
-        """(?im)(^|(?<=[.!?…])\s+)($alternatives)\s+(?:dijo|respondió|respondio|contestó|contesto|preguntó|pregunto|añadió|anadio|exclamó|exclamo|murmuró|murmuro|gritó|grito|said|replied|asked)\s*:""",
+        """(?im)(^|(?<=[.!?…])\s+)($alternatives)$speakerSuffix""",
         RegexOption.IGNORE_CASE
     )
     val canonicalNames = names.associate { it.first.lowercase(Locale.ROOT) to it.second }
@@ -324,12 +385,40 @@ private fun normalizeLegacySpeakerPrefixes(text: String, story: Story): String {
         if (activeMarkerCode.isNotBlank()) return@mapNotNull null
         val canonical = canonicalNames[match.groupValues[2].lowercase(Locale.ROOT)] ?: return@mapNotNull null
         match.range to (match.groupValues[1] + "[[D:$canonical]]")
-    }.toList()
+    }.toMutableList()
+
+    // In private mode, a line-start speaker label not present in the story
+    // catalogue is still treated as dialogue. The output filter will reject it
+    // instead of accidentally exposing an unknown bystander's words as narration.
+    if (allowBareSpeakerPrefix) {
+        val unknownPrefixPattern = Regex(
+            """(?m)(^|(?<=[.!?…])\s+)([\p{Lu}][\p{L}'’\-]*(?:\s+[\p{L}][\p{L}'’\-]*){0,2})\s*:"""
+        )
+        unknownPrefixPattern.findAll(text).forEach { match ->
+            if (replacements.any { (range, _) -> range.first <= match.range.first && range.last >= match.range.first }) {
+                return@forEach
+            }
+            val precedingMarkers = markers.filter { it.range.first < match.range.first }
+            val active = precedingMarkers.fold("") { current, marker ->
+                val opening = marker.groupValues[1]
+                val closing = marker.groupValues[3]
+                when {
+                    opening.isNotBlank() -> opening.uppercase(Locale.ROOT)
+                    current.isNotBlank() && closing.equals(current, ignoreCase = true) -> ""
+                    else -> current
+                }
+            }
+            if (active.isNotBlank()) return@forEach
+            replacements += match.range to (match.groupValues[1] + "[[D:__UNKNOWN_PRIVATE_SPEAKER__]]")
+        }
+    }
     if (replacements.isEmpty()) return text
+    val orderedReplacements = replacements.sortedBy { it.first.first }
 
     return buildString {
         var cursor = 0
-        replacements.forEach { (range, replacement) ->
+        orderedReplacements.forEach { (range, replacement) ->
+            if (range.first < cursor) return@forEach
             append(text.substring(cursor, range.first))
             append(replacement)
             cursor = range.last + 1
@@ -338,15 +427,21 @@ private fun normalizeLegacySpeakerPrefixes(text: String, story: Story): String {
     }
 }
 
-internal fun splitNarrativeSegments(text: String, story: Story): List<NarrativeSegment> {
-    val normalizedText = normalizeLegacySpeakerPrefixes(text, story)
+internal fun splitNarrativeSegments(text: String, story: Story, privateInteraction: Boolean = false): List<NarrativeSegment> {
+    val normalizedText = normalizeLegacySpeakerPrefixes(text, story, allowBareSpeakerPrefix = privateInteraction)
     val presenceEnabled = NarratorPresenceMode.fromKey(story.narratorPresenceMode) != NarratorPresenceMode.INVISIBLE
     val wall = NarratorFourthWall.fromKey(story.narratorFourthWall)
     return splitNarrativeSegments(
         text = normalizedText,
-        allowPlayerAside = presenceEnabled && wall in setOf(NarratorFourthWall.PLAYER, NarratorFourthWall.BOTH),
-        allowReaderAside = presenceEnabled && wall in setOf(NarratorFourthWall.READER, NarratorFourthWall.BOTH),
-        allowNarratorCharacter = NarratorPresenceMode.fromKey(story.narratorPresenceMode) == NarratorPresenceMode.CHARACTER
+        // In private mode, type every meta channel even when disabled by story
+        // settings so the privacy filter can remove it instead of treating its
+        // content as ordinary narration.
+        allowPlayerAside = privateInteraction ||
+            (presenceEnabled && wall in setOf(NarratorFourthWall.PLAYER, NarratorFourthWall.BOTH)),
+        allowReaderAside = privateInteraction ||
+            (presenceEnabled && wall in setOf(NarratorFourthWall.READER, NarratorFourthWall.BOTH)),
+        allowNarratorCharacter = privateInteraction ||
+            NarratorPresenceMode.fromKey(story.narratorPresenceMode) == NarratorPresenceMode.CHARACTER
     ).map { segment ->
         val canonicalSpeakerName = if (segment.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key) {
             StoryCharacterCatalog.resolveCanonicalName(story, segment.speakerName) ?: segment.speakerName
@@ -360,11 +455,31 @@ internal fun splitNarrativeSegments(text: String, story: Story): List<NarrativeS
     }
 }
 
+/**
+ * Parses and privacy-filters interrupted output before it can be persisted.
+ * Partial generations must obey the same audience boundary as completed turns.
+ */
+internal fun splitPrivateInteractionSegments(
+    text: String,
+    story: Story,
+    authorizedRecipients: List<String>?
+): List<NarrativeSegment> {
+    val recipients = authorizedRecipients.orEmpty()
+    val parsed = splitNarrativeSegments(
+        text = text,
+        story = story,
+        privateInteraction = recipients.isNotEmpty()
+    )
+    return if (recipients.isEmpty()) parsed
+    else filterPrivateInteractionSegments(parsed, recipients)
+}
+
 /** Compact output contract. Optional meta voices are enabled only by story settings. */
 internal fun narrativeSegmentFormatInstruction(
     allowPlayerAside: Boolean,
     allowReaderAside: Boolean,
-    allowNarratorCharacter: Boolean
+    allowNarratorCharacter: Boolean,
+    privateInteraction: Boolean = false
 ): String = buildString {
     append("FORMATO: prosa normal fuera de marcas. Diálogo literal: [[D:Nombre]]frase[[/D]]. ")
     append("Atribuye solo a quien habla inequívocamente; no inventes nombres.")
@@ -372,4 +487,5 @@ internal fun narrativeSegmentFormatInstruction(
     if (allowReaderAside) append(" Aparte externo al lector: [[A:READER]]texto[[/A]].")
     if (allowNarratorCharacter) append(" Si el Narrador habla como personaje del mundo: [[N:Nombre]]frase[[/N]].")
     append(" Emite las marcas; la app las retira antes de mostrar el texto.")
+    if (privateInteraction) append(" INTERACCIÓN PRIVADA: solo pueden intervenir verbalmente los destinatarios autorizados. Marca toda intervención verbal de un NPC con [[D:Nombre]]...[[/D]]; nunca escondas palabras, pensamientos, revelaciones ni mensajes de un NPC dentro de la narración sin marcas. La narración sin marcas se limita a acciones y entorno observables y no debe revelar ni parafrasear el contenido privado. Si no puedes respetar esta separación, omite la intervención no autorizada.")
 }

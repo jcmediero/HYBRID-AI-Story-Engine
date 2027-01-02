@@ -615,7 +615,8 @@ class VaultStore internal constructor(
                 ),
                 speakerName = item.optString("speakerName", ""),
                 speakerId = item.optString("speakerId", ""),
-                sequence = item.optLong("sequence", 0L)
+                sequence = item.optLong("sequence", 0L),
+                privateReaders = MessagePrivacyScopeCodec.decode(item)
             )
         }
         val repair = MessageSequenceRepair.repair(
@@ -926,7 +927,8 @@ class VaultStore internal constructor(
                 .put("segmentKind", message.segmentKind)
                 .put("speakerName", message.speakerName)
                 .put("speakerId", message.speakerId)
-                .put("sequence", message.sequence))
+                .put("sequence", message.sequence)
+                .put("privateReaders", MessagePrivacyScopeCodec.encode(message.privateReaders)))
         }
         val metadata = mutableMapOf<String, Any>(
             "message_sequence_counter_$storyId" to nextCounter,
@@ -1042,7 +1044,8 @@ class VaultStore internal constructor(
                 .put("segmentKind", message.segmentKind)
                 .put("speakerName", message.speakerName)
                 .put("speakerId", message.speakerId)
-                .put("sequence", message.sequence))
+                .put("sequence", message.sequence)
+                .put("privateReaders", MessagePrivacyScopeCodec.encode(message.privateReaders)))
         }
         val editor = preferences.edit()
             .putString("messages_$storyId", encrypt(array.toString()))
@@ -1181,7 +1184,8 @@ class VaultStore internal constructor(
                 .put("segmentKind", message.segmentKind)
                 .put("speakerName", message.speakerName)
                 .put("speakerId", message.speakerId)
-                .put("sequence", message.sequence))
+                .put("sequence", message.sequence)
+                .put("privateReaders", MessagePrivacyScopeCodec.encode(message.privateReaders)))
         }
         val metadata = mapOf<String, Any>(
             "message_sequence_counter_$storyId" to maxOf(next, assigned.maxOfOrNull { it.sequence } ?: 0L),

@@ -480,4 +480,23 @@ class EncryptedMessageArchiveStoreTest {
         assertEquals("NO_ARCHIVE_DATA", store(MemoryStorage()).inspectForDiagnostics("story").issue)
     }
 
+
+    @Test
+    fun archiveRoundTripPreservesPrivateReaderScopesIncludingLegacyNullAndPublicEmpty() {
+        val storage = MemoryStorage()
+        val messages = listOf(
+            message(1L).copy(privateReaders = null),
+            message(2L).copy(privateReaders = emptyList()),
+            message(3L).copy(privateReaders = listOf("Azazel", "Liana"))
+        )
+        val archive = store(storage)
+
+        assertTrue(archive.replace("privacy", messages))
+
+        val restored = archive.readAll("privacy")!!
+        assertEquals(messages, restored)
+        assertNull(restored[0].privateReaders)
+        assertEquals(emptyList<String>(), restored[1].privateReaders)
+        assertEquals(listOf("Azazel", "Liana"), restored[2].privateReaders)
+    }
 }

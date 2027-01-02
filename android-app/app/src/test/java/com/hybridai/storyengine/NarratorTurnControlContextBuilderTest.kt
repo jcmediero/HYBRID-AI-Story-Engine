@@ -151,6 +151,26 @@ class NarratorTurnControlContextBuilderTest {
     }
 
     @Test
+    fun privateInteractionExplicitlyForbidsBystanderDialogue() {
+        val azazel = StoryCharacter(id = "azazel", name = "Azazel")
+        val context = NarratorTurnControlContextBuilder.build(
+            characters = characters + azazel,
+            history = listOf(
+                ChatMessage(role = "user", text = "Azazel está aquí. Liana está aquí.")
+            ),
+            currentAction = "Azazel, mantén esto en secreto.",
+            rawCurrentInput = "Azazel, mantén esto en secreto.",
+            privateInteractionRecipients = listOf("Azazel")
+        )
+
+        assertTrue(context.contains("INTERACCIÓN PRIVADA: Destinatarios exclusivos: Azazel"))
+        assertTrue(context.contains("Genera diálogo únicamente para los destinatarios exclusivos"))
+        assertTrue(context.contains("La presencia física de otros personajes no los convierte en interlocutores"))
+        assertTrue(context.contains("[[D:Azazel]]"))
+        assertFalse(context.contains("[[D:Liana]]"))
+    }
+
+    @Test
     fun directAddressPrioritizesTheNamedNpcResponse() {
         val context = NarratorTurnControlContextBuilder.build(
             characters = characters,

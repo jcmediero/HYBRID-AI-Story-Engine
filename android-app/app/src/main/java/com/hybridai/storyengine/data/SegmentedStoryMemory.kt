@@ -118,7 +118,8 @@ data class SegmentedStoryMemory(
         maxChars: Int = DEFAULT_CONTEXT_CHARS,
         priorityCharacterNames: List<String> = emptyList(),
         characterProfileNames: List<String>? = null,
-        privateKnowledgeReaderNames: List<String> = emptyList()
+        privateKnowledgeReaderNames: List<String> = emptyList(),
+        sceneParticipantNames: List<String> = privateKnowledgeReaderNames
     ): String {
         if (blocks.isEmpty()) return ""
         val characterNameTokens = knownCharacterNames.flatMap(::tokenize).toSet()
@@ -145,6 +146,11 @@ data class SegmentedStoryMemory(
         val privateReaderNames = privateKnowledgeReaderNames.map { it.trim() }
             .filter { it.isNotBlank() }
         val privateReaderKeys = privateReaderNames.map { it.lowercase() }.toSet()
+        val sceneParticipantKeys = sceneParticipantNames.map { it.trim().lowercase() }
+            .filter { it.isNotBlank() }.toSet()
+        // Private memory may enter a shared Narrator context only when every
+        // present NPC is explicitly authorized for that block. Missing presence
+        // data fails closed instead of relying on prompt instructions.
         val allowedCharacterProfiles = characterProfileNames?.map { it.trim().lowercase() }
             ?.filter { it.isNotBlank() }?.toSet()
         // Text mentions help retrieve public context, but never grant access to
@@ -160,19 +166,22 @@ data class SegmentedStoryMemory(
                 "character" -> {
                     val profileVisible = owner.isBlank() || owner in (allowedCharacterProfiles ?: mentionedOwners)
                     val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
-                    val ownerCanKnowProfile = readers.isEmpty() || (owner.isNotBlank() && owner in readers)
+                    val ownerCanKnowProfile = readers.isEmpty() || (
+                        privateReaderKeys.isNotEmpty() && sceneParticipantKeys.isNotEmpty() &&
+                            privateReaderKeys.any { it in readers } && sceneParticipantKeys.all { it in readers }
+                    )
                     profileVisible && ownerCanKnowProfile
                 }
                 "relationship", "secret", "knowledge" -> {
-                    // Retrieve each addressed character's own knowledge independently.
-                    // A scene with several NPCs must not require every NPC to know the fact.
-                    if (privateReaderKeys.isEmpty()) {
+                    // Shared context is safe only when every present NPC is authorized.
+                    if (privateReaderKeys.isEmpty() || sceneParticipantKeys.isEmpty()) {
                         false
                     } else if (block.legacyRelationship && category == "relationship") {
-                        privateReaderNames.any { name -> containsPhrase(block.content, name) }
+                        sceneParticipantKeys.all { it in privateReaderKeys } &&
+                            privateReaderNames.any { name -> containsPhrase(block.content, name) }
                     } else {
                         val readers = block.knownBy.map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
-                        privateReaderKeys.any { it in readers }
+                        privateReaderKeys.any { it in readers } && sceneParticipantKeys.all { it in readers }
                     }
                 }
                 // Only explicitly public categories are shared. Unknown categories
@@ -183,7 +192,8 @@ data class SegmentedStoryMemory(
                     // authorized reader may receive their own labelled projection; do not
                     // require unrelated interlocutors to share the same knowledge.
                     readers.isEmpty() || (
-                        privateReaderKeys.isNotEmpty() && privateReaderKeys.any { it in readers }
+                        privateReaderKeys.isNotEmpty() && sceneParticipantKeys.isNotEmpty() &&
+                            privateReaderKeys.any { it in readers } && sceneParticipantKeys.all { it in readers }
                     )
                 }
                 else -> false
@@ -275,11 +285,12 @@ data class SegmentedStoryMemory(
             val priorityEvent = category in setOf("event", "chronology") && block.id in priorityEventIds
             val protagonistCueMatch = category == "protagonist" && hasProtagonistCue
             val authorizedPrivateKnowledge = category in setOf("relationship", "secret", "knowledge") &&
-                privateReaderKeys.isNotEmpty() &&
+                privateReaderKeys.isNotEmpty() && sceneParticipantKeys.isNotEmpty() &&
                 (if (category == "relationship" && block.legacyRelationship) {
-                    privateReaderNames.any { name -> containsPhrase(block.content, name) }
+                    sceneParticipantKeys.all { it in privateReaderKeys } &&
+                        privateReaderNames.any { name -> containsPhrase(block.content, name) }
                 } else {
-                    privateReaderKeys.any { it in readers }
+                    privateReaderKeys.any { it in readers } && sceneParticipantKeys.all { it in readers }
                 })
             val namedCharacterProfile = category == "character" && namedCharacter
             val relevant = overlap > 0 || priorityCharacter || namedCharacterProfile ||

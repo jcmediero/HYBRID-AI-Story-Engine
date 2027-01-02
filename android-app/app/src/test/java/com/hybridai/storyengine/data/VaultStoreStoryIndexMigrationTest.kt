@@ -224,4 +224,47 @@ class VaultStoreStoryIndexMigrationTest {
         assertEquals(listOf("stable"), stories.map { it.id })
         assertEquals(original, preferences.getString("stories", null))
     }
+
+    @Test
+    fun archiveRewritePreservesPrivateReadersInArchiveAndLegacyCompatibilityBlob() {
+        val storyId = "privacy-round-trip"
+        val messages = listOf(
+            ChatMessage(
+                role = "user",
+                text = "Azazel, esto queda entre nosotros.",
+                sequence = 1L,
+                privateReaders = listOf("Azazel")
+            ),
+            ChatMessage(
+                role = "assistant",
+                text = "El pacto seguirá oculto.",
+                sequence = 2L,
+                privateReaders = listOf("Azazel")
+            ),
+            ChatMessage(
+                role = "user",
+                text = "La muralla está reforzada.",
+                sequence = 3L,
+                privateReaders = emptyList()
+            )
+        )
+
+        val written = vault.writeArchivedMessages(storyId, messages)
+        val restored = vault.readAllArchivedMessages(storyId)!!
+        val legacy = JSONArray(preferences.getString("messages_$storyId", null))
+
+        assertEquals(messages, written)
+        assertEquals(messages, restored)
+        assertEquals(
+            listOf("Azazel"),
+            (0 until legacy.getJSONObject(0).getJSONArray("privateReaders").length())
+                .map(legacy.getJSONObject(0).getJSONArray("privateReaders")::getString)
+        )
+        assertEquals(
+            listOf("Azazel"),
+            (0 until legacy.getJSONObject(1).getJSONArray("privateReaders").length())
+                .map(legacy.getJSONObject(1).getJSONArray("privateReaders")::getString)
+        )
+        assertEquals(0, legacy.getJSONObject(2).getJSONArray("privateReaders").length())
+    }
 }

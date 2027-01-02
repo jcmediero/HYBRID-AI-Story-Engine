@@ -84,6 +84,53 @@ data class StoryMemory(
                 "Falta la lista obligatoria character_developments."
             }
 
+            // A private recovery batch cannot write into globally visible legacy
+            // memory fields or unscoped personality proposals. Its memory blocks
+            // must carry exactly the audience that authorized the source messages.
+            val sourceScopes = sourceMessages.map { message ->
+                message.privateReaders.map { it.trim().lowercase() }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .sorted()
+                    .toSet()
+            }.distinct()
+            require(sourceScopes.size <= 1) {
+                "El lote de recuperación mezcla ámbitos de privacidad."
+            }
+            val privateAudience = sourceScopes.singleOrNull().orEmpty()
+            if (privateAudience.isNotEmpty()) {
+                val globalStringFields = listOf("summary", "protagonist_background")
+                globalStringFields.forEach { key ->
+                    require(!json.has(key) || json.optString(key).isBlank()) {
+                        "Un lote privado no puede modificar memoria global ($key)."
+                    }
+                }
+                val globalArrayFields = listOf(
+                    "characters", "relationships", "facts", "locations", "open_threads",
+                    "protagonist_background_unknowns", "protagonist_background_hypotheses"
+                )
+                globalArrayFields.forEach { key ->
+                    require(!json.has(key) || json.optJSONArray(key)?.length() == 0) {
+                        "Un lote privado no puede modificar memoria global ($key)."
+                    }
+                }
+                require(json.optJSONArray("character_developments")?.length() == 0) {
+                    "Un lote privado no puede emitir propuestas de personalidad sin ámbito de privacidad."
+                }
+                val privateBlocks = checkNotNull(json.optJSONArray("memory_blocks"))
+                for (index in 0 until privateBlocks.length()) {
+                    val block = privateBlocks.getJSONObject(index)
+                    val readers = block.optJSONArray("known_by")
+                        ?: error("Un bloque privado debe declarar known_by.")
+                    val blockAudience = (0 until readers.length()).map { readerIndex ->
+                        readers.getString(readerIndex).trim().lowercase()
+                    }.filter { it.isNotBlank() }.distinct().toSet()
+                    require(blockAudience == privateAudience) {
+                        "Un bloque de memoria no conserva el ámbito privado de su lote."
+                    }
+                }
+            }
+
             listOf("summary", "protagonist_background").forEach { key ->
                 if (json.has(key)) require(json.opt(key) is String) {
                     "El campo $key debe ser texto."

@@ -97,7 +97,7 @@ internal object NarratorTurnControlContextBuilder {
         "\\b(?:al oido|en privado|en secreto|a solas|en voz baja|susurra|susurrando|confidencial|confidencialmente|que nadie mas escuche|que nadie oiga|que nadie escuche|que nadie(?: mas)? lo (?:oiga|escuche)|para que nadie(?: mas)? lo (?:oiga|escuche)|sin que nadie(?: mas)? lo (?:oiga|escuche)|sin que los demas lo (?:oigan|escuchen)|que los demas no se enteren|para que los demas no se enteren|sin que los demas se enteren|sin que los demas escuchen|sin que nadie escuche|sin que nadie se entere|no quiero que los demas oigan)\\b"
     )
     private val PRIVATE_REFERENCE_PATTERN = Regex(
-        "\\b(?:haz lo mism[ol]|hazlo igual|haz lo mismo que|lo mismo que antes|igual que antes|de la misma forma|del mismo modo|tambien tu|tu tambien|como antes|repitelo|repite lo mismo|haz lo que hizo)\\b"
+        "\\b(?:haz lo mism[ol]|hazlo igual|haz lo mismo que|lo mismo que antes|igual que antes|de la misma forma|del mismo modo|tambien tu|tu tambien|como antes|repitelo|repite lo mismo|haz lo que hizo|recuerdas? (?:el )?(?:mensaje|secreto) que te (?:confie|dije|conte)|(?:el )?(?:mensaje|secreto) que te (?:confie|dije|conte)|lo que te (?:confie|dije|conte))\\b"
     )
     private val SHORT_VOCATIVE_PREFIX_PATTERN = Regex(
         "(?:^|[,;]\\s*)([\\p{L}]{3,})(?=\\s*(?:[,!:]|\\s+(?:haz|haced|hagan|ven|venid|venga|acercate|acercaos|escucha|escuchad|responde|responded|informame|informadme|cuentame|contadme|dime|decidme|explicame|explicadme|hablame|habladme)\\b))"
@@ -177,7 +177,7 @@ internal object NarratorTurnControlContextBuilder {
 
         if (privateRecipients.isNotEmpty()) {
             val privateRecipientNames = privateRecipients.joinToString(", ")
-            lines += "INTERACCIÓN PRIVADA: Destinatarios exclusivos: $privateRecipientNames. Las palabras solo llegan a $privateRecipientNames y su respuesta solo es oída por esos destinatarios. Los demás personajes, aunque estén presentes, no pueden oír, responder, reaccionar ni conocer el contenido salvo que la escena establezca explícitamente que lo han escuchado. No generes respuestas públicas ni reveles el contenido del susurro a otros NPC. Las conversaciones privadas previas con otros personajes siguen siendo secretas: no transfieras su contenido a este destinatario salvo que el jugador se lo comunique explícitamente en esta intervención."
+            lines += "INTERACCIÓN PRIVADA: Destinatarios exclusivos: $privateRecipientNames. Las palabras solo llegan a $privateRecipientNames y su respuesta solo es oída por esos destinatarios. Los demás personajes, aunque estén presentes, no pueden oír, responder, reaccionar ni conocer el contenido salvo que la escena establezca explícitamente que lo han escuchado. Genera diálogo únicamente para los destinatarios exclusivos; no emitas bloques [[D:...]] de otros NPC ni respuestas de grupo. La presencia física de otros personajes no los convierte en interlocutores. No generes respuestas públicas ni reveles el contenido del susurro a otros NPC. Las conversaciones privadas previas con otros personajes siguen siendo secretas: no transfieras su contenido a este destinatario salvo que el jugador se lo comunique explícitamente en esta intervención."
         }
 
         val absent = preparedCharacters.filter { presence[it.character.id] == false }

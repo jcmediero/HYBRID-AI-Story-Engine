@@ -31,6 +31,239 @@ class NarrativeSegmentParserTest {
     }
 
     @Test
+    fun privateInteractionTypesBareCanonicalSpeakerPrefixesBeforeFiltering() {
+        val azazel = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
+            "private-prefix-story", "Azazel", "General", "Orco"
+        )!!
+        val leila = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
+            "private-prefix-story", "Leila", "Consejera", "Elfa"
+        )!!
+        val story = Story(
+            title = "Test",
+            premise = "",
+            id = "private-prefix-story",
+            characters = listOf(azazel, leila)
+        )
+        val raw = "La sala quedó en silencio.\nLeila: He oído vuestro secreto.\nAzazel: No diré nada."
+
+        val privateParts = splitNarrativeSegments(raw, story, privateInteraction = true)
+        val filtered = filterPrivateInteractionSegments(privateParts, listOf("Azazel"))
+        val ordinaryParts = splitNarrativeSegments(raw, story)
+
+        assertEquals(
+            listOf(ChatSegmentKind.NARRATION.key, ChatSegmentKind.CHARACTER_DIALOGUE.key, ChatSegmentKind.CHARACTER_DIALOGUE.key),
+            privateParts.map { it.kind }
+        )
+        assertEquals(listOf("Azazel"), filtered.filter {
+            it.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key
+        }.map { it.speakerName })
+        assertTrue(filtered.none { it.text.contains("He oído vuestro secreto") })
+        assertEquals(ChatSegmentKind.NARRATION.key, ordinaryParts.last().kind)
+    }
+
+    @Test
+    fun privateInteractionDropsUnknownLineStartSpeakerPrefixes() {
+        val azazel = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
+            "private-unknown-speaker-story", "Azazel", "General", "Orco"
+        )!!
+        val story = Story(
+            title = "Test",
+            premise = "",
+            id = "private-unknown-speaker-story",
+            characters = listOf(azazel)
+        )
+        val raw = "La sala quedó en silencio.\nGuardia desconocido: He oído vuestro secreto.\nAzazel: Lo mantendré."
+
+        val parsed = splitNarrativeSegments(raw, story, privateInteraction = true)
+        val filtered = filterPrivateInteractionSegments(parsed, listOf("Azazel"))
+
+        assertTrue(parsed.any {
+            it.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key &&
+                it.speakerName == "__UNKNOWN_PRIVATE_SPEAKER__"
+        })
+        assertTrue(filtered.none { it.text.contains("He oído vuestro secreto") })
+        assertTrue(filtered.any { it.speakerName == "Azazel" })
+    }
+
+    @Test
+    fun privateInteractionDropsUnknownSpeakerAfterNarrativeSentenceOnSameLine() {
+        val azazel = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
+            "private-inline-unknown-story", "Azazel", "General", "Orco"
+        )!!
+        val story = Story(
+            title = "Test",
+            premise = "",
+            id = "private-inline-unknown-story",
+            characters = listOf(azazel)
+        )
+        val raw = "La sala quedó en silencio. Guardia desconocido: He oído vuestro secreto. " +
+            "Azazel: Lo mantendré."
+
+        val parsed = splitNarrativeSegments(raw, story, privateInteraction = true)
+        val filtered = filterPrivateInteractionSegments(parsed, listOf("Azazel"))
+
+        assertTrue(parsed.any {
+            it.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key &&
+                it.speakerName == "__UNKNOWN_PRIVATE_SPEAKER__"
+        })
+        assertFalse(filtered.any { it.text.contains("He oído vuestro secreto") })
+        assertTrue(filtered.any {
+            it.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key &&
+                it.speakerName == "Azazel" && it.text == "Lo mantendré."
+        })
+    }
+
+    @Test
+    fun privateInteractionDropsUnknownSpeakerWhenStoryHasNoCharacterCatalog() {
+        val story = Story(
+            title = "Test",
+            premise = "",
+            id = "private-empty-catalog-story",
+            characters = emptyList()
+        )
+        val raw = "La sala quedó en silencio.\nGuardia desconocido: He oído vuestro secreto."
+
+        val parsed = splitNarrativeSegments(raw, story, privateInteraction = true)
+        val filtered = filterPrivateInteractionSegments(parsed, listOf("Azazel"))
+
+        assertTrue(parsed.any {
+            it.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key &&
+                it.speakerName == "__UNKNOWN_PRIVATE_SPEAKER__"
+        })
+        assertTrue(filtered.none { it.text.contains("He oído vuestro secreto") })
+    }
+
+    @Test
+    fun interruptedPrivateOutputUsesTheSameSpeakerFilterAsCompletedOutput() {
+        val azazel = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
+            "private-partial-story", "Azazel", "General", "Orco"
+        )!!
+        val leila = com.hybridai.storyengine.data.StoryCharacterCatalog.create(
+            "private-partial-story", "Leila", "Consejera", "Elfa"
+        )!!
+        val story = Story(
+            title = "Test",
+            premise = "",
+            id = "private-partial-story",
+            characters = listOf(azazel, leila)
+        )
+        val partial = "La sala quedó en silencio.\nLeila: He oído vuestro secreto.\nAzazel: Lo mantendré."
+
+        val safe = splitPrivateInteractionSegments(partial, story, listOf("Azazel"))
+
+        assertTrue(safe.any { it.text == "La sala quedó en silencio." })
+        assertTrue(safe.any {
+            it.kind == ChatSegmentKind.CHARACTER_DIALOGUE.key &&
+                it.speakerName == "Azazel" && it.text == "Lo mantendré."
+        })
+        assertFalse(safe.any { it.text.contains("He oído vuestro secreto") })
+    }
+
+    @Test
+    fun privateFormatInstructionRequiresMarkedNpcSpeechAndNarrationBoundary() {
+        val instruction = narrativeSegmentFormatInstruction(
+            allowPlayerAside = false,
+            allowReaderAside = false,
+            allowNarratorCharacter = false,
+            privateInteraction = true
+        )
+        assertTrue(instruction.contains("INTERACCIÓN PRIVADA"))
+        assertTrue(instruction.contains("narración sin marcas"))
+        val ordinary = narrativeSegmentFormatInstruction(false, false, false)
+        assertFalse(ordinary.contains("INTERACCIÓN PRIVADA"))
+    }
+
+    @Test
+    fun privateInteractionDropsUnauthorizedAndUnknownNpcDialogueButKeepsRecipientAndNarration() {
+        val segments = listOf(
+            NarrativeSegment("La sala queda en silencio."),
+            NarrativeSegment("Lo mantendré en secreto.", ChatSegmentKind.CHARACTER_DIALOGUE.key, "Azazel"),
+            NarrativeSegment("Leila lo ha oído todo.", ChatSegmentKind.CHARACTER_DIALOGUE.key, "Leila"),
+            NarrativeSegment("No sé quién lo dijo.", ChatSegmentKind.CHARACTER_DIALOGUE.key, "Desconocido")
+        )
+
+        val filtered = filterPrivateInteractionSegments(segments, listOf("Azazel"))
+
+        assertEquals(
+            listOf("La sala queda en silencio.", "Lo mantendré en secreto."),
+            filtered.map { it.text }
+        )
+        assertEquals(listOf("", "Azazel"), filtered.map { it.speakerName })
+    }
+
+    @Test
+    fun privateInteractionTypesDisabledMetaChannelsSoTheyCannotBecomeNarration() {
+        val story = Story(
+            title = "Private parser test",
+            premise = "",
+            id = "private-meta-channel-story",
+            narratorPresenceMode = "invisible",
+            narratorFourthWall = "none"
+        )
+        val raw = "[[N:Leila]]He oído vuestro secreto.[[/N]] " +
+            "[[A:PLAYER]]Leila lo ha oído.[[/A]] " +
+            "[[D:Azazel]]No diré nada.[[/D]]"
+
+        val parsed = splitNarrativeSegments(raw, story, privateInteraction = true)
+        val filtered = filterPrivateInteractionSegments(parsed, listOf("Azazel"))
+
+        assertEquals(
+            listOf(
+                ChatSegmentKind.NARRATOR_CHARACTER.key,
+                ChatSegmentKind.NARRATOR_ASIDE.key,
+                ChatSegmentKind.CHARACTER_DIALOGUE.key
+            ),
+            parsed.map { it.kind }
+        )
+        assertEquals(listOf("No diré nada."), filtered.map { it.text })
+    }
+
+    @Test
+    fun privateInteractionDropsNarratorCharacterChannelToPreventSpeakerBypass() {
+        val segments = listOf(
+            NarrativeSegment(
+                "Lo he oído todo.",
+                ChatSegmentKind.NARRATOR_CHARACTER.key,
+                "Leila"
+            ),
+            NarrativeSegment(
+                "Leila lo ha oído.",
+                ChatSegmentKind.NARRATOR_ASIDE.key,
+                "Al jugador"
+            ),
+            NarrativeSegment(
+                "La sala quedó en silencio."
+            ),
+            NarrativeSegment(
+                "No diré nada.",
+                ChatSegmentKind.CHARACTER_DIALOGUE.key,
+                "Azazel"
+            )
+        )
+
+        val filtered = filterPrivateInteractionSegments(segments, listOf("Azazel"))
+
+        assertEquals(
+            listOf("La sala quedó en silencio.", "No diré nada."),
+            filtered.map { it.text }
+        )
+        assertEquals(ChatSegmentKind.CHARACTER_DIALOGUE.key, filtered.last().kind)
+    }
+
+    @Test
+    fun privateInteractionWithNoResolvedRecipientDropsAllNpcDialogue() {
+        val segments = listOf(
+            NarrativeSegment("La sala queda en silencio."),
+            NarrativeSegment("Entendido.", ChatSegmentKind.CHARACTER_DIALOGUE.key, "Azazel"),
+            NarrativeSegment("Lo he oído todo.", ChatSegmentKind.NARRATOR_CHARACTER.key, "Leila")
+        )
+
+        val filtered = filterPrivateInteractionSegments(segments, emptyList())
+
+        assertEquals(listOf("La sala queda en silencio."), filtered.map { it.text })
+    }
+
+    @Test
     fun fourthWallAsideIsTypedOnlyWhenTheStoryAllowsIt() {
         val raw = "El viento cambió. [[A:PLAYER]]Eso ha sido una pésima idea.[[/A]]"
         val blocked = splitNarrativeSegments(raw)
