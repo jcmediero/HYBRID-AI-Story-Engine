@@ -44,7 +44,7 @@ class NarrativeSegmentParserTest {
             id = "private-prefix-story",
             characters = listOf(azazel, leila)
         )
-        val raw = "La sala quedó en silencio.\\nLeila: He oído vuestro secreto.\\nAzazel: No diré nada."
+        val raw = "La sala quedó en silencio.\nLeila: He oído vuestro secreto.\nAzazel: No diré nada."
 
         val privateParts = splitNarrativeSegments(raw, story, privateInteraction = true)
         val filtered = filterPrivateInteractionSegments(privateParts, listOf("Azazel"))
