@@ -1510,7 +1510,8 @@ class MainActivity : FragmentActivity() {
                                 story.narratorFourthWall in setOf(NarratorFourthWall.PLAYER.key, NarratorFourthWall.BOTH.key),
                             allowReaderAside = story.narratorPresenceMode != NarratorPresenceMode.INVISIBLE.key &&
                                 story.narratorFourthWall in setOf(NarratorFourthWall.READER.key, NarratorFourthWall.BOTH.key),
-                            allowNarratorCharacter = story.narratorPresenceMode == NarratorPresenceMode.CHARACTER.key
+                            allowNarratorCharacter = story.narratorPresenceMode == NarratorPresenceMode.CHARACTER.key,
+                             privateInteraction = privateScopeForTurn?.isNotEmpty() == true
                         )
                     ).append("\n\n")
                     append(
@@ -1695,7 +1696,7 @@ class MainActivity : FragmentActivity() {
                                 val visibleSnapshot = snapshot
                                     .replace(Regex("""(?is)<think>.*?(?:</think>|$)"""), "")
                                     .replace(Regex("""(?i)</?think>"""), "")
-                                val snapshotSegments = splitNarrativeSegments(visibleSnapshot, story)
+                                val snapshotSegments = splitNarrativeSegments(visibleSnapshot, story, privateInteraction = privateScopeForTurn?.isNotEmpty() == true)
                                 val outputPrivateRecipients = privateScopeForTurn.orEmpty()
                                 val safeSnapshotSegments = if (privateScopeForTurn != null && outputPrivateRecipients.isNotEmpty()) {
                                     filterPrivateInteractionSegments(snapshotSegments, outputPrivateRecipients)
@@ -1718,7 +1719,7 @@ class MainActivity : FragmentActivity() {
                     .replace(Regex("""(?is)<think>.*?(?:</think>|$)"""), "")
                     .replace(Regex("""(?i)</?think>"""), "")
                     .trim()
-                val parsedAnswerParts = splitNarrativeSegments(answer, story)
+                val parsedAnswerParts = splitNarrativeSegments(answer, story, privateInteraction = privateScopeForTurn?.isNotEmpty() == true)
                 val outputPrivateRecipients = privateScopeForTurn.orEmpty()
                 val answerParts = if (privateScopeForTurn != null && outputPrivateRecipients.isNotEmpty()) {
                     filterPrivateInteractionSegments(parsedAnswerParts, outputPrivateRecipients)
