@@ -445,6 +445,25 @@ internal fun splitNarrativeSegments(text: String, story: Story, privateInteracti
     }
 }
 
+/**
+ * Parses and privacy-filters interrupted output before it can be persisted.
+ * Partial generations must obey the same audience boundary as completed turns.
+ */
+internal fun splitPrivateInteractionSegments(
+    text: String,
+    story: Story,
+    authorizedRecipients: List<String>?
+): List<NarrativeSegment> {
+    val recipients = authorizedRecipients.orEmpty()
+    val parsed = splitNarrativeSegments(
+        text = text,
+        story = story,
+        privateInteraction = recipients.isNotEmpty()
+    )
+    return if (recipients.isEmpty()) parsed
+    else filterPrivateInteractionSegments(parsed, recipients)
+}
+
 /** Compact output contract. Optional meta voices are enabled only by story settings. */
 internal fun narrativeSegmentFormatInstruction(
     allowPlayerAside: Boolean,
