@@ -327,7 +327,7 @@ private fun normalizeLegacySpeakerPrefixes(text: String, story: Story, allowBare
     if (names.isEmpty()) {
         if (!allowBareSpeakerPrefix) return text
         val unknownPrefixPattern = Regex(
-            """(?m)(^|\n)([\p{Lu}][\p{L}'’\-]*(?:\s+[\p{L}][\p{L}'’\-]*){0,2})\s*:"""
+            """(?m)(^|(?<=[.!?…])\s+)([\p{Lu}][\p{L}'’\-]*(?:\s+[\p{L}][\p{L}'’\-]*){0,2})\s*:"""
         )
         val markers = NARRATIVE_MARKER_PATTERN.findAll(text).toList()
         val replacements = unknownPrefixPattern.findAll(text).mapNotNull { match ->
@@ -392,7 +392,7 @@ private fun normalizeLegacySpeakerPrefixes(text: String, story: Story, allowBare
     // instead of accidentally exposing an unknown bystander's words as narration.
     if (allowBareSpeakerPrefix) {
         val unknownPrefixPattern = Regex(
-            """(?m)(^|\n)([\p{Lu}][\p{L}'’\-]*(?:\s+[\p{L}][\p{L}'’\-]*){0,2})\s*:"""
+            """(?m)(^|(?<=[.!?…])\s+)([\p{Lu}][\p{L}'’\-]*(?:\s+[\p{L}][\p{L}'’\-]*){0,2})\s*:"""
         )
         unknownPrefixPattern.findAll(text).forEach { match ->
             if (replacements.any { (range, _) -> range.first <= match.range.first && range.last >= match.range.first }) {
