@@ -351,12 +351,40 @@ private fun normalizeLegacySpeakerPrefixes(text: String, story: Story, allowBare
         if (activeMarkerCode.isNotBlank()) return@mapNotNull null
         val canonical = canonicalNames[match.groupValues[2].lowercase(Locale.ROOT)] ?: return@mapNotNull null
         match.range to (match.groupValues[1] + "[[D:$canonical]]")
-    }.toList()
+    }.toMutableList()
+
+    // In private mode, a line-start speaker label not present in the story
+    // catalogue is still treated as dialogue. The output filter will reject it
+    // instead of accidentally exposing an unknown bystander's words as narration.
+    if (allowBareSpeakerPrefix) {
+        val unknownPrefixPattern = Regex(
+            """(?m)(^|\\n)([\\p{Lu}][\\p{L}'’\\-]*(?:\\s+[\\p{Lu}][\\p{L}'’\\-]*){0,2})\\s*:"""
+        )
+        unknownPrefixPattern.findAll(text).forEach { match ->
+            if (replacements.any { (range, _) -> range.first <= match.range.first && range.last >= match.range.first }) {
+                return@forEach
+            }
+            val precedingMarkers = markers.filter { it.range.first < match.range.first }
+            val active = precedingMarkers.fold("") { current, marker ->
+                val opening = marker.groupValues[1]
+                val closing = marker.groupValues[3]
+                when {
+                    opening.isNotBlank() -> opening.uppercase(Locale.ROOT)
+                    current.isNotBlank() && closing.equals(current, ignoreCase = true) -> ""
+                    else -> current
+                }
+            }
+            if (active.isNotBlank()) return@forEach
+            replacements += match.range to (match.groupValues[1] + "[[D:__UNKNOWN_PRIVATE_SPEAKER__]]")
+        }
+    }
     if (replacements.isEmpty()) return text
+    val orderedReplacements = replacements.sortedBy { it.first.first }
 
     return buildString {
         var cursor = 0
-        replacements.forEach { (range, replacement) ->
+        orderedReplacements.forEach { (range, replacement) ->
+            if (range.first < cursor) return@forEach
             append(text.substring(cursor, range.first))
             append(replacement)
             cursor = range.last + 1
