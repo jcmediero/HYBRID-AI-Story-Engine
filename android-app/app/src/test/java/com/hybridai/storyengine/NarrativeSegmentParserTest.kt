@@ -164,6 +164,33 @@ class NarrativeSegmentParserTest {
     }
 
     @Test
+    fun privateInteractionTypesDisabledMetaChannelsSoTheyCannotBecomeNarration() {
+        val story = Story(
+            title = "Private parser test",
+            premise = "",
+            id = "private-meta-channel-story",
+            narratorPresenceMode = "invisible",
+            narratorFourthWall = "none"
+        )
+        val raw = "[[N:Leila]]He oído vuestro secreto.[[/N]] " +
+            "[[A:PLAYER]]Leila lo ha oído.[[/A]] " +
+            "[[D:Azazel]]No diré nada.[[/D]]"
+
+        val parsed = splitNarrativeSegments(raw, story, privateInteraction = true)
+        val filtered = filterPrivateInteractionSegments(parsed, listOf("Azazel"))
+
+        assertEquals(
+            listOf(
+                ChatSegmentKind.NARRATOR_CHARACTER.key,
+                ChatSegmentKind.NARRATOR_ASIDE.key,
+                ChatSegmentKind.CHARACTER_DIALOGUE.key
+            ),
+            parsed.map { it.kind }
+        )
+        assertEquals(listOf("No diré nada."), filtered.map { it.text })
+    }
+
+    @Test
     fun privateInteractionDropsNarratorCharacterChannelToPreventSpeakerBypass() {
         val segments = listOf(
             NarrativeSegment(
