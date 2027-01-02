@@ -199,7 +199,8 @@ internal fun filterPrivateInteractionSegments(
         .filter { it.isNotBlank() }
         .toSet()
     if (allowed.isEmpty()) return segments.filter {
-        it.kind != ChatSegmentKind.CHARACTER_DIALOGUE.key
+        it.kind != ChatSegmentKind.CHARACTER_DIALOGUE.key &&
+            it.kind != ChatSegmentKind.NARRATOR_CHARACTER.key
     }
     return segments.filter { segment ->
         when (segment.kind) {
