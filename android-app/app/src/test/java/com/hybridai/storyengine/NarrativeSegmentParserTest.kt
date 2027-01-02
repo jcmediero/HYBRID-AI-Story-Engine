@@ -188,7 +188,8 @@ class NarrativeSegmentParserTest {
     fun privateInteractionWithNoResolvedRecipientDropsAllNpcDialogue() {
         val segments = listOf(
             NarrativeSegment("La sala queda en silencio."),
-            NarrativeSegment("Entendido.", ChatSegmentKind.CHARACTER_DIALOGUE.key, "Azazel")
+            NarrativeSegment("Entendido.", ChatSegmentKind.CHARACTER_DIALOGUE.key, "Azazel"),
+            NarrativeSegment("Lo he oído todo.", ChatSegmentKind.NARRATOR_CHARACTER.key, "Leila")
         )
 
         val filtered = filterPrivateInteractionSegments(segments, emptyList())
