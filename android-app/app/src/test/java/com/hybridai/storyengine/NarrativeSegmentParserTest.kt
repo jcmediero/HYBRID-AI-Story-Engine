@@ -172,6 +172,14 @@ class NarrativeSegmentParserTest {
                 "Leila"
             ),
             NarrativeSegment(
+                "Leila lo ha oído.",
+                ChatSegmentKind.NARRATOR_ASIDE.key,
+                "Al jugador"
+            ),
+            NarrativeSegment(
+                "La sala quedó en silencio."
+            ),
+            NarrativeSegment(
                 "No diré nada.",
                 ChatSegmentKind.CHARACTER_DIALOGUE.key,
                 "Azazel"
@@ -180,8 +188,11 @@ class NarrativeSegmentParserTest {
 
         val filtered = filterPrivateInteractionSegments(segments, listOf("Azazel"))
 
-        assertEquals(listOf("No diré nada."), filtered.map { it.text })
-        assertEquals(ChatSegmentKind.CHARACTER_DIALOGUE.key, filtered.single().kind)
+        assertEquals(
+            listOf("La sala quedó en silencio.", "No diré nada."),
+            filtered.map { it.text }
+        )
+        assertEquals(ChatSegmentKind.CHARACTER_DIALOGUE.key, filtered.last().kind)
     }
 
     @Test
